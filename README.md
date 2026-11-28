@@ -1986,6 +1986,19 @@ of the trade panel, in green, with **Accept**. You can take on three at a time.
   job you've taken isn't offered again.
 - Finish one for **Odd Jobs**, and ten for **Known on Every Road**.
 
+### Signposts and wagons
+
+- **Signposts** stand where each main road leaves a village (outside the gate of a walled city). Tap one to read its
+  arms: the four nearest villages within 600 blocks, how far and which way. You can make them too (4 planks and a log
+  at a crafting table make 2): one you put up points the way you're facing, and tells the way just the same.
+- **Wagons**: every village has a covered wagon on its square. Tap it to see the villages you've been to (you need to
+  have walked into a village once for the wagon to know it), how far each is, the fare and how long the trip takes.
+  The fare is 1 coin for every 60 blocks (at least 2), less if the village likes you. Time passes on the road
+  (an hour for every 120 blocks), and your smelters, crops and machines at home carry on working as if you'd walked.
+- The wagon sets you down on the destination's square, beside its first road out. You leave a horse, cart or boat
+  behind; it doesn't run while playing together.
+- Ride one for **Room for One More**.
+
 ## Worlds, creative mode, the map and achievements
 
 ☰ → **Worlds…** holds three worlds. Play any of them, start a new **survival** or **creative** world in a slot,
