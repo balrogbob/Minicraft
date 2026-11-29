@@ -51,6 +51,9 @@ export function houseStyle(size, biome, roll) {
 }
 
 // Local placement for a building: put(i, dy, k, id) and the world directions of its front, back and sides.
+// where a tavern's sign post stands, by the door
+export function tavernSignAt(b) { const [x, z] = frame(null, b).at(-2, -3); return [x, b.y + 1, z]; }
+
 function frame(put, b) {
   const [fx, fz] = b.face, ax = -fz, az = fx; // `a`: along the road, toward +i
   const wx = (i, k) => b.x + ax * i - fx * k, wz = (i, k) => b.z + az * i - fz * k;
@@ -256,13 +259,13 @@ function tower(F, st, b) {
   path(F, st);
 }
 
-// (v50 later 4) The tavern: a long room with a bar on the left, barrels behind it, a table by the window, and out
+// (v50 later 4) The tavern: a long room with a bar on the left, the innkeeper and barrels behind it, a table by the window, and out
 // by the road its sign, a lantern on a barrel and torches either side of the door.
 function tavern(F, st, b, out) {
   shell(F, st, { hw: 3, hd: 2, windows: [[-2, 2, -2], [2, 2, -2], [-3, 2, 0], [3, 2, 0], [1, 2, 2]] });
   const P = F.put, ff = facingOf(...F.front);
   P(-2, 1, 0, TAVERN_COUNTER + ff); P(-1, 1, 0, TAVERN_COUNTER + ff);
-  P(-2, 1, 1, BARREL); P(-1, 1, 1, BARREL); P(-2, 2, 1, BARREL);
+  P(-2, 1, 1, BARREL); P(-2, 2, 1, BARREL); // (and room behind the bar for the innkeeper, at (-1, 1))
   P(2, 1, 0, FURN_TABLE); P(2, 2, 0, CANDLE_BLOCK);
   P(2, 1, -1, CHAIR + facingOf(...F.back)); P(2, 1, 1, CHAIR + ff); P(1, 1, 0, CHAIR + facingOf(...F.right));
   P(0, 1, 0, DYED_CARPET + 2); P(0, 1, 1, DYED_CARPET + 2);
@@ -271,8 +274,7 @@ function tavern(F, st, b, out) {
   P(-2, 1, -3, SIGN_POST + ff);
   P(2, 1, -3, BARREL); P(2, 2, -3, LANTERN); // (a lantern on a barrel by the door, and torches either side of it)
   torch(F, -1, 2, -3, 'back'); torch(F, 1, 2, -3, 'back');
-  out.sign = [...F.at(-2, -3), b.y + 1];
-  out.bar = [...F.at(-1, 0), b.y + 1];
+  { const [sx, sz] = F.at(-2, -3), [bx, bz] = F.at(-1, 0); out.sign = [sx, b.y + 1, sz]; out.bar = [bx, b.y + 1, bz]; }
   b.spot = F.at(0, -1);
 }
 

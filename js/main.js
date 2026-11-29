@@ -44,7 +44,7 @@ import { Fireworks } from './fireworks.js';
 import { makePalette } from './voxels.js';
 import { createAtlas, createGlowMask, createIcons, createCrackCanvases, createWaterCanvas, createHudIcons, paintSeason, ATLAS_COLS } from './textures.js';
 import { World, CHUNK, WORLD_SIZE, chunkKey, skyBrightness, lightBrightness } from './world.js';
-import { buildBuilding, houseStyle } from './buildings.js';
+import { buildBuilding, houseStyle, tavernSignAt } from './buildings.js';
 import { growthPlots, K_NONE, K_EDGE } from './villages.js';
 import { localIndex, CHUNK_VOLUME, OLD_CHUNK_VOLUME, H, SEA_LEVEL, SNOW_LINE, WORLD_CHUNKS } from './terrain.js';
 import { ChunkStore, toBlocks } from './store.js';
@@ -64,7 +64,7 @@ import { ACHIEVEMENTS, ACHIEVEMENT_IDS } from './achievements.js';
 import { GUIDE, GOALS, chapterOpen, goalItem, goalShown } from './guidebook.js';
 import { SKILLS, SKILL, MAX_LEVEL, xpToNext, perk, gain, hungerSaving, loadSkills, STATION_SKILL, STATION_PERKS } from './skills.js';
 import { CRATED } from './blocks.js';
-import { SKILL_BOOK_OF, skillBookFor, PARCEL, HEIRLOOMS, SIGNPOST, WAGON, WAGON_FRONT, VEG_STEW, PORK_PIE, TAVERN_COUNTER } from './blocks.js';
+import { SKILL_BOOK_OF, skillBookFor, PARCEL, HEIRLOOMS, SIGNPOST, WAGON, WAGON_FRONT, VEG_STEW, PORK_PIE, TAVERN_COUNTER, BARREL } from './blocks.js';
 import { questOffers, questTarget, loadQuest, periodOf, MAX_QUESTS, HUNT_KINDS, QUEST_DAYS } from './quests.js';
 import { MobManager, DIFFICULTY, DIFFICULTY_ORDER, SPECIES, JOB_NAMES, villageFolk, CHILD_TIME } from './mobs.js';
 import { ArrowManager } from './arrows.js';
@@ -875,7 +875,7 @@ async function startWorld(save, opts = {}) {
       ...(Array.isArray(g.qTaken) ? { qTaken: g.qTaken.filter((id) => typeof id === 'string').slice(-12) } : {}),
       ...(Array.isArray(g.posts) ? { posts: g.posts.filter(Number.isInteger) } : {}),
       ...(Array.isArray(g.wagon) && g.wagon.length === 4 && g.wagon.every(Number.isFinite) ? { wagon: g.wagon } : {}),
-      ...(g.tavern?.none ? { tavern: { none: true } } : Array.isArray(g.tavern?.bar) && g.tavern.bar.length === 3 && g.tavern.bar.every(Number.isFinite) ? { tavern: { bar: g.tavern.bar, name: String(g.tavern.name ?? 'The Tavern').slice(0, 40) } } : g.tavern?.b && [g.tavern.b.x, g.tavern.b.y, g.tavern.b.z].every(Number.isFinite) && Array.isArray(g.tavern.b.face)
+      ...(g.tavern?.none ? { tavern: { none: true } } : Array.isArray(g.tavern?.bar) && g.tavern.bar.length === 3 && g.tavern.bar.every(Number.isFinite) ? { tavern: { bar: g.tavern.bar, name: String(g.tavern.name ?? 'The Tavern').slice(0, 40), ...(Array.isArray(g.tavern.face) && g.tavern.face.length === 2 ? { face: g.tavern.face.map(Number) } : {}) } } : g.tavern?.b && [g.tavern.b.x, g.tavern.b.y, g.tavern.b.z].every(Number.isFinite) && Array.isArray(g.tavern.b.face)
         ? { tavern: { b: { kind: 'tavern', x: g.tavern.b.x, y: g.tavern.b.y, z: g.tavern.b.z, face: g.tavern.b.face.map(Number) }, name: String(g.tavern.name ?? 'The Tavern').slice(0, 40) } } : {}),
       ...(Number.isInteger(g.rumourDay) && Number.isInteger(g.rumourN) ? { rumourDay: g.rumourDay, rumourN: g.rumourN } : {}),
       ...(g.site?.b && [g.site.b.x, g.site.b.y, g.site.b.z].every(Number.isFinite) && Array.isArray(g.site.b.face) && Number.isInteger(g.site.i)
@@ -2343,6 +2343,7 @@ function hitMob() {
   const wasTame = targetMob.mob.tame;
   const r = mobs.interact(targetMob.mob, player.pos, inventory.heldId());
   if (!wasTame && targetMob.mob.tame) achieve('tame');
+  if (r.trade && targetMob.mob.profession === 'innkeeper' && targetMob.mob.home) { openTavern(targetMob.mob.home.x, targetMob.mob.home.z, targetMob.mob); return; } // (v50 polish)
   if (r.trade) { openTrade(targetMob.mob); return; }
   if (r.ride) { mountMob(targetMob.mob); return; }
   for (const [id, n] of r.take) inventory.remove(id, n);
@@ -2537,7 +2538,11 @@ function useBed(x, y, z) {
   const lurking = mobs.mobs.some((m) => m.spec.hostile && !m.dying &&
     Math.hypot(m.pos.x - player.pos.x, m.pos.z - player.pos.z) < 12 && Math.abs(m.pos.y - player.pos.y) < 6);
   if (lurking) { toast('You can\'t sleep now: something is lurking nearby', 2500); return; }
-  if (mpOn() && net.remotes.size) { // (v39: playing together, the night passes when everyone's in bed)
+  bedDown();
+}
+// Lie down (in a bed, or a tavern's room) and sleep. Playing together, the night passes when everyone's in bed (v39).
+function bedDown() {
+  if (mpOn() && net.remotes.size) {
     inBed = { x: player.pos.x, z: player.pos.z };
     net.send({ t: 'bed', on: true });
     toast('You lie down. The night passes when everyone is in bed (move to get up).', 3000);
@@ -7187,8 +7192,8 @@ function villageHouses(v) {
   if (!v || v.grown) return;
   v.grown = true;
   for (const h of villageGrowth.get(villageKey(v))?.built ?? []) if (!v.houses.some((o) => o.x === h.x && o.z === h.z)) v.houses.push({ ...h });
-  const t = villageGrowth.get(villageKey(v))?.tavern?.b; // (v50 later 4)
-  if (t && !(v.buildings ?? []).some((o) => o.x === t.x && o.z === t.z)) (v.buildings ??= []).push({ ...t });
+  const t = villageGrowth.get(villageKey(v))?.tavern; // (v50 later 4, and its innkeeper)
+  if (t && !t.none) settleTavern(v, t);
 }
 function growVillage(v, n = 1) {
   const g = villageEntry(v);
@@ -7477,7 +7482,8 @@ function tickVillages(dt) {
   mobs.hour = hours;
   const v = world.generator.nearestVillage(player.pos.x, player.pos.z, 1);
   if (v) villageHouses(v);
-  if (v?.layout === 2) { tickSite(v, dt); if (!mobs.villagerNight()) fillBeds(v); tickRoadside(v); tickTavern(v); }
+  if (v?.layout === 2) { tickSite(v, dt); if (!mobs.villagerNight()) fillBeds(v); }
+  if (v) { tickRoadside(v); tickTavern(v); } // (v50 polish: in the old villages too)
   if (v && bellDay !== day && hours > 6.05 && hours < 9) {
     bellDay = day;
     const d = Math.hypot(v.x + 2 - player.pos.x, v.z - player.pos.z);
@@ -7518,6 +7524,8 @@ function readSignpost(x, z) {
 // walled city), its arm pointing out along the road. [{ i, x, z, f }]
 function postSpots(v) {
   const out = [];
+  // (v50 polish) an old village has no roads: its one signpost stands a few steps from the well
+  if (v.layout !== 2) return [{ i: 0, f: 0, cells: [[v.x + 4, v.z], [v.x - 4, v.z], [v.x, v.z + 4], [v.x, v.z - 4], [v.x + 4, v.z + 2], [v.x - 4, v.z - 2]] }];
   (v.roads ?? []).forEach((r, i) => {
     if (!r.main) return;
     const [ux, uz] = r.dir, f = FACING_DIRS.findIndex(([a, b]) => a === ux && b === uz);
@@ -7538,6 +7546,16 @@ function postSpots(v) {
 }
 // The wagon stands on the square, along one side, two blocks long: on a side with no road out if there is one.
 function wagonSpots(v) {
+  // (v50 polish) in an old village, on the open ground round the well, if it's level there
+  if (!v.plaza) {
+    const out = [];
+    for (const d of [7, 6, 8]) for (const [dx, dz] of [[1, 0], [0, 1], [-1, 0], [0, -1], [1, 1], [-1, 1], [-1, -1], [1, -1]]) {
+      const x = v.x + dx * d, z = v.z + dz * d, f = FACING_DIRS.findIndex(([a, b]) => a === -dz && b === dx) ?? 0;
+      const [fx, fz] = FACING_DIRS[Math.max(0, f)], y = loadedAt(x, z) ? groundAt(x, z) : null;
+      if (y != null && groundAt(x + fx, z + fz) === y) out.push({ x, y, z, f: Math.max(0, f) });
+    }
+    return out;
+  }
   const P = v.plaza, ps = (P.x1 - P.x0) / 2, out = [];
   const roadOut = (d) => (v.roads ?? []).some((r) => r.main && r.dir[0] === d[0] && r.dir[1] === d[1]);
   const sides = [[1, 0], [-1, 0], [0, 1], [0, -1]].sort((a, b) => roadOut(a) - roadOut(b));
@@ -7554,9 +7572,17 @@ function wagonSpots(v) {
   return out;
 }
 const loadedAt = (x, z) => !!world.chunkAt(x, z);
+// Whether a village's square (an old village's middle) is loaded.
+const squareLoaded = (v) => (v.plaza ? loadedAt(v.plaza.x0, v.plaza.z0) && loadedAt(v.plaza.x1, v.plaza.z1) : loadedAt(v.x - 10, v.z - 10) && loadedAt(v.x + 10, v.z + 10));
+// (v50 polish) Playing together, the village's signposts, wagon and tavern are put up by the game that runs its
+// middle (and go to everyone from there, as a player's own building does); the others find them already there.
+function putUp(list) {
+  net.capture++;
+  try { for (const [x, y, z, id] of list) world.setBlock(x, y, z, id); } finally { net.capture--; }
+}
+const isWagonId = (id) => id >= WAGON && id < WAGON + 4;
 function tickRoadside(v) {
-  if (v.layout !== 2) return;
-  const g = villageEntry(v), key = villageKey(v);
+  const g = villageEntry(v), key = villageKey(v), mine = ownsSpot(v.x, v.z);
   if (Math.hypot(v.x - player.pos.x, v.z - player.pos.z) < (v.radius ?? 30) && !visited.some((e) => e.key === key)) {
     visited.push({ key, name: v.name, x: v.x, z: v.z });
     if (visited.length > 200) visited.shift();
@@ -7565,19 +7591,28 @@ function tickRoadside(v) {
   for (const sp of postSpots(v)) {
     if (g.posts.includes(sp.i)) continue;
     let done = false;
+    if (sp.cells.some(([x, z]) => !loadedAt(x, z))) continue;
+    // (one already there: put up by another player's game)
+    if (sp.cells.some(([x, z]) => { const y = groundAt(x, z); return y != null && [y, y + 1].some((yy) => BLOCKS[world.get(x, yy, z)]?.signpost); })) { g.posts.push(sp.i); continue; }
+    if (!mine) continue;
     for (const [x, z] of sp.cells) {
-      if (!loadedAt(x, z)) { done = null; break; }
       const y = groundAt(x, z);
       if (y == null || BLOCKS[world.get(x, y, z)]?.liquid || world.get(x, y + 1, z) !== AIR || world.get(x, y + 2, z) !== AIR) continue;
-      world.setBlock(x, y + 1, z, SIGNPOST + sp.f);
+      putUp([[x, y + 1, z, SIGNPOST + sp.f]]);
       done = true;
       break;
     }
     if (done !== null) g.posts.push(sp.i); // (put up, or no room for it: either way, not tried again)
   }
-  if (!g.wagon && loadedAt(v.plaza.x0, v.plaza.z0) && loadedAt(v.plaza.x1, v.plaza.z1)) {
+  if (!g.wagon && squareLoaded(v)) {
+    const spots = wagonSpots(v);
+    for (const w of spots) for (const dy of [0, 1]) {
+      const id = world.get(w.x, w.y + dy, w.z);
+      if (!g.wagon && isWagonId(id)) g.wagon = [w.x, w.y + dy, w.z, id - WAGON]; // (already there)
+    }
+    if (g.wagon || !mine) return;
     const free = (x, y, z) => world.get(x, y + 1, z) === AIR && world.get(x, y + 2, z) === AIR && world.isSolid(x, y, z) && !BLOCKS[world.get(x, y, z)]?.liquid;
-    for (const w of wagonSpots(v)) {
+    for (const w of spots) {
       const [fx, fz] = FACING_DIRS[w.f];
       if (!free(w.x, w.y, w.z) || !free(w.x + fx, w.y, w.z + fz)) continue;
       // (and nothing standing right beside it: a stall, a lamp, the well)
@@ -7587,8 +7622,7 @@ function tickRoadside(v) {
         if (id !== AIR && !(cx + ox === w.x && cz + oz === w.z) && !(cx + ox === w.x + fx && cz + oz === w.z + fz)) clear = false;
       }
       if (!clear) continue;
-      world.setBlock(w.x, w.y + 1, w.z, WAGON + w.f);
-      world.setBlock(w.x + fx, w.y + 1, w.z + fz, WAGON_FRONT + w.f);
+      putUp([[w.x, w.y + 1, w.z, WAGON + w.f], [w.x + fx, w.y + 1, w.z + fz, WAGON_FRONT + w.f]]);
       g.wagon = [w.x, w.y + 1, w.z, w.f];
       break;
     }
@@ -7644,7 +7678,6 @@ function passTime(hours) {
   for (let i = 0; i < steps; i++) world.tickPlants(secs / steps);
 }
 async function travelTo(e, fare, hours) {
-  if (mpOn()) { toast('The wagon can\'t take you while you\'re playing together', 2500); return; }
   if (inventory.count(COIN) < fare) return;
   const to = villageFromKey(e.key, e.x, e.z);
   if (!to) { toast('The wagoner has never heard of the place', 2000); return; }
@@ -7656,11 +7689,12 @@ async function travelTo(e, fare, hours) {
   sound.pop();
   $('sleep').classList.add('show');
   await new Promise((r) => setTimeout(r, 1300));
-  passTime(hours);
-  // set down on the square, just out from the well
+  const together = mpOn(); // (playing together, the clock is everyone's: it doesn't move on for your trip)
+  if (!together) passTime(hours);
+  // set down on the square, just out from the well (in an old village, beside the well)
   const r = (to.roads ?? []).find((q) => q.main);
   const [ax, az] = r ? r.from : [to.x + 3, to.z];
-  player.spawn(ax + 0.5, to.plaza.y + 1, az + 0.5);
+  player.spawn(ax + 0.5, to.plaza ? to.plaza.y + 1 : to.y + 3, az + 0.5);
   player.vel.set(0, 0, 0);
   fallTop = null;
   if (r) { player.yaw = Math.atan2(r.dir[0], r.dir[1]) + Math.PI; player.pitch = 0; }
@@ -7669,7 +7703,7 @@ async function travelTo(e, fare, hours) {
   wagonFrom = null; paused = false;
   addRep(to, 1);
   achieve('wagon');
-  toast(`After ${hours} hour${hours > 1 ? 's' : ''} on the road, the wagon sets you down in ${to.name}`, 3500);
+  toast(together ? `The wagon sets you down in ${to.name}` : `After ${hours} hour${hours > 1 ? 's' : ''} on the road, the wagon sets you down in ${to.name}`, 3500);
   saveGame();
 }
 $('btn-close-wagon').addEventListener('click', closeWagon);
@@ -7691,16 +7725,77 @@ function tavernName(v) {
   return `The ${TAVERN_ADJ[h % TAVERN_ADJ.length]} ${TAVERN_NOUN[(h >>> 8) % TAVERN_NOUN.length]}`;
 }
 // (a village puts up its tavern the first time you come by: on a free plot, not one you're stood looking at)
+// Where the innkeeper stands (behind the bar), and where folk meet outside in the evening.
+function tavernSpots(v, t) {
+  if (t?.b) {
+    const { x, y, z } = t.b, [fx, fz] = t.b.face;
+    return { spot: { x: x + fz - fx + 0.5, y: y + 1, z: z - fx - fz + 0.5, r: 0.4 }, yard: { x: x + fx * 5 + 0.5, z: z + fz * 5 + 0.5, r: 3 } };
+  }
+  if (t?.bar) {
+    const [x, y, z] = t.bar, dx = v.x - x, dz = v.z - z;
+    const [fx, fz] = t.face ?? (Math.abs(dx) > Math.abs(dz) ? [Math.sign(dx), 0] : [0, Math.sign(dz)]);
+    return { spot: { x: x - fx + 0.5, y, z: z - fz + 0.5, r: 0.4 }, yard: { x: x + fx * 3 + 0.5, z: z + fz * 3 + 0.5, r: 3 } };
+  }
+  return null;
+}
+function settleTavern(v, t) {
+  const s = tavernSpots(v, t);
+  v.tavernSpot = s?.spot ?? null; v.tavernYard = s?.yard ?? null;
+  if (t?.b) { const o = t.b; if (!(v.buildings ??= []).some((q) => q.x === o.x && q.z === o.z)) v.buildings.push({ ...o }); }
+}
+const isCounterId = (id) => id >= TAVERN_COUNTER && id < TAVERN_COUNTER + 4;
+// (v50 polish) an old village (no plots of its own) builds its tavern on the edge of the village, facing the well
+function oldVillagePlots(v) {
+  const out = [];
+  for (const d of [19, 22]) for (let a = 0; a < 16; a++) {
+    const t = (a / 16) * Math.PI * 2, x = Math.round(v.x + Math.cos(t) * d), z = Math.round(v.z + Math.sin(t) * d);
+    if (!loadedAt(x, z)) { out.push({ x, z, unloaded: true }); continue; }
+    const y = groundAt(x, z), dx = v.x - x, dz = v.z - z;
+    if (y == null) continue;
+    out.push({ x, y, z, face: Math.abs(dx) > Math.abs(dz) ? [Math.sign(dx), 0] : [0, Math.sign(dz)] });
+  }
+  return out;
+}
 let tavernTimer = 0;
 function tickTavern(v) {
-  if (v.layout !== 2 || v.size === 'hamlet' || !v.plots) return;
+  if (v.size === 'hamlet') return;
   const g = villageEntry(v);
-  if (g.tavern || (tavernTimer -= 1) > 0) return;
+  if (g.tavern) {
+    // (a tavern built before there was an innkeeper had a barrel where the innkeeper stands: roll it away)
+    if (!v.tavernChecked && v.tavernSpot && loadedAt(v.tavernSpot.x, v.tavernSpot.z)) {
+      v.tavernChecked = true;
+      const { x, y, z } = v.tavernSpot;
+      if (world.get(Math.floor(x), y, Math.floor(z)) === BARREL && ownsSpot(v.x, v.z)) putUp([[Math.floor(x), y, Math.floor(z), AIR]]);
+      // (and one whose sign came out blank gets its name written up)
+      const s = g.tavern.b && tavernSignAt(g.tavern.b);
+      if (s && isSign(world.get(...s)) && !signs.get(...s) && ownsSpot(v.x, v.z)) signs.set(...s, `${g.tavern.name ?? tavernName(v)}\nFood, Ale, Rooms`);
+    }
+    return;
+  }
+  if ((tavernTimer -= 1) > 0) return;
   tavernTimer = 30;
   const near = (o, p) => Math.abs(o.x - p.x) < 8 && Math.abs(o.z - p.z) < 8;
-  const taken = (p) => v.houses.some((o) => near(o, p)) || (v.buildings ?? []).some((o) => near(o, p)) || (g.site && near(g.site.b, p));
+  const taken = (p) => v.houses.some((o) => near(o, p)) || (v.buildings ?? []).some((o) => near(o, p)) || (g.site && near(g.site.b, p)) || (v.farm && near(v.farm, p));
+  const plots = v.layout === 2 ? [...v.plots.filter((q) => q.kind === 'spare'), ...growthPlots(v), ...roadEndPlots(v), ...innPlots(v)] : oldVillagePlots(v);
+  const name = tavernName(v), mine = ownsSpot(v.x, v.z);
+  // (one already standing, put up by another player's game: its bar is where the plot's would be)
+  for (const p of plots) {
+    if (p.unloaded || !loadedAt(p.x, p.z)) continue;
+    const [fx, fz] = p.face, bx = p.x + fz, bz = p.z - fx;
+    // (an old village's plot height is the ground's, which a tavern standing there hides: look down for its bar)
+    for (let y = p.y + 1; y >= p.y - (v.layout === 2 ? 0 : 14); y--) {
+      if (isCounterId(world.get(bx, y, bz))) { g.tavern = { b: { kind: 'tavern', x: p.x, y: y - 1, z: p.z, face: p.face }, name }; settleTavern(v, g.tavern); return; }
+    }
+  }
+  if (squareLoaded(v)) for (const w of wagonSpots(v)) for (const dy of [1, 0]) {
+    if (!isCounterId(world.get(w.x, w.y + dy, w.z))) continue;
+    const ff = world.get(w.x, w.y + dy, w.z) - TAVERN_COUNTER;
+    g.tavern = { bar: [w.x, w.y + dy, w.z], face: FACING_DIRS[ff], name }; settleTavern(v, g.tavern); return;
+  }
+  if (!mine) return;
   let waiting = false;
-  for (const p of [...v.plots.filter((q) => q.kind === 'spare'), ...growthPlots(v), ...roadEndPlots(v), ...innPlots(v)]) {
+  for (const p of plots) {
+    if (p.unloaded) { waiting = true; continue; }
     if (taken(p)) continue;
     let loaded = [[-4, -4], [4, -4], [-4, 4], [4, 4]].every(([dx, dz]) => loadedAt(p.x + dx, p.z + dz));
     if (loaded && p.road) loaded = roadCells(p.road).every(([x, z]) => loadedAt(x, z));
@@ -7710,34 +7805,34 @@ function tickTavern(v) {
     if (ok && p.road) for (const [x, z] of roadCells(p.road)) if (world.get(x, p.road.y, z) !== p.road.id && !siteColumnOk(x, p.road.y, z)) { ok = false; break; }
     if (!ok) continue;
     if (Math.hypot(p.x - player.pos.x, p.z - player.pos.z) < 20) { waiting = true; continue; } // (not right in front of you)
-    const b = { kind: 'tavern', x: p.x, y: p.y, z: p.z, face: p.face, style: houseStyle(v.size, v.biome, 0.3), ...(p.road ? { road: p.road } : {}) };
+    const b = { kind: 'tavern', x: p.x, y: p.y, z: p.z, face: p.face, style: houseStyle(v.size ?? 'village', v.biome, 0.3), ...(p.road ? { road: p.road } : {}) };
     const list = siteList({ b });
-    for (const [x, y, z, id] of list) world.setBlock(x, y, z, id);
-    const name = tavernName(v), out = list.out;
-    if (out.sign) signs.set(out.sign[0], out.sign[1], out.sign[2], `${name}\nFood · Ale · Rooms`);
+    putUp(list);
+    const out = list.out;
+    if (out.sign) signs.set(out.sign[0], out.sign[1], out.sign[2], `${name}\nFood, Ale, Rooms`);
     g.tavern = { b: { kind: 'tavern', x: b.x, y: b.y, z: b.z, face: b.face }, name };
-    (v.buildings ??= []).push({ ...g.tavern.b });
+    settleTavern(v, g.tavern);
     return;
   }
-  if (waiting || !loadedAt(v.plaza.x0, v.plaza.z0) || !loadedAt(v.plaza.x1, v.plaza.z1)) return;
+  if (waiting || !squareLoaded(v)) return;
   // (no room for a house anywhere: the tavern serves from a bar on the square instead, its sign beside it)
   const free = (x, y, z) => world.get(x, y + 1, z) === AIR && world.get(x, y + 2, z) === AIR && world.isSolid(x, y, z) && !BLOCKS[world.get(x, y, z)]?.liquid;
   for (const w of wagonSpots(v)) {
     const [fx, fz] = FACING_DIRS[w.f], cells = [[w.x - fx, w.z - fz], [w.x, w.z], [w.x + fx, w.z + fz]];
     if (!cells.every(([x, z]) => free(x, w.y, z))) continue;
+    // (nothing beside it, and room behind it for the innkeeper)
     let clear = true;
     for (const [cx, cz] of cells) for (const [ox, oz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
       const x = cx + ox, z = cz + oz;
       if (!cells.some(([a, b]) => a === x && b === z) && world.get(x, w.y + 1, z) !== AIR) clear = false;
     }
-    if (!clear) continue;
     const dx = v.x - w.x, dz = v.z - w.z, face = Math.abs(dx) > Math.abs(dz) ? [Math.sign(dx), 0] : [0, Math.sign(dz)];
-    const ff = FACING_DIRS.findIndex(([a, b]) => a === face[0] && b === face[1]), name = tavernName(v);
-    world.setBlock(w.x, w.y + 1, w.z, TAVERN_COUNTER + ff);
-    world.setBlock(w.x + fx, w.y + 1, w.z + fz, TAVERN_COUNTER + ff);
-    world.setBlock(w.x - fx, w.y + 1, w.z - fz, SIGN_POST + ff);
-    signs.set(w.x - fx, w.y + 1, w.z - fz, `${name}\nFood · Ale · Rooms`);
-    g.tavern = { bar: [w.x, w.y + 1, w.z], name };
+    if (!clear || !free(w.x - face[0], w.y, w.z - face[1])) continue;
+    const ff = FACING_DIRS.findIndex(([a, b]) => a === face[0] && b === face[1]);
+    putUp([[w.x, w.y + 1, w.z, TAVERN_COUNTER + ff], [w.x + fx, w.y + 1, w.z + fz, TAVERN_COUNTER + ff], [w.x - fx, w.y + 1, w.z - fz, SIGN_POST + ff]]);
+    signs.set(w.x - fx, w.y + 1, w.z - fz, `${name}\nFood, Ale, Rooms`);
+    g.tavern = { bar: [w.x, w.y + 1, w.z], face, name };
+    settleTavern(v, g.tavern);
     return;
   }
   g.tavern = { none: true }; // (no room anywhere: no tavern here)
@@ -7759,14 +7854,14 @@ function innPlots(v) {
 const TAVERN_FARE = [[CIDER, 2], [VEG_STEW, 3], [FISH_PIE, 4], [PORK_PIE, 5]];
 const ROOM_COINS = 4, ROUND_COINS = 1;
 let tavernAt = null; // { v, g, said }
-function openTavern(x, z) {
+function openTavern(x, z, keeper = null) {
   const v = world.generator.nearestVillage(x, z, 1);
   if (!v || paused || dead) return;
   tavernAt = { v, g: villageEntry(v), said: null };
   paused = true; controls.reset(); document.exitPointerLock?.();
   renderTavern();
   $('tavern').classList.remove('hidden');
-  sound.click();
+  if (keeper) sound.mob('villager', 1); else sound.click();
 }
 function closeTavern() { $('tavern').classList.add('hidden'); tavernAt = null; paused = false; }
 function tavernRow(cost, html, label, ok, go) {
@@ -7800,7 +7895,6 @@ function renderTavern() {
 }
 function rentRoom(coins) {
   if (!canSleepNow() || inventory.count(COIN) < coins) return;
-  if (mpOn() && net.remotes.size) { tavernAt.said = '"The rooms are all taken tonight, I\'m afraid."'; renderTavern(); return; }
   const lurking = mobs.mobs.some((m) => m.spec.hostile && !m.dying && Math.hypot(m.pos.x - player.pos.x, m.pos.z - player.pos.z) < 12 && Math.abs(m.pos.y - player.pos.y) < 6);
   if (lurking) { tavernAt.said = '"Not with that thing prowling about! Deal with it first."'; renderTavern(); return; }
   inventory.remove(COIN, coins);
@@ -7808,7 +7902,7 @@ function rentRoom(coins) {
   closeTavern();
   addRep(v, 0.5);
   achieve('tavern');
-  goToSleep();
+  bedDown();
 }
 // What the locals know: the places within RUMOUR_RANGE of the tavern, nearest first.
 const rumourCache = new Map();
@@ -9226,7 +9320,7 @@ window.minicraft = {
   get riding() { return riding; }, explode, lightFuse, fuses, clockTime, compassText, place, editSign, closeSign, openInventory, closeInventory, chestMove, lamps, tickLamps, sleepUntilMorning, stations, openStation, closeStation,
   get caneToday() { return caneToday; }, get creative() { return creative; }, set creative(v) { creative = v; applyCreative(); }, toggleFly, wand, useWand, get achieved() { return achieved; }, achieve, worldMap, openMap, closeMap, openGuide, switchSlot, store, saveGame, renderWorlds, openWorlds, exportSlot, get target() { return target; }, set target(v) { target = v; }, applyKeys, renderKeys, camera, get controls() { return controls; }, loose, throwHeld, get waypoints() { return waypoints; }, toggleWaypoint, sortSlots, quickStack, dropMeteor, get meteors() { return meteors; }, weather, openTrade, closeTrade, mountMob, dismount, get ridingMob() { return ridingMob; }, effects, armourWear, useAnvil, rollLoot, settings,
   get skills() { return skills; }, set skills(v) { skills = loadSkills(v); skillsChanged(); }, train, skillPerk, openSkills, closeSkills, get reach() { return REACH; },
-  get bedSpawn() { return bedSpawn; }, fertilise, openJournal, closeJournal, get packs() { return packs; }, radiationAt, vehicles, boardVehicle, leaveVehicle, get boarded() { return boarded; }, get seated() { return seated; }, crows, onInvSlot, onStationSlot, quickMoveInv, quickMoveStation, usedIn, itemTipHTML, critters, tickPets, sealife, useRecordPlayer, recordNear, useStand, undoEdit, undoStack, get catGiftDay() { return catGiftDay; }, get villageGrowth() { return villageGrowth; }, notePlanting, tickPuzzles, airPumpNear, useStable, stableNear, horseLabel, logistics, openLogistics, closeLogistics, placeOrder, get lpOpen() { return lpOpen; }, music, musicMood, get guideDone() { return guideDone; }, get guideClaimed() { return guideClaimed; }, tickGuidebook, openGuidebook, closeGuidebook, claimGoal, goalMet, fineChance, fineHarvest, showProduce, foodContest, specialTrades, trainerTrades, readSkillBook, get quests() { return quests; }, get visited() { return visited; }, readSignpost, postSpots, wagonSpots, tickTavern, tavernName, openTavern, closeTavern, standRound, rentRoom, rumourPlaces, get rumours() { return rumours; }, get tavernAt() { return tavernAt; }, tickRoadside, openWagon, closeWagon, travelTo, passTime, villagesAround, villageQuests, acceptQuest, finishQuest, questKill, tickQuests, openQuests, closeQuests, renderQuestLog, catchAt, stockStable, tickStables, mangers, openSaddlebags, honeyAt, apiculture, scoopHive, beeEnv, fitUpgrade, piles, lightCharcoalPile, tickPiles, searchChests, takeFromChest, markChest, get chestMark() { return chestMark; }, enterPhotoMode, exitPhotoMode, snapPhoto, get photoMode() { return photoMode; }, photoCam, get lastPhoto() { return lastPhoto; }, tickStalactites, loosenStalactite, fallingRocks, shaking, workLock, findLock, tickLocks, openGates, lockJobs, hangRopeLadder, layBridge, rollUpRope, fireworks, ringBell, requestFor, festivalToday, repOf, addRep, tradeCost, tickFestival, villageEntry, hearths, tickHearths, feedHearth, chimneyTop, smoke, renderPins, togglePin, lightning, igniteAt, fires, tickFires, tickStorm, growVillage, buildVillageHouse, startSite, fillBeds, roadEndPlots, siteColumnOk, stallPrice, tickStalls, tickVillages, set catGiftDay(v) { catGiftDay = v; }, get places() { return places; }, get treasures() { return treasures; }, readTreasureMap, tickTreasure, beams, tickBeams, beaconSpots: () => beaconSpots, mistNow, tickSnow, tickExplore, sitOn, standUp, useDisplay, zips, linkZip, startZip, get zipping() { return zipping; }, burnCoal, get health() { return health; }, set health(v) { health = v; }, paintings, screens, tuneMonitor, tiltCamera, placeSwitchRail, signalAt, ailments, armourEnch, openAltar, lairNear, useBed, eat, drinkTea,
+  get bedSpawn() { return bedSpawn; }, fertilise, openJournal, closeJournal, get packs() { return packs; }, radiationAt, vehicles, boardVehicle, leaveVehicle, get boarded() { return boarded; }, get seated() { return seated; }, crows, onInvSlot, onStationSlot, quickMoveInv, quickMoveStation, usedIn, itemTipHTML, critters, tickPets, sealife, useRecordPlayer, recordNear, useStand, undoEdit, undoStack, get catGiftDay() { return catGiftDay; }, get villageGrowth() { return villageGrowth; }, notePlanting, tickPuzzles, airPumpNear, useStable, stableNear, horseLabel, logistics, openLogistics, closeLogistics, placeOrder, get lpOpen() { return lpOpen; }, music, musicMood, get guideDone() { return guideDone; }, get guideClaimed() { return guideClaimed; }, tickGuidebook, openGuidebook, closeGuidebook, claimGoal, goalMet, fineChance, fineHarvest, showProduce, foodContest, specialTrades, trainerTrades, readSkillBook, get quests() { return quests; }, get visited() { return visited; }, readSignpost, postSpots, wagonSpots, tickTavern, tavernName, tavernSpots, oldVillagePlots, openTavern, closeTavern, standRound, rentRoom, rumourPlaces, get rumours() { return rumours; }, get tavernAt() { return tavernAt; }, tickRoadside, openWagon, closeWagon, travelTo, passTime, villagesAround, villageQuests, acceptQuest, finishQuest, questKill, tickQuests, openQuests, closeQuests, renderQuestLog, catchAt, stockStable, tickStables, mangers, openSaddlebags, honeyAt, apiculture, scoopHive, beeEnv, fitUpgrade, piles, lightCharcoalPile, tickPiles, searchChests, takeFromChest, markChest, get chestMark() { return chestMark; }, enterPhotoMode, exitPhotoMode, snapPhoto, get photoMode() { return photoMode; }, photoCam, get lastPhoto() { return lastPhoto; }, tickStalactites, loosenStalactite, fallingRocks, shaking, workLock, findLock, tickLocks, openGates, lockJobs, hangRopeLadder, layBridge, rollUpRope, fireworks, ringBell, requestFor, festivalToday, repOf, addRep, tradeCost, tickFestival, villageEntry, hearths, tickHearths, feedHearth, chimneyTop, smoke, renderPins, togglePin, lightning, igniteAt, fires, tickFires, tickStorm, growVillage, buildVillageHouse, startSite, fillBeds, roadEndPlots, siteColumnOk, stallPrice, tickStalls, tickVillages, set catGiftDay(v) { catGiftDay = v; }, get places() { return places; }, get treasures() { return treasures; }, readTreasureMap, tickTreasure, beams, tickBeams, beaconSpots: () => beaconSpots, mistNow, tickSnow, tickExplore, sitOn, standUp, useDisplay, zips, linkZip, startZip, get zipping() { return zipping; }, burnCoal, get health() { return health; }, set health(v) { health = v; }, paintings, screens, tuneMonitor, tiltCamera, placeSwitchRail, signalAt, ailments, armourEnch, openAltar, lairNear, useBed, eat, drinkTea,
 };
 
 // ---------- v31: catching bees ----------

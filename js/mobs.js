@@ -70,6 +70,7 @@ const VILLAGER_LOOKS = {
   railsmith: { robe: 0x5a4a3a, apron: 0x8a5a2a, legs: 0x3a3028, hat: 'cap' },
   mechanic: { robe: 0x3a5068, apron: 0x3a5068, legs: 0x2a3a4c, hat: 'goggles' },
   cook: { robe: 0xe4e0d4, apron: 0xf4f0e8, legs: 0x5a4a3a, hat: 'chef' },
+  innkeeper: { robe: 0x6a2a2e, apron: 0xece4d4, legs: 0x3a2a22 }, // (v50 polish: behind the tavern's bar)
   guard: { robe: 0x8a8a92, apron: 0x9a2a2a, legs: 0x3a3a40, hat: 'helm' },
   child: { robe: 0x6a8a4a, apron: 0x6a8a4a, legs: 0x4a3a2a },
 };
@@ -851,7 +852,7 @@ export { SPECIES };
 export const PROFESSIONS = ['farmer', 'smith', 'fisher', 'cleric']; // (the trades in the old villages)
 // v50 (villages stage 3): in the new villages each grown-up has a job, most of them at one of its buildings:
 export const WORK_JOBS = { church: 'cleric', smithy: 'blacksmith', railsmith: 'railsmith', machine: 'mechanic' };
-export const JOB_NAMES = { farmer: 'Farmer', smith: 'Smith', fisher: 'Fisher', cleric: 'Cleric', blacksmith: 'Blacksmith', railsmith: 'Railsmith', mechanic: 'Mechanic', cook: 'Cook' };
+export const JOB_NAMES = { farmer: 'Farmer', smith: 'Smith', fisher: 'Fisher', cleric: 'Cleric', blacksmith: 'Blacksmith', railsmith: 'Railsmith', mechanic: 'Mechanic', cook: 'Cook', innkeeper: 'Innkeeper' };
 const GUARDS = { hamlet: 0, village: 1, town: 2, city: 4 };
 export const CHILD_TIME = 2 * 12 * 60; // seconds (two days) a child spends about the village before it's grown up
 // (v50 stage 4) night raids: how many waves come at a village of each size, and how many creatures in the first
@@ -864,7 +865,7 @@ const MAX_ABOUT = 12; // never more villagers (not counting guards) about at onc
 // job, house, work: { x, z, r } | null }. A child has a job waiting for it when it grows up.
 export function villageFolk(v, grown) {
   // (v50 stage 4: a house the village builds fills a bed at a time, so who lives there changes with `moved` too)
-  const sig = `${v.houses.length}:${v.houses.reduce((t, h) => t + (h.moved ?? 99), 0)}`;
+  const sig = `${v.houses.length}:${v.houses.reduce((t, h) => t + (h.moved ?? 99), 0)}:${v.tavernSpot ? 1 : 0}`;
   if (v.folk && v.folkFor === sig) return v.folk;
   const was = v.folk;
   const hash = (i, k) => { let h = (v.x * 73856093) ^ (v.z * 19349663) ^ (i * 83492791) ^ (k * 2654435761); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
@@ -898,6 +899,9 @@ export function villageFolk(v, grown) {
       });
     }
   }
+  // (v50 polish) a village with a tavern has an innkeeper, behind the bar from morning till late (last, so the
+  // others keep their places in the list)
+  if (v.tavernSpot) add({ role: 'adult', job: 'innkeeper', keeper: true, work: v.tavernSpot });
   for (const f of folk) {
     if (f.role === 'child' && grown?.includes(f.i)) f.role = 'adult';
     const o = was?.[f.i]; // (the same person as before: keep how far a child has grown, and a guard's wounds)
@@ -1156,16 +1160,16 @@ export class MobManager {
     const here = this.mobs.filter((m) => m.home === v), night = this.villagerNight();
     if (!night && !this.raid) for (const o of folk) o.wounded = false; // (patched up by day)
     const about = here.filter((m) => m.role !== 'guard').length;
-    const f = folk.find((o) => !here.some((m) => m.folk === o.i) && !o.wounded && (o.role === 'guard' || (!night && about < MAX_ABOUT)));
+    const f = folk.find((o) => !here.some((m) => m.folk === o.i) && !o.wounded && (o.role === 'guard' || o.keeper || (!night && about < MAX_ABOUT)));
     if (!f) return;
-    const hs = f.house, p = f.role === 'guard' ? f.work : null;
-    const x = p ? Math.floor(p.x + rand(-1, 1)) : hs.x + hs.door[0] * 2 + Math.round(rand(-1, 1));
-    const z = p ? Math.floor(p.z + rand(-1, 1)) : hs.z + hs.door[1] * 2 + Math.round(rand(-1, 1));
+    const hs = f.house, p = f.role === 'guard' || f.keeper ? f.work : null;
+    const x = f.keeper ? Math.floor(p.x) : p ? Math.floor(p.x + rand(-1, 1)) : hs.x + hs.door[0] * 2 + Math.round(rand(-1, 1));
+    const z = f.keeper ? Math.floor(p.z) : p ? Math.floor(p.z + rand(-1, 1)) : hs.z + hs.door[1] * 2 + Math.round(rand(-1, 1));
     if (!w.chunkAt(x, z)) return;
-    const s = this.surface(x, z);
+    const s = f.keeper ? { y: f.work.y - 1 } : this.surface(x, z); // (the innkeeper on the tavern's floor, not its roof)
     if (!s || w.isWater(x, s.y, z) || !this.hasRoom('villager', x + 0.5, s.y + 1, z + 0.5)) return;
     const m = this.spawn('villager', x + 0.5, s.y + 1, z + 0.5, { profession: f.role === 'adult' ? f.job : undefined, role: f.role, sex: f.sex });
-    m.home = v; m.house = f.role === 'guard' ? null : hs; m.folk = f.i;
+    m.home = v; m.house = f.role === 'guard' || f.keeper ? null : hs; m.folk = f.i;
     if (f.role === 'guard') m.guardHp = GUARD_HP;
     if (f.role === 'child') { f.youth ??= CHILD_TIME * (0.4 + 0.6 * ((f.i * 0.618) % 1)); m.youth = f.youth; m.root.scale.setScalar(m.baseScale * childScale(m.youth)); }
     this.onVillagerSpawn?.(m);
@@ -1194,7 +1198,10 @@ export class MobManager {
     const v = m.home, f = v.folk?.[m.folk], h = this.hour ?? 12;
     // (v50 stage 4) one of them builds the village's new house, by day
     if (v.siteAt && v.siteAt.builder === m.folk && m.role === 'adult' && !this.festival && h >= 7 && h < 18) return v.siteAt;
+    if (f?.keeper) return f.work; // (the innkeeper: always at the bar)
     if (f?.work && m.role !== 'child' && !this.festival && h >= 7.5 && h < 17 && (h < 12 || h >= 13)) return f.work;
+    // (v50 polish) after work, some of them meet up outside the tavern before they go home
+    if (v.tavernYard && m.role === 'adult' && h >= 17 && (m.folk ?? 0) % 3 === 0) return v.tavernYard;
     return { x: v.x + 0.5, z: v.z + 0.5, r: m.role === 'child' ? 10 : v.layout === 2 ? Math.min(20, v.radius * 0.5) : 16 };
   }
 
