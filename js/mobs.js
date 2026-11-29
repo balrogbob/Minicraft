@@ -847,6 +847,17 @@ function heartSprite() {
   return sp;
 }
 
+// (v50 polish) A creature's model on its own, for something that only stands there (the animal between a
+// village wagon's shafts): box() adds to it, dispose() lets it go.
+export function creatureModel(kind, opts = {}) {
+  const material = new THREE.MeshBasicMaterial({ vertexColors: true }), glow = new THREE.MeshBasicMaterial({ vertexColors: true });
+  glow.userData.ptGlow = true;
+  const b = new Builder(material, glow), root = new THREE.Group(), parts = SPECIES[kind].build(b, root, opts);
+  return {
+    root, parts, material, box: (...a) => b.box(...a),
+    dispose(scene) { scene.remove(root); for (const g of b.geometries) g.dispose(); material.dispose(); glow.dispose(); },
+  };
+}
 export const MOB_KINDS = Object.keys(SPECIES);
 export { SPECIES };
 export const PROFESSIONS = ['farmer', 'smith', 'fisher', 'cleric']; // (the trades in the old villages)

@@ -64,9 +64,9 @@ import { ACHIEVEMENTS, ACHIEVEMENT_IDS } from './achievements.js';
 import { GUIDE, GOALS, chapterOpen, goalItem, goalShown } from './guidebook.js';
 import { SKILLS, SKILL, MAX_LEVEL, xpToNext, perk, gain, hungerSaving, loadSkills, STATION_SKILL, STATION_PERKS } from './skills.js';
 import { CRATED } from './blocks.js';
-import { SKILL_BOOK_OF, skillBookFor, PARCEL, HEIRLOOMS, SIGNPOST, WAGON, WAGON_FRONT, VEG_STEW, PORK_PIE, TAVERN_COUNTER, BARREL, FENCE, isOre, COAL_ORE, SALTPETRE_ORE, CACTUS } from './blocks.js';
+import { SKILL_BOOK_OF, skillBookFor, PARCEL, HEIRLOOMS, SIGNPOST, WAGON, WAGON_FRONT, BIG_WAGON, BIG_WAGON_PARTS, VEG_STEW, PORK_PIE, TAVERN_COUNTER, BARREL, FENCE, isOre, COAL_ORE, SALTPETRE_ORE, CACTUS } from './blocks.js';
 import { questOffers, questTarget, loadQuest, periodOf, MAX_QUESTS, HUNT_KINDS, QUEST_DAYS, taleFor, taleStep, loadTale, bountyOffers } from './quests.js';
-import { MobManager, DIFFICULTY, DIFFICULTY_ORDER, SPECIES, JOB_NAMES, villageFolk, CHILD_TIME } from './mobs.js';
+import { MobManager, DIFFICULTY, DIFFICULTY_ORDER, SPECIES, JOB_NAMES, villageFolk, CHILD_TIME, creatureModel } from './mobs.js';
 import { ArrowManager } from './arrows.js';
 import { Stations, STATION_KINDS, isFuel, inCellar, wetAt, upgradeStacks, upgradeRefusal } from './stations.js';
 import { Fishing } from './fishing.js';
@@ -7657,6 +7657,156 @@ function putUp(list) {
   try { for (const [x, y, z, id] of list) world.setBlock(x, y, z, id); } finally { net.capture--; }
 }
 const isWagonId = (id) => id >= WAGON && id < WAGON + 4;
+// ---------- (v50 polish) the big wagon and its animal ----------
+// The wagon on the square is two blocks wide, three long and two high (see BIG_WAGON), with a horse between its
+// shafts: a yak in the cold or up in the mountains, a camel in the desert. g.wagon is [x, y, z, facing] of its
+// back corner, on the ground. Where there isn't room for it, the small wagon of before stands there instead.
+const isBigWagonId = (id) => id >= BIG_WAGON && id < BIG_WAGON + BIG_WAGON_PARTS * 4;
+const bigWagonPart = (id) => Math.floor((id - BIG_WAGON) / 4);
+// Its cells [x, y, z, id], standing at w (its back corner, w.y the ground under it).
+function bigWagonCells(w) {
+  const [fx, fz] = FACING_DIRS[w.f], [sx, sz] = FACING_DIRS[(w.f + 3) % 4], out = [];
+  for (let k = 0; k < BIG_WAGON_PARTS; k++) {
+    const i = k % 2, j = Math.floor(k / 2) % 3, l = Math.floor(k / 6);
+    out.push([w.x + sx * i + fx * j, w.y + 1 + l, w.z + sz * i + fz * j, BIG_WAGON + k * 4 + w.f]);
+  }
+  return out;
+}
+// Whether it fits at w, the animal's two blocks in front included: level, clear ground, nothing right beside it,
+// on the square (where there is one) and not across the mouth of a road. `gone`: cells to count as empty.
+function bigWagonFits(v, w, gone) {
+  const [fx, fz] = FACING_DIRS[w.f], [sx, sz] = FACING_DIRS[(w.f + 3) % 4], cols = [];
+  for (let j = 0; j < 5; j++) for (let i = 0; i < 2; i++) cols.push([w.x + sx * i + fx * j, w.z + sz * i + fz * j]);
+  const own = new Set(cols.map(([x, z]) => `${x},${z}`));
+  // (flowers don't count: it stands among them)
+  const empty = (x, y, z) => { const id = world.get(x, y, z); return id === AIR || isFlower(id) || !!gone?.has(`${x},${y},${z}`); };
+  const P = w.road ? null : v.plaza;
+  if (w.road && v.plaza && cols.some(([x, z]) => x >= v.plaza.x0 && x <= v.plaza.x1 && z >= v.plaza.z0 && z <= v.plaza.z1)) return false;
+  // (the way from each road in across the square to the well stays open; and by a road, not on it)
+  const mouth = (x, z) => (v.roads ?? []).some((r) => {
+    if (!r.main) return false;
+    const [dx, dz] = r.dir, b = (x - v.x) * dx + (z - v.z) * dz, a = (x - v.x) * -dz + (z - v.z) * dx;
+    return b >= 2 && Math.abs(a) <= 1;
+  });
+  for (const [x, z] of cols) {
+    if (!loadedAt(x, z)) return false;
+    if (P && (x < P.x0 || x > P.x1 || z < P.z0 || z > P.z1 || mouth(x, z))) return false;
+    if (w.road && roadAt(v, x, z)) return false;
+    const g = world.get(x, w.y, z);
+    if (!world.isSolid(x, w.y, z) || BLOCKS[g]?.liquid || isWagonId(g) || isBigWagonId(g)) return false;
+    if (!empty(x, w.y + 1, z) || !empty(x, w.y + 2, z) || (!w.road && !empty(x, w.y + 3, z))) return false;
+    if (!w.road) for (const [ox, oz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      if (!own.has(`${x + ox},${z + oz}`) && !empty(x + ox, w.y + 1, z + oz)) return false;
+    }
+    // (off the square: in the open, under the sky, not squeezed in by walls or in front of anybody's door)
+    if (w.road) {
+      if (world.skyAt(x, w.y + 3, z) < 15) return false;
+      for (const [ox, oz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (!own.has(`${x + ox},${z + oz}`) && world.isSolid(x + ox, w.y + 1, z + oz)) return false;
+      for (let oz = -2; oz <= 2; oz++) for (let ox = -2; ox <= 2; ox++) if (isDoor(world.get(x + ox, w.y + 1, z + oz))) return false;
+    }
+  }
+  return true;
+}
+// The spots to try: each of the small wagon's, either way round, and (on a square) right on its edge too.
+function bigWagonSpots(v) {
+  const out = [];
+  for (const w of wagonSpots(v)) {
+    const at = [w];
+    if (v.plaza) {
+      const P = v.plaza, ps = (P.x1 - P.x0) / 2, dx = Math.sign(w.x - v.x), dz = Math.sign(w.z - v.z), [fx, fz] = FACING_DIRS[w.f];
+      // (moved out to the edge, across the way it runs)
+      const ox = fx ? 0 : dx, oz = fz ? 0 : dz;
+      if (Math.abs(w.x + ox - v.x) <= ps && Math.abs(w.z + oz - v.z) <= ps) at.unshift({ ...w, x: w.x + ox, z: w.z + oz });
+    }
+    for (const a of at) out.push(a, { ...a, f: (a.f + 2) % 4 });
+  }
+  // (no room on the square: then beside one of the main roads out, between the houses, a little way along)
+  for (const r of v.roads ?? []) {
+    if (!r.main || !r.from || !r.to) continue;
+    const [ux, uz] = r.dir, [px, pz] = [-uz, ux], len = Math.abs(r.to[0] - r.from[0]) + Math.abs(r.to[1] - r.from[1]);
+    for (let t = 1; t < len; t++) for (const s of [1, -1]) {
+      const x = r.from[0] + ux * t + px * s * 2, z = r.from[1] + uz * t + pz * s * 2;
+      const y = loadedAt(x, z) ? groundAt(x, z) : null;
+      if (y == null) continue;
+      const f = (FACING_DIRS.findIndex(([a, b]) => a === px * s && b === pz * s) + 1) % 4;
+      out.push({ x, y, z, f, road: true });
+    }
+  }
+  // (and failing that, anywhere level round about, nearest the well first)
+  const R = Math.max(12, (v.radius ?? 24) - 4), P = v.plaza, ring = [];
+  for (let dz = -R; dz <= R; dz++) for (let dx = -R; dx <= R; dx++) {
+    const x = v.x + dx, z = v.z + dz, d = Math.hypot(dx, dz);
+    if (d > R || d < 5 || (P && x >= P.x0 - 1 && x <= P.x1 + 1 && z >= P.z0 - 1 && z <= P.z1 + 1)) continue;
+    ring.push([d, x, z]);
+  }
+  ring.sort((a, b) => a[0] - b[0]);
+  for (const [, x, z] of ring) {
+    const y = loadedAt(x, z) ? groundAt(x, z) : null;
+    if (y != null && Math.abs(y - (P ? P.y : v.y)) <= 2) for (let f = 0; f < 4; f++) out.push({ x, y, z, f, road: true });
+  }
+  return out;
+}
+// Whether (x, z) is on one of a village's roads (they're three wide).
+function roadAt(v, x, z) {
+  return (v.roads ?? []).some((r) => {
+    if (!r.from || !r.to) return false;
+    const [ux, uz] = r.dir, t = (x - r.from[0]) * ux + (z - r.from[1]) * uz, o = (x - r.from[0]) * -uz + (z - r.from[1]) * ux;
+    const len = Math.abs(r.to[0] - r.from[0]) + Math.abs(r.to[1] - r.from[1]);
+    return t >= -1 && t <= len + 1 && Math.abs(o) <= 1;
+  });
+}
+// Put up the big wagon if there's room, taking the place of `old` (the small wagon's two cells) if given.
+function placeBigWagon(v, g, old) {
+  const gone = new Set((old ?? []).map(([x, y, z]) => `${x},${y},${z}`));
+  for (const w of bigWagonSpots(v)) {
+    if (!bigWagonFits(v, w, gone)) continue;
+    putUp([...(old ?? []).map(([x, y, z]) => [x, y, z, AIR]), ...bigWagonCells(w)]);
+    g.wagon = [w.x, w.y + 1, w.z, w.f];
+    return true;
+  }
+  return false;
+}
+// The animal between the shafts: by the land the village stands in.
+function teamKind(x, y, z) {
+  const b = world.generator.biomeAt(x, z);
+  if (b === 'desert') return 'camel';
+  return b === 'tundra' || y >= SNOW_LINE - 8 ? 'yak' : 'horse';
+}
+const TEAM_REAR = { horse: 0.76, yak: 0.84, camel: 0.74 }; // (from its middle back to its tail, where the shafts end)
+const teams = new Map(); // village key -> { model, kind, x, y, z, yaw, t }
+function setTeam(v, g) {
+  const key = villageKey(v), have = teams.get(key);
+  const w = g.wagon, big = w && w[1] >= 0 && loadedAt(w[0], w[2]) && world.get(w[0], w[1], w[2]) === BIG_WAGON + w[3];
+  if (have && (!big || have.w.join() !== w.join())) { have.model.dispose(scene); teams.delete(key); }
+  if (!big || teams.has(key)) return;
+  const [fx, fz] = FACING_DIRS[w[3]], [sx, sz] = FACING_DIRS[(w[3] + 3) % 4];
+  const kind = teamKind(w[0], w[1], w[2]), spec = SPECIES[kind], h = Math.abs([...key].reduce((a, c) => (a * 31 + c.charCodeAt(0)) | 0, 7));
+  const model = creatureModel(kind, spec.coats ? { coat: spec.coats[h % spec.coats.length] } : {});
+  // (a collar, and traces back along its sides to the shafts)
+  const { root } = model, body = { horse: [0.72, 1.12, 0.62, 1.55], yak: [1.12, 1.05, 0.8, 1.3], camel: [0.8, 1.35, 0.72, 1.55] }[kind];
+  model.box(root, [0.56, 0.5, 0.14], 0x3a2414, [0, body[3], body[2]]);
+  for (const s of [-1, 1]) model.box(root, [0.05, 0.07, 1.5], 0x2a1a10, [s * (body[0] / 2 + 0.04), body[1] - 0.05, -0.05]);
+  const ahead = 1.5 + TEAM_REAR[kind];
+  const x = w[0] + 0.5 + sx * 0.5 + fx * (1 + ahead), z = w[2] + 0.5 + sz * 0.5 + fz * (1 + ahead);
+  root.position.set(x, w[1], z);
+  root.rotation.y = Math.atan2(fx, fz);
+  scene.add(root);
+  teams.set(key, { model, kind, w: [...w], x, y: w[1], z, t: h % 100 });
+}
+// Every frame: light them as the creatures are, let them shift about a little, and let go of the far ones.
+function tickTeams(dt) {
+  const L = { day: lightUniforms.uDay.value, flicker: lightUniforms.uFlicker.value, ambient: lightUniforms.uAmbient.value };
+  for (const [key, tm] of teams) {
+    if (Math.hypot(tm.x - player.pos.x, tm.z - player.pos.z) > 200 || !loadedAt(tm.x, tm.z)) { tm.model.dispose(scene); teams.delete(key); continue; }
+    const x = Math.floor(tm.x), y = Math.min(H - 1, Math.floor(tm.y + 1.2)), z = Math.floor(tm.z);
+    const sun = L.day * skyBrightness(world.skyAt(x, y, z)), t = lightBrightness(world.lightAt(x, y, z)) * L.flicker;
+    tm.model.material.color.setRGB(Math.max(sun, t, L.ambient), Math.max(sun, t * 0.86, L.ambient), Math.max(sun, t * 0.66, L.ambient));
+    tm.t += dt;
+    const p = tm.model.parts;
+    if (p.head) p.head.rotation.x = 0.12 + Math.sin(tm.t * 0.6) * 0.1 + Math.max(0, Math.sin(tm.t * 0.23) - 0.8) * 2; // (and now and then a nod)
+    if (p.tail) p.tail.rotation.z = Math.sin(tm.t * 1.7) * 0.25;
+  }
+}
 function tickRoadside(v) {
   const g = villageEntry(v), key = villageKey(v), mine = ownsSpot(v.x, v.z);
   if (Math.hypot(v.x - player.pos.x, v.z - player.pos.z) < (v.radius ?? 30) && !visited.some((e) => e.key === key)) {
@@ -7680,13 +7830,37 @@ function tickRoadside(v) {
     }
     if (done !== null) g.posts.push(sp.i); // (put up, or no room for it: either way, not tried again)
   }
+  // (v50 polish) the small wagon of before gives way to the big one, where there's room; and where another
+  // player's game did that, or put up the big one, look again
+  const W = g.wagon;
+  if (W && W[1] >= 0 && loadedAt(W[0], W[2]) && squareLoaded(v)) {
+    const id = world.get(W[0], W[1], W[2]);
+    if (isWagonId(id)) {
+      const [fx, fz] = FACING_DIRS[id - WAGON];
+      if (mine && !wagonTried.has(key) && wagonRoomLoaded(v) && world.get(W[0] + fx, W[1], W[2] + fz) === WAGON_FRONT + id - WAGON) {
+        wagonTried.add(key);
+        placeBigWagon(v, g, [[W[0], W[1], W[2]], [W[0] + fx, W[1], W[2] + fz]]);
+      }
+    } else if (!isBigWagonId(id)) g.wagon = null;
+  }
   if (!g.wagon && squareLoaded(v)) {
+    // (looking all round takes a while: once a second will do)
+    const now = performance.now();
+    if (now - (wagonLook.get(key) ?? -1e9) < 1000) return;
+    wagonLook.set(key, now);
     const spots = wagonSpots(v);
     for (const w of spots) for (const dy of [0, 1]) {
       const id = world.get(w.x, w.y + dy, w.z);
       if (!g.wagon && isWagonId(id)) g.wagon = [w.x, w.y + dy, w.z, id - WAGON]; // (already there)
     }
-    if (g.wagon || !mine) return;
+    // (one already there; beside a road, the ground's height there is the wagon's top: look down)
+    for (const w of bigWagonSpots(v)) for (let y = w.y + 1; y >= w.y - (w.road ? 3 : 0) && !g.wagon; y--) {
+      const id = world.get(w.x, y, w.z);
+      if (isBigWagonId(id) && bigWagonPart(id) === 0) g.wagon = [w.x, y, w.z, (id - BIG_WAGON) % 4];
+    }
+    if (g.wagon || !mine) { setTeam(v, g); return; }
+    if (placeBigWagon(v, g)) { setTeam(v, g); return; }
+    if (!wagonRoomLoaded(v)) return; // (the roads out aren't all there yet to look along)
     const free = (x, y, z) => world.get(x, y + 1, z) === AIR && world.get(x, y + 2, z) === AIR && world.isSolid(x, y, z) && !BLOCKS[world.get(x, y, z)]?.liquid;
     for (const w of spots) {
       const [fx, fz] = FACING_DIRS[w.f];
@@ -7704,7 +7878,12 @@ function tickRoadside(v) {
     }
     g.wagon ??= [0, -1, 0, 0]; // (no room for one)
   }
+  setTeam(v, g);
 }
+// Whether the land round a village (as far as the big wagon might stand beside a road) is loaded.
+const wagonRoomLoaded = (v) => { const r = Math.max(8, (v.radius ?? 30) - 6); return [[-1, -1], [1, -1], [-1, 1], [1, 1]].every(([a, b]) => loadedAt(v.x + a * r, v.z + b * r)); };
+const wagonTried = new Set(); // (the villages whose small wagon has had its chance to become a big one, this time)
+const wagonLook = new Map(); // (when each village was last looked round for room for its wagon)
 // The wagon's fare and time on the road (in hours) for d blocks.
 const wagonFare = (d, from) => tradeCost(Math.max(2, Math.round(d / 60)), from);
 const wagonHours = (d) => Math.max(1, Math.round(d / 120));
@@ -9369,7 +9548,7 @@ function stepGame(now, dt) {
     world.tickPlants(dt);
     world.tickLeaves(dt);
     tickLamps(dt);
-    tickExplore(dt); tickTreasure(dt); tickQuests(dt); tickAmbush(dt); tickLocks(dt); tickPiles(dt); tickStables(dt); tickStalactites(dt); tickSnow(dt); tickVillages(dt); tickStorm(dt); tickFires(dt); tickPuzzles(dt); tickHearths(dt);
+    tickExplore(dt); tickTreasure(dt); tickQuests(dt); tickAmbush(dt); tickTeams(dt); tickLocks(dt); tickPiles(dt); tickStables(dt); tickStalactites(dt); tickSnow(dt); tickVillages(dt); tickStorm(dt); tickFires(dt); tickPuzzles(dt); tickHearths(dt);
     crows.update(dt, world, player.pos, {
       day: lightUniforms.uDay.value,
       eat: (x, y, z) => world.setBlock(x, y, z, WHEAT_3 - 2), // back to green shoots
@@ -9542,7 +9721,7 @@ window.minicraft = {
   get riding() { return riding; }, explode, lightFuse, fuses, clockTime, compassText, place, editSign, closeSign, openInventory, closeInventory, chestMove, lamps, tickLamps, sleepUntilMorning, stations, openStation, closeStation,
   get caneToday() { return caneToday; }, get creative() { return creative; }, set creative(v) { creative = v; applyCreative(); }, toggleFly, wand, useWand, get achieved() { return achieved; }, achieve, worldMap, openMap, closeMap, openGuide, switchSlot, store, saveGame, renderWorlds, openWorlds, exportSlot, get target() { return target; }, set target(v) { target = v; }, applyKeys, renderKeys, camera, get controls() { return controls; }, loose, throwHeld, get waypoints() { return waypoints; }, toggleWaypoint, sortSlots, quickStack, dropMeteor, get meteors() { return meteors; }, weather, openTrade, closeTrade, mountMob, dismount, get ridingMob() { return ridingMob; }, effects, armourWear, useAnvil, rollLoot, settings,
   get skills() { return skills; }, set skills(v) { skills = loadSkills(v); skillsChanged(); }, train, skillPerk, openSkills, closeSkills, get reach() { return REACH; },
-  get bedSpawn() { return bedSpawn; }, fertilise, openJournal, closeJournal, get packs() { return packs; }, radiationAt, vehicles, boardVehicle, leaveVehicle, get boarded() { return boarded; }, get seated() { return seated; }, crows, onInvSlot, onStationSlot, quickMoveInv, quickMoveStation, usedIn, itemTipHTML, critters, tickPets, sealife, useRecordPlayer, recordNear, useStand, undoEdit, undoStack, get catGiftDay() { return catGiftDay; }, get villageGrowth() { return villageGrowth; }, notePlanting, tickPuzzles, airPumpNear, useStable, stableNear, horseLabel, logistics, openLogistics, closeLogistics, placeOrder, get lpOpen() { return lpOpen; }, music, musicMood, get guideDone() { return guideDone; }, get guideClaimed() { return guideClaimed; }, tickGuidebook, openGuidebook, closeGuidebook, claimGoal, goalMet, fineChance, fineHarvest, showProduce, foodContest, specialTrades, trainerTrades, readSkillBook, get quests() { return quests; }, get visited() { return visited; }, readSignpost, postSpots, wagonSpots, tickTavern, tavernName, tavernSpots, oldVillagePlots, innPlots, pavilion, openTavern, closeTavern, standRound, rentRoom, rumourPlaces, get rumours() { return rumours; }, get tale() { return tale; }, set tale(t) { tale = t; }, get talesDone() { return talesDone; }, tickTale, renderTavern, get tavernAt() { return tavernAt; }, tickRoadside, openWagon, closeWagon, travelTo, get ambush() { return ambush; }, set nextRoadEvent(e) { nextRoadEvent = e; }, tickAmbush, hearRumour, bountyOffers, passTime, villagesAround, villageQuests, acceptQuest, finishQuest, questKill, tickQuests, openQuests, closeQuests, renderQuestLog, catchAt, stockStable, tickStables, mangers, openSaddlebags, honeyAt, apiculture, scoopHive, beeEnv, fitUpgrade, piles, lightCharcoalPile, tickPiles, searchChests, takeFromChest, markChest, get chestMark() { return chestMark; }, enterPhotoMode, exitPhotoMode, snapPhoto, get photoMode() { return photoMode; }, photoCam, get lastPhoto() { return lastPhoto; }, tickStalactites, loosenStalactite, fallingRocks, shaking, workLock, findLock, tickLocks, openGates, lockJobs, hangRopeLadder, layBridge, rollUpRope, fireworks, ringBell, requestFor, festivalToday, repOf, addRep, tradeCost, tickFestival, villageEntry, hearths, tickHearths, feedHearth, chimneyTop, smoke, renderPins, togglePin, lightning, igniteAt, fires, tickFires, tickStorm, growVillage, buildVillageHouse, startSite, fillBeds, roadEndPlots, siteColumnOk, stallPrice, tickStalls, tickVillages, set catGiftDay(v) { catGiftDay = v; }, get places() { return places; }, get treasures() { return treasures; }, readTreasureMap, tickTreasure, beams, tickBeams, beaconSpots: () => beaconSpots, mistNow, tickSnow, tickExplore, sitOn, standUp, useDisplay, zips, linkZip, startZip, get zipping() { return zipping; }, burnCoal, get health() { return health; }, set health(v) { health = v; }, paintings, screens, tuneMonitor, tiltCamera, placeSwitchRail, signalAt, ailments, armourEnch, openAltar, lairNear, useBed, eat, drinkTea,
+  get bedSpawn() { return bedSpawn; }, fertilise, openJournal, closeJournal, get packs() { return packs; }, radiationAt, vehicles, boardVehicle, leaveVehicle, get boarded() { return boarded; }, get seated() { return seated; }, crows, onInvSlot, onStationSlot, quickMoveInv, quickMoveStation, usedIn, itemTipHTML, critters, tickPets, sealife, useRecordPlayer, recordNear, useStand, undoEdit, undoStack, get catGiftDay() { return catGiftDay; }, get villageGrowth() { return villageGrowth; }, notePlanting, tickPuzzles, airPumpNear, useStable, stableNear, horseLabel, logistics, openLogistics, closeLogistics, placeOrder, get lpOpen() { return lpOpen; }, music, musicMood, get guideDone() { return guideDone; }, get guideClaimed() { return guideClaimed; }, tickGuidebook, openGuidebook, closeGuidebook, claimGoal, goalMet, fineChance, fineHarvest, showProduce, foodContest, specialTrades, trainerTrades, readSkillBook, get quests() { return quests; }, get visited() { return visited; }, readSignpost, postSpots, wagonSpots, tickTavern, tavernName, tavernSpots, oldVillagePlots, innPlots, pavilion, openTavern, closeTavern, standRound, rentRoom, rumourPlaces, get rumours() { return rumours; }, get tale() { return tale; }, set tale(t) { tale = t; }, get talesDone() { return talesDone; }, tickTale, renderTavern, get tavernAt() { return tavernAt; }, tickRoadside, bigWagonSpots, bigWagonFits, bigWagonCells, teams, openWagon, closeWagon, travelTo, get ambush() { return ambush; }, set nextRoadEvent(e) { nextRoadEvent = e; }, tickAmbush, hearRumour, bountyOffers, passTime, villagesAround, villageQuests, acceptQuest, finishQuest, questKill, tickQuests, openQuests, closeQuests, renderQuestLog, catchAt, stockStable, tickStables, mangers, openSaddlebags, honeyAt, apiculture, scoopHive, beeEnv, fitUpgrade, piles, lightCharcoalPile, tickPiles, searchChests, takeFromChest, markChest, get chestMark() { return chestMark; }, enterPhotoMode, exitPhotoMode, snapPhoto, get photoMode() { return photoMode; }, photoCam, get lastPhoto() { return lastPhoto; }, tickStalactites, loosenStalactite, fallingRocks, shaking, workLock, findLock, tickLocks, openGates, lockJobs, hangRopeLadder, layBridge, rollUpRope, fireworks, ringBell, requestFor, festivalToday, repOf, addRep, tradeCost, tickFestival, villageEntry, hearths, tickHearths, feedHearth, chimneyTop, smoke, renderPins, togglePin, lightning, igniteAt, fires, tickFires, tickStorm, growVillage, buildVillageHouse, startSite, fillBeds, roadEndPlots, siteColumnOk, stallPrice, tickStalls, tickVillages, set catGiftDay(v) { catGiftDay = v; }, get places() { return places; }, get treasures() { return treasures; }, readTreasureMap, tickTreasure, beams, tickBeams, beaconSpots: () => beaconSpots, mistNow, tickSnow, tickExplore, sitOn, standUp, useDisplay, zips, linkZip, startZip, get zipping() { return zipping; }, burnCoal, get health() { return health; }, set health(v) { health = v; }, paintings, screens, tuneMonitor, tiltCamera, placeSwitchRail, signalAt, ailments, armourEnch, openAltar, lairNear, useBed, eat, drinkTea,
 };
 
 // ---------- v31: catching bees ----------

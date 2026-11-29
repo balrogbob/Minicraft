@@ -1993,7 +1993,10 @@ of the trade panel, in green, with **Accept**. You can take on three at a time.
   village from an older world, which gets its signpost, wagon and tavern the first time you come by too). Tap one to read its
   arms: the four nearest villages within 600 blocks, how far and which way. You can make them too (4 planks and a log
   at a crafting table make 2): one you put up points the way you're facing, and tells the way just the same.
-- **Wagons**: every village has a covered wagon on its square. Tap it to see the villages you've been to (you need to
+- **Wagons**: every village has a big covered wagon (two blocks wide, three long, on big wheels) on its square, or,
+  where the square is too crowded, just off it beside a road. A horse stands between its shafts: a shaggy yak in the
+  snowy lands or high in the mountains, a camel in the desert. (A small wagon from an older world is swapped for a
+  big one the first time you come by, if there's room.) Tap it to see the villages you've been to (you need to
   have walked into a village once for the wagon to know it), how far each is, the fare and how long the trip takes.
   The fare is 1 coin for every 60 blocks (at least 2), less if the village likes you. Time passes on the road
   (an hour for every 120 blocks), and your smelters, crops and machines at home carry on working as if you'd walked.
