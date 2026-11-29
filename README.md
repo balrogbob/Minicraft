@@ -1988,7 +1988,8 @@ of the trade panel, in green, with **Accept**. You can take on three at a time.
 
 ### Signposts and wagons
 
-- **Signposts** stand where each main road leaves a village (outside the gate of a walled city). Tap one to read its
+- **Signposts** stand where each main road leaves a village (outside the gate of a walled city; by the well of a
+  village from an older world, which gets its signpost, wagon and tavern the first time you come by too). Tap one to read its
   arms: the four nearest villages within 600 blocks, how far and which way. You can make them too (4 planks and a log
   at a crafting table make 2): one you put up points the way you're facing, and tells the way just the same.
 - **Wagons**: every village has a covered wagon on its square. Tap it to see the villages you've been to (you need to
@@ -1996,7 +1997,7 @@ of the trade panel, in green, with **Accept**. You can take on three at a time.
   The fare is 1 coin for every 60 blocks (at least 2), less if the village likes you. Time passes on the road
   (an hour for every 120 blocks), and your smelters, crops and machines at home carry on working as if you'd walked.
 - The wagon sets you down on the destination's square, beside its first road out. You leave a horse, cart or boat
-  behind; it doesn't run while playing together.
+  behind. Playing together, the trip doesn't move the clock (it's everyone's): you just arrive.
 - Ride one for **Room for One More**.
 
 ### Taverns and rumours
@@ -2004,10 +2005,15 @@ of the trade panel, in green, with **Accept**. You can take on three at a time.
 - Every village, town and city (not a hamlet) has a **tavern**, put up the first time you come by: a long room by a
   road with a bar, barrels and a table, its sign out front with a lantern on a barrel beside the door. A walled city's
   is an inn just outside one of its gates. Where there's no room to build, the tavern serves from a bar on the square.
+- An **innkeeper** in a wine-red robe and apron stands behind the bar all day; tap them (or the bar) to see what's on.
+  Of an evening some of the villagers drift over and stand about outside the tavern before going home to bed.
 - **Tap the bar** to buy a cider (2 coins), vegetable stew (3), fish pie (4) or pork pie (5), all cheaper if the
   village likes you.
 - **Rent a room** (4 coins) in the evening, at night or in a storm to sleep till morning, as in your own bed (you can't
-  while something hostile is about). It doesn't move your respawn point. Do it for **Bed and Board**.
+  while something hostile is about). It doesn't move your respawn point. Do it for **Bed and Board**. Playing
+  together, a room counts as being in bed: the night passes once everyone is in a bed or a room.
+- Playing together, each village's signposts, wagon and tavern are put up once, by the game of whoever is nearest, and
+  everyone else finds them standing (and reads the same sign).
 - **Stand a round** (1 coin, three times a day at each tavern) and the locals tell you what they know. That might be
   a ruin, a wreck, a lighthouse, a volcano, a sunken temple, a sky island, a lair, or a village you haven't been to,
   within about 380 blocks. Now and then it's a chest an old sailor buried. Each place you hear of is marked on your

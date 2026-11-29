@@ -20,6 +20,7 @@ export class Signs {
     this.colors = new Map(); // "x,y,z" -> COLORS index of the writing (dyed signs)
     this.panels = new Map(); // "x,y,z" -> { mesh, text, id, color }
     this.timer = 0;
+    this.strikes = new Map(); // "x,y,z" -> times its writing was found with no sign under it
   }
 
   get(x, y, z) { return this.texts.get(key(x, y, z)) ?? ''; }
@@ -48,7 +49,9 @@ export class Signs {
         const [x, y, z] = k.split(',').map(Number);
         if (!world.chunkAt(x, z)) continue;
         const id = world.get(x, y, z);
-        if (!isSign(id)) { this.texts.delete(k); continue; }
+        // (playing together, the writing can come before the sign itself does: give the block a moment to arrive)
+        if (!isSign(id)) { const n = (this.strikes.get(k) ?? 0) + 1; if (n >= 8) { this.texts.delete(k); this.strikes.delete(k); } else this.strikes.set(k, n); continue; }
+        this.strikes.delete(k);
         this.panels.set(k, this.make(x, y, z, id, text, this.colors.get(k) ?? 1));
       }
     }
