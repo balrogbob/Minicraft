@@ -136,3 +136,63 @@ export function loadQuest(q) {
   if (!Number.isInteger(q.n) || !Number.isFinite(q.coins)) return null;
   return { ...q, text: String(q.text ?? '').slice(0, 200), got: Number.isInteger(q.got) ? q.got : 0, found: !!q.found };
 }
+
+// ---------- (village polish 2) tavern tales ----------
+// Each tavern's innkeeper has one story to tell: someone in their family went after a lair long ago and never
+// came home. The tale runs in three steps: find their journal at a ruin or wreck near the village, defeat what
+// guards the lair the journal tells of, and go back to the tavern with the end of the story. A tale comes from
+// the world's seed and the village, so it's always the same one; you can follow one tale at a time.
+const TELLERS = ['Hesper', 'Odo', 'Marigold', 'Brannoc', 'Tamsin', 'Wendel', 'Isolde', 'Corwin', 'Petra', 'Aldous', 'Rowena', 'Fennick'];
+const TALE_WHO = ['grandfather', 'grandmother', 'great-uncle', 'great-aunt', 'elder brother', 'elder sister'];
+const TALE_YEARS = ['forty', 'thirty', 'fifty', 'sixty'];
+const TALE_WHY = ['sure there was gold enough down there to buy the whole valley', 'wanting to see the thing that guards it, just once',
+  'with a map bought off a travelling tinker', 'meaning to put an end to the thing once and for all'];
+export const TALE_LAIRS = { tomb: ['the old tomb under the sands', 'The Dune Warden'], crypt: ['the frozen crypt', 'The Frost Wraith'], fortress: ['the fire fortress down by the lava', 'The Ember Lord'] };
+// the lair nearest a place (within about 380 blocks), or null
+function lairNear(g, x, z) {
+  const cx0 = Math.floor(x / CHUNK), cz0 = Math.floor(z / CHUNK), R = 24;
+  let best = null;
+  for (let cz = cz0 - R; cz <= cz0 + R; cz++) for (let cx = cx0 - R; cx <= cx0 + R; cx++) {
+    const L = g.lairAt?.(cx, cz);
+    if (!L) continue;
+    const d = Math.hypot(L.x - x, L.z - z);
+    if (!best || d < best.d) best = { kind: L.kind, x: L.x, y: L.y, z: L.z, d };
+  }
+  return best;
+}
+const taleCache = new Map();
+// A village's tale: { id, teller, who, text, spot, lair, coins } or null (no ruin, wreck or lair near enough).
+export function taleFor(g, v) {
+  const key = `${v.x},${v.z}`;
+  if (taleCache.has(key)) return taleCache.get(key);
+  const r = rng(hashOf(`${g.seed}:${key}:tale`)), ps = placesNear(g, v);
+  let tale = null;
+  if (ps.length) {
+    const p = ps[Math.floor(r() * Math.min(5, ps.length))], L = lairNear(g, p.x, p.z);
+    if (L) {
+      const teller = pickOf(r, TELLERS), who = pickOf(r, TALE_WHO), [lairName, guard] = TALE_LAIRS[L.kind];
+      const at = p.place === 'wreck' ? 'the wreck of a ship off the coast' : 'the old ruin';
+      tale = {
+        id: `${key}:tale`, home: { key, name: v.name, x: v.x, z: v.z }, teller, who, lairName, guard,
+        text: `My ${who} went looking for ${lairName} ${pickOf(r, TALE_YEARS)} years ago, ${pickOf(r, TALE_WHY)}, and never came home. The last trace anyone found was at ${at}.`,
+        spot: { place: p.place, x: p.x, y: p.y, z: p.z }, lair: { kind: L.kind, x: L.x, y: L.y, z: L.z },
+        coins: 20 + Math.round((p.d + Math.hypot(L.x - p.x, L.z - p.z)) / 30),
+      };
+    }
+  }
+  taleCache.set(key, tale);
+  return tale;
+}
+// What a tale asks of you now (by its step: 0 the journal, 1 the lair, 2 home again) and where: [x, z, what].
+export function taleStep(t) {
+  if (t.step === 0) return [`Look for your way to ${t.lairName}: find ${t.teller}'s ${t.who}'s journal at ${t.spot.place === 'wreck' ? 'the shipwreck' : 'the ruin'}`, [t.spot.x, t.spot.z, t.spot.place === 'wreck' ? 'the shipwreck' : 'the ruin']];
+  if (t.step === 1) return [`The journal leads to ${t.lairName}: defeat ${t.guard}, who guards it`, [t.lair.x, t.lair.z, t.lairName]];
+  return [`Go back to ${t.home.name} and tell ${t.teller} how the story ends`, [t.home.x, t.home.z, t.home.name]];
+}
+// A tale from a save, checked over.
+export function loadTale(t) {
+  if (!t || typeof t.id !== 'string' || !t.home || !t.spot || !t.lair || ![t.home.x, t.home.z, t.spot.x, t.spot.y, t.spot.z, t.lair.x, t.lair.y, t.lair.z].every(Number.isFinite)) return null;
+  if (!TALE_LAIRS[t.lair.kind] || !Number.isFinite(t.coins)) return null;
+  const s = (v, n = 60) => String(v ?? '').slice(0, n);
+  return { ...t, teller: s(t.teller), who: s(t.who), lairName: s(t.lairName), guard: s(t.guard), text: s(t.text, 400), step: [0, 1, 2].includes(t.step) ? t.step : 0 };
+}
