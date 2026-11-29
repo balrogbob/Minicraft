@@ -295,7 +295,7 @@ html, body {
 /* the trader's offers */
 #trade .panel { max-width: 560px; }
 #trade .hint { padding: 0 14px; }
-#trades { padding: 0 12px 14px; display: flex; flex-direction: column; gap: 6px; overflow-y: auto; }
+#trades, #wagon-list { padding: 0 12px 14px; display: flex; flex-direction: column; gap: 6px; overflow-y: auto; }
 #boss-bar.hidden { display: none; }
 
 /* recipe search and favourites */

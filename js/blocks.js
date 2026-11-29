@@ -232,6 +232,7 @@ function block(id, o) {
     frame: !!o.frame,
     water: o.water ?? 0, // a cauldron's water level (0..3)
     hive: o.hive ?? -1, bell: !!o.bell, // a bee hive's honey level; the bell in the middle of a village
+    signpost: !!o.signpost, wagon: !!o.wagon, // (v50) a signpost to the villages near; a village's wagon
     lair: !!o.lair, trap: !!o.trap, dart: !!o.dart, // lair shrines and a tomb's traps
     sensor: o.sensor ?? null, harvester: !!o.harvester, engine: !!o.engine, // automation (see machines.js)
     doorBase: o.doorBase ?? 0, // a door's first variant (each colour of door has its own 16)
@@ -3559,3 +3560,31 @@ ITEMS[PARCEL] = { name: 'Parcel', stack: 16, quest: true, about: 'a parcel for a
 ITEMS[LOCKET] = { name: 'Silver Locket', stack: 1, quest: true, about: 'lost long ago: take it back to its owner\'s village' };
 ITEMS[POCKET_WATCH] = { name: 'Old Pocket Watch', stack: 1, quest: true, about: 'lost long ago: take it back to its owner\'s village' };
 ITEMS[SIGNET_RING] = { name: 'Signet Ring', stack: 1, quest: true, about: 'lost long ago: take it back to its owner\'s village' };
+
+// ---------- v50 (later 3): signposts and wagons ----------
+// A signpost (one stands where each main road leaves a village; you can make them too) tells the way to the
+// villages nearest it. A village's wagon, on its square, takes you to any village you've been to, for coins.
+export const SIGNPOST = 1604, // 1604..1607: + facing (the way its top arm points)
+  WAGON = 1608, // 1608..1611: the covered back of the wagon, + facing (the way it's going)
+  WAGON_FRONT = 1612; // 1612..1615: its front, with the seat and the shafts
+const SIGNPOST_MODEL = [[7, 0, 7, 9, 16, 9, T.LOG_SIDE], [7.5, 11, 9, 8.5, 14, 16, wood], [7.5, 6, 0, 8.5, 9, 7, wood]];
+const WHEEL = T.LOG_TOP;
+const WAGON_MODEL = [[1, 4, 0, 15, 6, 16, wood], [1, 6, 0, 2, 9, 16, wood], [14, 6, 0, 15, 9, 16, wood], [1, 6, 0, 15, 9, 1, wood],
+  [0, 0, 4, 1, 7, 11, WHEEL], [15, 0, 4, 16, 7, 11, WHEEL], [1.5, 9, 0.5, 14.5, 14, 15.5, T.WOOL], [3, 14, 0.5, 13, 15.5, 15.5, T.WOOL], [5.5, 15.5, 0.5, 10.5, 16, 15.5, T.WOOL]]; // (the cover, rounded over hoops)
+const WAGON_FRONT_MODEL = [[1, 4, 0, 15, 6, 7, wood], [1, 6, 0, 2, 9, 7, wood], [14, 6, 0, 15, 9, 7, wood], [2, 6, 4, 14, 9, 7, wood],
+  [0, 0, 1, 1, 6, 7, WHEEL], [15, 0, 1, 16, 6, 7, WHEEL], [4, 4.5, 7, 5, 5.5, 16, T.LOG_SIDE], [11, 4.5, 7, 12, 5.5, 16, T.LOG_SIDE]];
+for (let f = 0; f < 4; f++) {
+  block(SIGNPOST + f, {
+    name: 'Signpost', sound: 'wood', transparent: true, solid: false, hardness: 0.8, tool: 'axe', signpost: true,
+    model: rotateModel(SIGNPOST_MODEL, f), facing: f, variantOf: f ? SIGNPOST : 0, drop: SIGNPOST,
+  });
+  block(WAGON + f, {
+    name: 'Wagon', sound: 'wood', transparent: true, hardness: Infinity, blastproof: true, drop: 0, wagon: true,
+    model: rotateModel(WAGON_MODEL, f), boxes: [[0, 0, 0, 16, 9, 16]], facing: f, variantOf: f ? WAGON : 0,
+  });
+  block(WAGON_FRONT + f, {
+    name: 'Wagon', sound: 'wood', transparent: true, hardness: Infinity, blastproof: true, drop: 0, wagon: true,
+    model: rotateModel(WAGON_FRONT_MODEL, f), boxes: [[0, 0, 0, 16, 9, 8]], facing: f, variantOf: WAGON,
+  });
+}
+RECIPES.push({ out: [SIGNPOST, 2], in: [[PLANKS, 4], [LOG, 1]], table: true });
