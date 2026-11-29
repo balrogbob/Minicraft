@@ -28,6 +28,8 @@ export const ACHIEVEMENTS = [
   { id: 'horse', icon: '🐎', name: 'Giddy-up', about: 'Win over a wild horse, saddle it and ride.' },
   { id: 'hero', icon: '🎖️', name: 'Local Hero', about: 'Earn a village\'s highest regard by trading and filling its requests.' },
   { id: 'wagon', icon: '🛞', name: 'Room for One More', about: 'Ride a village wagon to another village.' },
+  { id: 'tavern', icon: '🛏️', name: 'Bed and Board', about: 'Rent a room for the night at a village tavern.' },
+  { id: 'rumour', icon: '🍺', name: 'Word Gets Around', about: 'Stand a round at a tavern and hear a rumour.' },
   { id: 'quest', icon: '📜', name: 'Odd Jobs', about: 'Finish a quest for a village.' },
   { id: 'quests10', icon: '🎖️', name: 'Known on Every Road', about: 'Finish ten quests.' },
   { id: 'scholar', icon: '📖', name: 'Book Learning', about: 'Read a skill book, bought from a village trainer or found in a ruin.' },

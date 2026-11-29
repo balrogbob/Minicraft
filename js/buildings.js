@@ -11,7 +11,7 @@
 import {
   AIR, PLANKS, LOG, COBBLE, BRICKS, CLAY_BRICKS, SANDSTONE, CUT_SANDSTONE, FIRE_BRICKS, GRAVEL, GLASS_PANE, STAINED_PANE,
   FURN_TABLE, CHEST, CHAIR, BED, BED_FOOT, TORCH_WALL_W, LADDER, LANTERN, CANDLE_BLOCK, DYED_CARPET, WALL,
-  SMELTER, ANVIL, BARREL, CRUSHER, SAW, MILLSTONE, GEARBOX, MARKET_STALL, HAY_BALE, WINDOW_BOX,
+  SMELTER, ANVIL, BARREL, TAVERN_COUNTER, SIGN_POST, CRUSHER, SAW, MILLSTONE, GEARBOX, MARKET_STALL, HAY_BALE, WINDOW_BOX,
   FACING_DIRS, doorId, slabId, stairId, railId,
 } from './blocks.js';
 
@@ -256,7 +256,27 @@ function tower(F, st, b) {
   path(F, st);
 }
 
-const BUILD = { house, church, smithy, railsmith, machine: machineShop, tower };
+// (v50 later 4) The tavern: a long room with a bar on the left, barrels behind it, a table by the window, and out
+// by the road its sign, a lantern on a barrel and torches either side of the door.
+function tavern(F, st, b, out) {
+  shell(F, st, { hw: 3, hd: 2, windows: [[-2, 2, -2], [2, 2, -2], [-3, 2, 0], [3, 2, 0], [1, 2, 2]] });
+  const P = F.put, ff = facingOf(...F.front);
+  P(-2, 1, 0, TAVERN_COUNTER + ff); P(-1, 1, 0, TAVERN_COUNTER + ff);
+  P(-2, 1, 1, BARREL); P(-1, 1, 1, BARREL); P(-2, 2, 1, BARREL);
+  P(2, 1, 0, FURN_TABLE); P(2, 2, 0, CANDLE_BLOCK);
+  P(2, 1, -1, CHAIR + facingOf(...F.back)); P(2, 1, 1, CHAIR + ff); P(1, 1, 0, CHAIR + facingOf(...F.right));
+  P(0, 1, 0, DYED_CARPET + 2); P(0, 1, 1, DYED_CARPET + 2);
+  torch(F, 0, 3, 1, 'back'); torch(F, -2, 3, -1, 'front'); torch(F, 2, 3, -1, 'front');
+  path(F, st);
+  P(-2, 1, -3, SIGN_POST + ff);
+  P(2, 1, -3, BARREL); P(2, 2, -3, LANTERN); // (a lantern on a barrel by the door, and torches either side of it)
+  torch(F, -1, 2, -3, 'back'); torch(F, 1, 2, -3, 'back');
+  out.sign = [...F.at(-2, -3), b.y + 1];
+  out.bar = [...F.at(-1, 0), b.y + 1];
+  b.spot = F.at(0, -1);
+}
+
+const BUILD = { house, church, smithy, railsmith, machine: machineShop, tower, tavern };
 
 // Build `b` through put(x, y, z, id). Returns what it learnt (a house's beds and door).
 export function buildBuilding(put, b) {

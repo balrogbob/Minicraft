@@ -1999,6 +1999,23 @@ of the trade panel, in green, with **Accept**. You can take on three at a time.
   behind; it doesn't run while playing together.
 - Ride one for **Room for One More**.
 
+### Taverns and rumours
+
+- Every village, town and city (not a hamlet) has a **tavern**, put up the first time you come by: a long room by a
+  road with a bar, barrels and a table, its sign out front with a lantern on a barrel beside the door. A walled city's
+  is an inn just outside one of its gates. Where there's no room to build, the tavern serves from a bar on the square.
+- **Tap the bar** to buy a cider (2 coins), vegetable stew (3), fish pie (4) or pork pie (5), all cheaper if the
+  village likes you.
+- **Rent a room** (4 coins) in the evening, at night or in a storm to sleep till morning, as in your own bed (you can't
+  while something hostile is about). It doesn't move your respawn point. Do it for **Bed and Board**.
+- **Stand a round** (1 coin, three times a day at each tavern) and the locals tell you what they know. That might be
+  a ruin, a wreck, a lighthouse, a volcano, a sunken temple, a sky island, a lair, or a village you haven't been to,
+  within about 380 blocks. Now and then it's a chest an old sailor buried. Each place you hear of is marked on your
+  world map: a buried chest, just as if you'd read a treasure map. Once they've told you everything near, you get
+  tips instead.
+- The last eight rumours are kept in your quest log (J) under **Heard in the taverns**, with how far each place is
+  from you now. Hear one for **Word Gets Around**.
+
 ## Worlds, creative mode, the map and achievements
 
 ☰ → **Worlds…** holds three worlds. Play any of them, start a new **survival** or **creative** world in a slot,

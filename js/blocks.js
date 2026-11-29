@@ -232,7 +232,7 @@ function block(id, o) {
     frame: !!o.frame,
     water: o.water ?? 0, // a cauldron's water level (0..3)
     hive: o.hive ?? -1, bell: !!o.bell, // a bee hive's honey level; the bell in the middle of a village
-    signpost: !!o.signpost, wagon: !!o.wagon, // (v50) a signpost to the villages near; a village's wagon
+    signpost: !!o.signpost, wagon: !!o.wagon, tavern: !!o.tavern, // (v50) a signpost to the villages near; a village's wagon; a tavern's bar
     lair: !!o.lair, trap: !!o.trap, dart: !!o.dart, // lair shrines and a tomb's traps
     sensor: o.sensor ?? null, harvester: !!o.harvester, engine: !!o.engine, // automation (see machines.js)
     doorBase: o.doorBase ?? 0, // a door's first variant (each colour of door has its own 16)
@@ -3588,3 +3588,16 @@ for (let f = 0; f < 4; f++) {
   });
 }
 RECIPES.push({ out: [SIGNPOST, 2], in: [[PLANKS, 4], [LOG, 1]], table: true });
+
+// ---------- v50 (later 4): taverns ----------
+// Villages, towns and cities each have a tavern by a road, with a bar: tap it to buy a drink or a meal, rent a
+// room for the night, or stand a round and hear what the locals say about the land round about.
+export const TAVERN_COUNTER = 1616; // 1616..1619: + facing (the way the customers' side faces)
+const COUNTER_MODEL = [[0, 0, 1, 16, 12, 15, wood], [0, 12, 0, 16, 14, 16, T.LOG_SIDE], [0, 1, 15, 16, 2, 16, T.LOG_SIDE],
+  [4, 14, 6, 7, 16, 9, T.IRON], [7, 14.5, 7, 8, 15.5, 8, T.IRON]]; // (a tankard on the bar)
+for (let f = 0; f < 4; f++) {
+  block(TAVERN_COUNTER + f, {
+    name: 'Tavern Bar', sound: 'wood', transparent: true, hardness: Infinity, blastproof: true, drop: 0, tavern: true,
+    model: rotateModel(COUNTER_MODEL, f), boxes: [[0, 0, 0, 16, 14, 16]], facing: f, variantOf: f ? TAVERN_COUNTER : 0,
+  });
+}
