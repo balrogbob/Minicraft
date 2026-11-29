@@ -1525,7 +1525,7 @@ export class MobManager {
       if (m.spec.hostile) {
         // caught in daylight: dissolve back into shadow
         const head = Math.min(H - 1, Math.floor(m.pos.y + m.spec.h * 0.8));
-        if (!m.spec.noBurn && ctx.daylight > 0.55 && w.skyAt(Math.floor(m.pos.x), head, Math.floor(m.pos.z)) >= 12) m.burn += dt;
+        if (!m.spec.noBurn && !m.noBurn && ctx.daylight > 0.55 && w.skyAt(Math.floor(m.pos.x), head, Math.floor(m.pos.z)) >= 12) m.burn += dt;
         else m.burn = Math.max(0, m.burn - dt);
         if (m.burn > 1.5) { this.sound?.poof(); m.dispose(this.scene); this.mobs.splice(i, 1); continue; }
         this.thinkHostile(m, dt, player, ctx);
