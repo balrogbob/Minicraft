@@ -1999,6 +1999,12 @@ of the trade panel, in green, with **Accept**. You can take on three at a time.
   (an hour for every 120 blocks), and your smelters, crops and machines at home carry on working as if you'd walked.
 - The wagon sets you down on the destination's square, beside its first road out. You leave a horse, cart or boat
   behind. Playing together, the trip doesn't move the clock (it's everyone's): you just arrive.
+- **On the road** something may happen, more likely the longer the trip: a cracked wheel (4 planks from your pack
+  mend it; without them it costs two hours), a pedlar who gives you something for the company, a passenger with a
+  rumour (marked on your map), or an **ambush**: halfway there the wagon stops and creatures come out of the ditch
+  (sunlight doesn't drive these off). Beat them all and the wagon goes on, with 3 coins from the grateful wagoner
+  (**Road Warden**); wander off or fall and it goes on without you. No ambushes in peaceful, or while playing
+  together.
 - Ride one for **Room for One More**.
 
 ### Taverns and rumours
@@ -2029,6 +2035,14 @@ of the trade panel, in green, with **Accept**. You can take on three at a time.
   on your map), defeat what guards the lair (beaten before counts too), then go back to the tavern and tell the
   innkeeper how the story ends: 20 coins or more, two skill books and a lot of goodwill. Follow one tale at a time
   (it doesn't take up one of your three jobs); each tavern has just the one. Finish one for **How the Story Ends**.
+- **The bounty board** (at the bottom of the tavern panel): two bounties at each tavern, new every 3 days, paying
+  more than the villagers' jobs. They take up one of your three job places and go in your quest log and on your map:
+  - 💀 put an end to the guardian of a lair near the village (coins and a skill book),
+  - 👑 beat the Mossback King in an old dungeon near the village,
+  - 🛡 ride guard on the wagon to a village you've been to (you ride free, and there's sure to be an ambush on the
+    way; not in peaceful). It pays when you get there.
+  A lair or dungeon bounty is claimed back at the tavern once its shrine has gone quiet. Claim one for
+  **Bounty Hunter**.
 
 ## Worlds, creative mode, the map and achievements
 

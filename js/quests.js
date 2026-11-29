@@ -125,14 +125,17 @@ export function questTarget(q) {
   if (q.kind === 'deliver') return [q.to.x, q.to.z, q.to.name];
   if (q.kind === 'fetch' && !q.found) return [q.spot.x, q.spot.z, q.spot.place === 'wreck' ? 'the shipwreck' : 'the ruin'];
   if (q.kind === 'hunt' && (q.got ?? 0) < q.n) return null;
+  if ((q.kind === 'lair' || q.kind === 'dungeon') && !q.got) return [q.spot.x, q.spot.z, q.spot.name];
+  if (q.kind === 'escort') return [q.to.x, q.to.z, q.to.name];
   return [q.home.x, q.home.z, q.home.name];
 }
 
 // A quest from a save, checked over.
 export function loadQuest(q) {
-  if (!q || typeof q.id !== 'string' || !['deliver', 'fetch', 'gather', 'hunt'].includes(q.kind) || !q.home || ![q.home.x, q.home.z].every(Number.isFinite)) return null;
-  if (q.kind === 'deliver' && !(q.to && [q.to.x, q.to.z].every(Number.isFinite))) return null;
-  if (q.kind === 'fetch' && !(q.spot && [q.spot.x, q.spot.y, q.spot.z].every(Number.isFinite))) return null;
+  if (!q || typeof q.id !== 'string' || !['deliver', 'fetch', 'gather', 'hunt', ...BOUNTY_KINDS].includes(q.kind) || !q.home || ![q.home.x, q.home.z].every(Number.isFinite)) return null;
+  if ((q.kind === 'deliver' || q.kind === 'escort') && !(q.to && [q.to.x, q.to.z].every(Number.isFinite))) return null;
+  if ((q.kind === 'fetch' || q.kind === 'lair' || q.kind === 'dungeon') && !(q.spot && [q.spot.x, q.spot.y, q.spot.z].every(Number.isFinite))) return null;
+  if (q.kind === 'lair' && !TALE_LAIRS[q.spot.kind]) return null;
   if (!Number.isInteger(q.n) || !Number.isFinite(q.coins)) return null;
   return { ...q, text: String(q.text ?? '').slice(0, 200), got: Number.isInteger(q.got) ? q.got : 0, found: !!q.found };
 }
@@ -148,18 +151,21 @@ const TALE_YEARS = ['forty', 'thirty', 'fifty', 'sixty'];
 const TALE_WHY = ['sure there was gold enough down there to buy the whole valley', 'wanting to see the thing that guards it, just once',
   'with a map bought off a travelling tinker', 'meaning to put an end to the thing once and for all'];
 export const TALE_LAIRS = { tomb: ['the old tomb under the sands', 'The Dune Warden'], crypt: ['the frozen crypt', 'The Frost Wraith'], fortress: ['the fire fortress down by the lava', 'The Ember Lord'] };
-// the lair nearest a place (within about 380 blocks), or null
-function lairNear(g, x, z) {
-  const cx0 = Math.floor(x / CHUNK), cz0 = Math.floor(z / CHUNK), R = 24;
-  let best = null;
+// the lairs within about 380 blocks of a place, nearest first
+const lairCache = new Map();
+function lairsNear(g, x, z) {
+  const key = `${x},${z}`;
+  if (lairCache.has(key)) return lairCache.get(key);
+  const cx0 = Math.floor(x / CHUNK), cz0 = Math.floor(z / CHUNK), R = 24, out = [];
   for (let cz = cz0 - R; cz <= cz0 + R; cz++) for (let cx = cx0 - R; cx <= cx0 + R; cx++) {
     const L = g.lairAt?.(cx, cz);
-    if (!L) continue;
-    const d = Math.hypot(L.x - x, L.z - z);
-    if (!best || d < best.d) best = { kind: L.kind, x: L.x, y: L.y, z: L.z, d };
+    if (L) out.push({ kind: L.kind, x: L.x, y: L.y, z: L.z, d: Math.hypot(L.x - x, L.z - z) });
   }
-  return best;
+  out.sort((a, b) => a.d - b.d);
+  lairCache.set(key, out);
+  return out;
 }
+const lairNear = (g, x, z) => lairsNear(g, x, z)[0] ?? null;
 const taleCache = new Map();
 // A village's tale: { id, teller, who, text, spot, lair, coins } or null (no ruin, wreck or lair near enough).
 export function taleFor(g, v) {
@@ -195,4 +201,54 @@ export function loadTale(t) {
   if (!TALE_LAIRS[t.lair.kind] || !Number.isFinite(t.coins)) return null;
   const s = (v, n = 60) => String(v ?? '').slice(0, n);
   return { ...t, teller: s(t.teller), who: s(t.who), lairName: s(t.lairName), guard: s(t.guard), text: s(t.text, 400), step: [0, 1, 2].includes(t.step) ? t.step : 0 };
+}
+
+// ---------- (village polish 3) the tavern's bounty board ----------
+// Two bounties at each tavern, new every three days, worth more than the villagers' jobs (and taking one of your
+// three places for them):
+//   lair     put an end to the guardian of a lair near the village
+//   dungeon  beat the Mossback King in an old dungeon near the village
+//   escort   ride guard on the wagon to a village you've been to: something's waiting on the road
+// A lair or dungeon bounty is claimed back at the tavern once its shrine has gone quiet; an escort pays on arrival.
+// towns: the villages you've been to, [{ key, name, x, z }].
+const DUNGEON_WHY = ['Something big has been heard roaring under the hill', 'The miners won\'t go down any more: a mossy king walks the old halls',
+  'Livestock keep going missing near the old dungeon'];
+const ESCORT_WHY = ['The wagoner wants a guard on the road', 'There\'s been trouble on the road: the wagoner will pay for a guard',
+  'A wagon of goods needs a guard'];
+function dungeonsNear(g, v) {
+  const cx0 = Math.floor(v.x / CHUNK), cz0 = Math.floor(v.z / CHUNK), R = 18, out = [];
+  for (let cz = cz0 - R; cz <= cz0 + R; cz++) for (let cx = cx0 - R; cx <= cx0 + R; cx++) {
+    const d = g.dungeonAt?.(cx, cz);
+    if (d) out.push({ x: d.x, y: d.y, z: d.z, d: Math.hypot(d.x - v.x, d.z - v.z) });
+  }
+  return out.sort((a, b) => a.d - b.d);
+}
+export const BOUNTY_KINDS = ['lair', 'dungeon', 'escort'];
+export function bountyOffers(g, v, period, towns, peaceful) {
+  const key = `${v.x},${v.z}`, r = rng(hashOf(`${g.seed}:${key}:${period}:bounty`)), out = [];
+  const lairs = lairsNear(g, v.x, v.z).filter((L) => L.d > 30), dungeons = dungeonsNear(g, v).filter((d) => d.d > 30);
+  const away = towns.filter((t) => t.key !== key).map((t) => ({ ...t, d: Math.hypot(t.x - v.x, t.z - v.z) })).filter((t) => t.d >= 80 && t.d <= 900);
+  const kinds = BOUNTY_KINDS.filter((k) => (k === 'lair' ? lairs.length : k === 'dungeon' ? dungeons.length : away.length && !peaceful));
+  for (let k = 0; k < 2 && kinds.length; k++) {
+    const kind = kinds.splice(Math.floor(r() * kinds.length), 1)[0];
+    const q = { id: `${key}:${period}:b${k}`, kind, home: { key, name: v.name, x: v.x, z: v.z }, n: 1, bounty: true };
+    if (kind === 'lair') {
+      const L = lairs[Math.floor(r() * Math.min(4, lairs.length))], [lairName, guard] = TALE_LAIRS[L.kind];
+      q.spot = { kind: L.kind, x: L.x, y: L.y, z: L.z, name: lairName };
+      q.coins = 30 + Math.round(L.d / 20); q.book = true;
+      q.text = `Bounty: put an end to ${guard} in ${lairName}`;
+    } else if (kind === 'dungeon') {
+      const d = dungeons[Math.floor(r() * Math.min(4, dungeons.length))];
+      q.spot = { kind: 'dungeon', x: d.x, y: d.y, z: d.z, name: 'the old dungeon' };
+      q.coins = 18 + Math.round(d.d / 25);
+      q.text = `Bounty: ${pickOf(r, DUNGEON_WHY)}. Beat the Mossback King`;
+    } else {
+      const t = away[Math.floor(r() * Math.min(5, away.length))];
+      q.to = { key: t.key, name: t.name, x: t.x, z: t.z };
+      q.coins = 12 + Math.round(t.d / 40);
+      q.text = `Bounty: ${pickOf(r, ESCORT_WHY)}. Ride on the wagon to ${t.name}`;
+    }
+    out.push(q);
+  }
+  return out;
 }
