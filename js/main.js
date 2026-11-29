@@ -64,8 +64,8 @@ import { ACHIEVEMENTS, ACHIEVEMENT_IDS } from './achievements.js';
 import { GUIDE, GOALS, chapterOpen, goalItem, goalShown } from './guidebook.js';
 import { SKILLS, SKILL, MAX_LEVEL, xpToNext, perk, gain, hungerSaving, loadSkills, STATION_SKILL, STATION_PERKS } from './skills.js';
 import { CRATED } from './blocks.js';
-import { SKILL_BOOK_OF, skillBookFor, PARCEL, HEIRLOOMS, SIGNPOST, WAGON, WAGON_FRONT, VEG_STEW, PORK_PIE, TAVERN_COUNTER, BARREL } from './blocks.js';
-import { questOffers, questTarget, loadQuest, periodOf, MAX_QUESTS, HUNT_KINDS, QUEST_DAYS } from './quests.js';
+import { SKILL_BOOK_OF, skillBookFor, PARCEL, HEIRLOOMS, SIGNPOST, WAGON, WAGON_FRONT, VEG_STEW, PORK_PIE, TAVERN_COUNTER, BARREL, FENCE, isOre, COAL_ORE, SALTPETRE_ORE, CACTUS } from './blocks.js';
+import { questOffers, questTarget, loadQuest, periodOf, MAX_QUESTS, HUNT_KINDS, QUEST_DAYS, taleFor, taleStep, loadTale } from './quests.js';
 import { MobManager, DIFFICULTY, DIFFICULTY_ORDER, SPECIES, JOB_NAMES, villageFolk, CHILD_TIME } from './mobs.js';
 import { ArrowManager } from './arrows.js';
 import { Stations, STATION_KINDS, isFuel, inCellar, wetAt, upgradeStacks, upgradeRefusal } from './stations.js';
@@ -854,6 +854,8 @@ async function startWorld(save, opts = {}) {
   treasures = Array.isArray(save?.treasures) ? save.treasures.filter((t) => t && [t.x, t.z].every(Number.isFinite)) : [];
   quests = (Array.isArray(save?.quests) ? save.quests : []).map(loadQuest).filter(Boolean).slice(0, MAX_QUESTS);
   questsDone = Number.isInteger(save?.questsDone) ? save.questsDone : 0;
+  tale = loadTale(save?.tale);
+  talesDone = (Array.isArray(save?.talesDone) ? save.talesDone : []).filter((k) => typeof k === 'string').slice(-500);
   visited = (Array.isArray(save?.visited) ? save.visited : []).filter((e) => e && typeof e.key === 'string' && [e.x, e.z].every(Number.isFinite)).map((e) => ({ key: e.key, name: String(e.name ?? 'Village').slice(0, 40), x: e.x, z: e.z })).slice(0, 200);
   rumours = (Array.isArray(save?.rumours) ? save.rumours : []).map(loadRumour).filter(Boolean).slice(-RUMOURS_KEPT);
   catGiftDay = Number.isInteger(save?.catGiftDay) ? save.catGiftDay : -1;
@@ -1019,7 +1021,7 @@ function saveGame() {
     weather: { raining: weather.raining, timer: Math.round(weather.timer) },
     pets: mobs.pets(),
     waypoints,
-    places, treasures, quests, questsDone, visited, rumours, beacons: [...beaconSpots], catGiftDay, villageGrowth: [...villageGrowth], bellDay, fires: [...fires], hearths: [...hearths], openGates: [...openGates], mangers: [...mangers], piles: piles.map((p) => ({ cells: p.cells, hole: p.hole, left: p.left, total: p.total })), soil: [...(world.soil ?? [])].slice(-4000),
+    places, treasures, quests, questsDone, tale, talesDone, visited, rumours, beacons: [...beaconSpots], catGiftDay, villageGrowth: [...villageGrowth], bellDay, fires: [...fires], hearths: [...hearths], openGates: [...openGates], mangers: [...mangers], piles: piles.map((p) => ({ cells: p.cells, hole: p.hole, left: p.left, total: p.total })), soil: [...(world.soil ?? [])].slice(-4000),
     time: sky.time,
     creative,
     flying: player.flying,
@@ -6598,7 +6600,8 @@ $('guidebook').addEventListener('click', (e) => { if (e.target.id === 'guidebook
 const worldMap = new WorldMap($('worldmap'), $('bigmap'), minimap, {
   marks: () => waypoints,
   places: () => [...places, ...treasures.filter((t) => !t.found).map((t) => ({ kind: 'treasure', x: t.x, z: t.z, name: 'X' })),
-    ...quests.map(questTarget).filter(Boolean).map(([x, z, name]) => ({ kind: 'quest', x, z, name }))],
+    ...quests.map(questTarget).filter(Boolean).map(([x, z, name]) => ({ kind: 'quest', x, z, name })),
+    ...(tale ? [taleStep(tale)[1]].map(([x, z, name]) => ({ kind: 'quest', x, z, name })) : [])],
   home: () => bedSpawn ?? (world.spawnCache ??= world.generator.findSpawn()),
   toggleMark(x, z, near) {
     if (near) { waypoints = waypoints.filter((w) => w !== near); toast(`Removed ${near.name}`, 1200); sound.click(); return; }
@@ -6825,8 +6828,8 @@ function toggleWaypoint(x, y, z, id) {
 const dropWaypoint = (x, y, z) => { waypoints = waypoints.filter((w) => !(w.x === x && w.y === y && w.z === z)); };
 
 // ---------- v25 C: explorer's map, treasure maps, lighthouse beams, morning fog, settling snow ----------
-// Carrying an explorer's map, the ruins, wrecks, lighthouses, volcanoes and villages you come near are marked on
-// the world map.
+// Carrying an explorer's map, the ruins, wrecks, lighthouses, volcanoes, lairs and villages you come near are
+// marked on the world map.
 let places = []; // [{ kind, x, z, name }]
 const PLACE_NAMES = { ruin: 'Ruin', wreck: 'Shipwreck', lighthouse: 'Lighthouse', volcano: 'Volcano', village: 'Village', temple: 'Sunken Temple', island: 'Sky Island', lair: 'Lair' };
 let exploreTimer = 0;
@@ -6835,10 +6838,10 @@ function tickExplore(dt) {
   exploreTimer = 2;
   if (!inventory.count(EXPLORER_MAP)) return;
   const g = world.generator, p = player.pos, pcx = Math.floor(p.x / CHUNK), pcz = Math.floor(p.z / CHUNK);
-  const mark = (kind, x, z, name) => {
+  const mark = (kind, x, z, name, said = name) => {
     if (Math.hypot(x - p.x, z - p.z) > 48 || places.some((q) => q.kind === kind && Math.abs(q.x - x) < 8 && Math.abs(q.z - z) < 8)) return;
     places.push({ kind, x: Math.round(x), z: Math.round(z), name: name ?? PLACE_NAMES[kind] });
-    toast(`Explorer's map: marked ${name ?? `a ${PLACE_NAMES[kind].toLowerCase()}`}`, 2000);
+    toast(`Explorer's map: marked ${said ?? `a ${PLACE_NAMES[kind].toLowerCase()}`}`, 2000);
     sound.pop();
   };
   for (let cz = pcz - 3; cz <= pcz + 3; cz++) for (let cx = pcx - 3; cx <= pcx + 3; cx++) {
@@ -6848,6 +6851,7 @@ function tickExplore(dt) {
     const v = g.volcanoAt?.(cx, cz); if (v) mark('volcano', v.x, v.z);
     const tp = g.templeAt?.(cx, cz); if (tp) mark('temple', tp.x, tp.z);
     const il = g.islandAt?.(cx, cz); if (il) mark('island', il.x, il.z);
+    const L = g.lairAt?.(cx, cz); if (L) mark('lair', L.x, L.z, LAIR_NAMES[L.kind], `${L.kind === 'tomb' ? 'an' : 'a'} ${LAIR_NAMES[L.kind].toLowerCase()}`); // (a lair: deep underground, but the map knows)
   }
   const v = g.nearestVillage(p.x, p.z, 1);
   if (v) mark('village', v.x, v.z, v.name);
@@ -6857,6 +6861,7 @@ function tickExplore(dt) {
 // The chest is put in the ground once that part of the world is loaded.
 // ---------- v50 (later 2): quests (see quests.js) ----------
 let quests = [], questsDone = 0; // the jobs you've taken on, and how many you've finished
+let tale = null, talesDone = []; // (village polish 2) the innkeeper's tale you're following, and the villages whose tales you've finished
 const GATHER = [[COBBLE, 128, 10], [LOG, 64, 10], [PLANKS, 96, 8], [IRON_INGOT, 16, 14], [WHEAT, 48, 9], [GLASS, 32, 10], [TORCH, 48, 8],
   [BREAD, 16, 10], [WOOL, 24, 10], [COAL, 48, 9], [BAKED_FISH, 16, 10], [PAPER, 24, 9]];
 const QUEST_IDS = { parcel: PARCEL, heirlooms: HEIRLOOMS, gather: GATHER, name: (id) => itemName(id) };
@@ -6954,6 +6959,7 @@ let questTimer = 0;
 function tickQuests(dt) {
   if ((questTimer -= dt) > 0) return;
   questTimer = 1;
+  tickTale();
   for (const q of quests) {
     if (q.kind !== 'fetch' || q.found) continue;
     const s = q.spot;
@@ -6965,12 +6971,68 @@ function tickQuests(dt) {
     toast(`You find the ${itemName(q.item).toLowerCase()} ${s.place === 'wreck' ? 'among the ship\'s timbers' : 'among the fallen stones'}! Take it back to ${q.home.name}`, 3500);
   }
 }
+// (village polish 2) An innkeeper's tale: the journal is found when you get to the ruin or wreck, and the lair's
+// part is done once its guardian is beaten (its shrine gone quiet), whenever that was.
+function tickTale() {
+  if (!tale) return;
+  if (tale.step === 0) {
+    const s = tale.spot;
+    if (Math.hypot(s.x + 0.5 - player.pos.x, s.z + 0.5 - player.pos.z) > 5 || Math.abs(s.y - player.pos.y) > 10) return;
+    tale.step = 1;
+    const L = tale.lair;
+    if (!places.some((q) => q.kind === 'lair' && Math.abs(q.x - L.x) < 8 && Math.abs(q.z - L.z) < 8)) places.push({ kind: 'lair', x: L.x, z: L.z, name: LAIR_NAMES[L.kind] });
+    sound.pop();
+    toast(`You find a battered journal ${s.place === 'wreck' ? 'among the ship\'s timbers' : 'among the fallen stones'}: ${tale.teller}'s ${tale.who}'s. Its last pages are a map to ${tale.lairName} (it's on your world map)`, 5000);
+  } else if (tale.step === 1) {
+    const L = tale.lair;
+    if (!world.chunkAt(L.x, L.z) || world.get(L.x, L.y, L.z) !== LAIRS[L.kind].shrine + 3) return;
+    tale.step = 2;
+    sound.ding(0.6);
+    toast(`${tale.guard} guards ${tale.lairName} no more. Go back to ${tale.home.name} and tell ${tale.teller}`, 4500);
+  }
+}
+function startTale(t) {
+  if (tale) return;
+  tale = { ...t, step: 0, day };
+  sound.pop();
+  tavernAt.said = `"${t.text} If you ever pass that way... I'd like to know what became of them." (It's in your quest log, J, and on your map.)`;
+}
+function finishTale(v) {
+  if (!tale || tale.step !== 2 || tale.home.key !== villageKey(v)) return;
+  const t = tale;
+  tale = null;
+  talesDone.push(t.home.key);
+  giveDrops([[COIN, t.coins], [skillBookFor(SKILL_BOOK_OF[Math.floor(Math.random() * SKILL_BOOK_OF.length)]), 1], [skillBookFor(SKILL_BOOK_OF[Math.floor(Math.random() * SKILL_BOOK_OF.length)]), 1]]);
+  addRep(v, 12);
+  sound.ding(0.9);
+  tavernAt.said = `${t.teller} is quiet a long while. "So that's where they ended up. I always hoped someone would finish it." ${t.teller} presses ${t.coins} coins and two old books on you, and the whole tavern raises a glass.`;
+  achieve('tale');
+}
 // The quest log (J): what you've taken on, how far along it is and which way to go.
 function renderQuestLog() {
   const el = $('qs-list');
   el.innerHTML = '';
   $('qs-count').textContent = `${quests.length} / ${MAX_QUESTS} · ${questsDone} done`;
-  if (!quests.length) el.innerHTML = `<p class="qs-none">No quests yet. Every village has two jobs going, new every ${QUEST_DAYS} days: ask any of its villagers (they're at the bottom of the trade panel).</p>`;
+  if (tale) {
+    const [what, [x, z]] = taleStep(tale), d = Math.hypot(x - player.pos.x, z - player.pos.z);
+    const c = document.createElement('div');
+    c.className = 'qs-card';
+    c.innerHTML = '<div class="qs-head"><span class="qicon">📖</span><b></b></div><div class="qs-from"></div><div class="qs-prog"></div><div class="qs-way"></div>';
+    c.querySelector('b').textContent = `${tale.teller}'s tale (step ${tale.step + 1} of 3)`;
+    c.querySelector('.qs-from').textContent = `Told at ${tale.home.name} · reward: ${tale.coins} coins and two skill books`;
+    c.querySelector('.qs-prog').textContent = what;
+    c.querySelector('.qs-way').textContent = d < 24 ? 'It\'s right here' : `${Math.round(d)} blocks ${wayTo(player.pos.x, player.pos.z, x, z)}`;
+    const b = document.createElement('button');
+    b.className = 'btn small'; b.textContent = 'Give up';
+    b.addEventListener('click', () => {
+      if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'Really give up?'; return; }
+      tale = null;
+      renderQuestLog();
+    });
+    c.appendChild(b);
+    el.appendChild(c);
+  }
+  if (!quests.length && !tale) el.innerHTML = `<p class="qs-none">No quests yet. Every village has two jobs going, new every ${QUEST_DAYS} days: ask any of its villagers (they're at the bottom of the trade panel).</p>`;
   for (const q of quests) {
     const c = document.createElement('div');
     c.className = 'qs-card';
@@ -7266,8 +7328,9 @@ function buildOnPlot(v) {
 const SITE_TIME = 150; // seconds of daylight a house takes to build
 const GROW_MAX = { hamlet: 2, village: 3, town: 4, city: 5 }; // houses a village builds, at most
 // (what a village will clear off land it builds on: the ground and what grows on it, never anything built there)
-const WILD = new Set([AIR, GRASS, DIRT, SAND, STONE, GRAVEL, SNOW, SNOW_GRASS, CLAY, LOG, WATER]);
-const wildAt = (x, y, z) => { const id = world.get(x, y, z), d = BLOCKS[id]; return WILD.has(id) || isLeaves(id) || (d && !d.solid && !d.light && d.sound === 'leaves'); };
+const WILD = new Set([AIR, GRASS, DIRT, SAND, STONE, GRAVEL, SNOW, SNOW_GRASS, CLAY, LOG, WATER, SANDSTONE, ICE, COAL_ORE, SALTPETRE_ORE, CACTUS, BERRY_BUSH]);
+// (natural ground: what the land is made of, ore showing in a hillside, and what grows on it)
+const wildAt = (x, y, z) => { const id = world.get(x, y, z), d = BLOCKS[id]; return WILD.has(id) || isLeaves(id) || isOre(id) || isFlower(id) || (d && !d.solid && !d.light && d.sound === 'leaves'); };
 // (v50 stage 4) Once a village has used up its land, it builds out past the ends of its main roads: the road
 // goes on (level, in the same stone) and the houses stand either side, as along the rest of it. Not round a city:
 // its walls hem it in.
@@ -7815,9 +7878,11 @@ function tickTavern(v) {
     return;
   }
   if (waiting || !squareLoaded(v)) return;
-  // (no room for a house anywhere: the tavern serves from a bar on the square instead, its sign beside it)
+  // (no room for a house anywhere: the tavern serves from a bar on the square instead, its sign beside it, and
+  // where there's room, under a red cloth roof on four posts with the barrels behind the innkeeper)
   const free = (x, y, z) => world.get(x, y + 1, z) === AIR && world.get(x, y + 2, z) === AIR && world.isSolid(x, y, z) && !BLOCKS[world.get(x, y, z)]?.liquid;
-  for (const w of wagonSpots(v)) {
+  // (a spot with room for the roof first; failing that, any spot)
+  for (const roofed of [true, false]) for (const w of wagonSpots(v)) {
     const [fx, fz] = FACING_DIRS[w.f], cells = [[w.x - fx, w.z - fz], [w.x, w.z], [w.x + fx, w.z + fz]];
     if (!cells.every(([x, z]) => free(x, w.y, z))) continue;
     // (nothing beside it, and room behind it for the innkeeper)
@@ -7828,8 +7893,9 @@ function tickTavern(v) {
     }
     const dx = v.x - w.x, dz = v.z - w.z, face = Math.abs(dx) > Math.abs(dz) ? [Math.sign(dx), 0] : [0, Math.sign(dz)];
     if (!clear || !free(w.x - face[0], w.y, w.z - face[1])) continue;
-    const ff = FACING_DIRS.findIndex(([a, b]) => a === face[0] && b === face[1]);
-    putUp([[w.x, w.y + 1, w.z, TAVERN_COUNTER + ff], [w.x + fx, w.y + 1, w.z + fz, TAVERN_COUNTER + ff], [w.x - fx, w.y + 1, w.z - fz, SIGN_POST + ff]]);
+    const ff = FACING_DIRS.findIndex(([a, b]) => a === face[0] && b === face[1]), roof = pavilion(w, [fx, fz], face);
+    if (roofed && !roof.length) continue;
+    putUp([[w.x, w.y + 1, w.z, TAVERN_COUNTER + ff], [w.x + fx, w.y + 1, w.z + fz, TAVERN_COUNTER + ff], [w.x - fx, w.y + 1, w.z - fz, SIGN_POST + ff], ...roof]);
     signs.set(w.x - fx, w.y + 1, w.z - fz, `${name}\nFood, Ale, Rooms`);
     g.tavern = { bar: [w.x, w.y + 1, w.z], face, name };
     settleTavern(v, g.tavern);
@@ -7837,13 +7903,33 @@ function tickTavern(v) {
   }
   g.tavern = { none: true }; // (no room anywhere: no tavern here)
 }
+// The roof and posts over a bar on the square (5 along it, 3 deep: the bar's row, the innkeeper's behind it and
+// a row in front for the customers), or nothing if they won't fit. The bar's own row is left to the caller.
+function pavilion(w, [fx, fz], [ux, uz]) {
+  if (fx * ux + fz * uz !== 0) return [];
+  const at = (a, d) => [w.x + fx * a + ux * d, w.z + fz * a + uz * d], out = [];
+  for (let d = -1; d <= 1; d++) for (let a = -2; a <= 2; a++) {
+    const [x, z] = at(a, d), bar = d === 0 && Math.abs(a) <= 1;
+    if (!world.isSolid(x, w.y, z) || BLOCKS[world.get(x, w.y, z)]?.liquid) return [];
+    // (room up to the roof: a branch hanging over is cut back)
+    for (let y = w.y + (bar ? 3 : 1); y <= w.y + 4; y++) {
+      const id = world.get(x, y, z);
+      if (isLeaves(id)) { if (y < w.y + 4) out.push([x, y, z, AIR]); } else if (id !== AIR) return [];
+    }
+    out.push([x, w.y + 4, z, DYED_WOOL + 2]);
+    if ((a === -2 || a === 2) && d !== 0) for (let y = w.y + 1; y <= w.y + 3; y++) out.push([x, y, z, FENCE]);
+  }
+  const [b1x, b1z] = at(-1, -1), [b2x, b2z] = at(1, -1), [lx, lz] = at(0, 1);
+  out.push([b1x, w.y + 1, b1z, BARREL], [b2x, w.y + 1, b2z, BARREL], [b2x, w.y + 2, b2z, BARREL], [lx, w.y + 3, lz, HANGING_LANTERN]);
+  return out;
+}
 // (a walled city has no room inside: its tavern is an inn just outside one of its gates, the road carried out to it)
 function innPlots(v) {
   const out = [];
   for (const gt of v.walls?.gates ?? []) {
     const [ux, uz] = gt.dir, px = -uz, pz = ux, ex = gt.x + ux, ez = gt.z + uz, id = world.get(gt.x, gt.y, gt.z);
     if (!BLOCKS[id]?.solid) continue;
-    for (const t0 of [1, 6, 11]) for (const s of [-1, 1]) {
+    for (const t0 of [1, 6, 11, 16, 21]) for (const s of [-1, 1]) {
       out.push({ x: ex + ux * (t0 + 3) + px * s * 5, y: gt.y, z: ez + uz * (t0 + 3) + pz * s * 5, face: [-px * s, -pz * s],
         road: { x: ex + ux, z: ez + uz, dir: [ux, uz], len: t0 + 6, y: gt.y, id } });
     }
@@ -7865,9 +7951,11 @@ function openTavern(x, z, keeper = null) {
 }
 function closeTavern() { $('tavern').classList.add('hidden'); tavernAt = null; paused = false; }
 function tavernRow(cost, html, label, ok, go) {
-  const row = document.createElement('div'), have = inventory.count(COIN) >= cost;
-  row.className = 'recipe';
-  row.innerHTML = `<span class="ing${have ? '' : ' missing'}" title="${itemName(COIN)}"><img src="${icons[COIN]}" alt="">${cost}</span><span class="arrow">→</span><span class="name">${html}</span>`;
+  const row = document.createElement('div'), have = cost === null || inventory.count(COIN) >= cost;
+  row.className = cost === null ? 'recipe special' : 'recipe';
+  row.innerHTML = cost === null ? `<span class="qicon">📖</span><span class="name">${html}</span>`
+    : `<span class="ing${have ? '' : ' missing'}" title="${itemName(COIN)}"><img src="${icons[COIN]}" alt="">${cost}</span><span class="arrow">→</span><span class="name">${html}</span>`;
+  if (!label) { $('tavern-list').appendChild(row); return; }
   const b = document.createElement('button');
   b.className = 'btn'; b.textContent = label; b.disabled = !have || !ok;
   b.addEventListener('click', go);
@@ -7892,6 +7980,13 @@ function renderTavern() {
   tavernRow(room, `<b>A room for the night</b> <small>${canSleepNow() ? 'sleep till morning' : 'from the evening on'}</small>`, 'Rent', canSleepNow(), () => rentRoom(room));
   const heard = g.rumourDay === day ? g.rumourN ?? 0 : 0;
   tavernRow(ROUND_COINS, `<b>Stand a round</b> <small>${heard < RUMOURS_A_DAY ? 'and hear the talk' : 'they\'ve told you all they know today'}</small>`, 'Listen', heard < RUMOURS_A_DAY, standRound);
+  // (village polish 2) the innkeeper's tale
+  const t = taleFor(world.generator, v), key = villageKey(v);
+  if (tale?.home.key === key && tale.step === 2) tavernRow(null, `<b>Tell ${tale.teller} how the story ends</b> <small>${tale.coins} coins and two skill books</small>`, 'Tell', true, () => { finishTale(v); renderTavern(); });
+  else if (tale?.home.key === key) tavernRow(null, `<b>${tale.teller}'s tale</b> <small>${taleStep(tale)[0]}</small>`, '', false, () => {});
+  else if (t && !talesDone.includes(key)) {
+    tavernRow(null, `<b>${t.teller}, the innkeeper, has a story</b> <small>${tale ? 'finish the tale you\'re following first' : 'about a lair, and someone who never came home'}</small>`, 'Hear it', !tale, () => { startTale(t); renderTavern(); });
+  }
 }
 function rentRoom(coins) {
   if (!canSleepNow() || inventory.count(COIN) < coins) return;
@@ -9320,7 +9415,7 @@ window.minicraft = {
   get riding() { return riding; }, explode, lightFuse, fuses, clockTime, compassText, place, editSign, closeSign, openInventory, closeInventory, chestMove, lamps, tickLamps, sleepUntilMorning, stations, openStation, closeStation,
   get caneToday() { return caneToday; }, get creative() { return creative; }, set creative(v) { creative = v; applyCreative(); }, toggleFly, wand, useWand, get achieved() { return achieved; }, achieve, worldMap, openMap, closeMap, openGuide, switchSlot, store, saveGame, renderWorlds, openWorlds, exportSlot, get target() { return target; }, set target(v) { target = v; }, applyKeys, renderKeys, camera, get controls() { return controls; }, loose, throwHeld, get waypoints() { return waypoints; }, toggleWaypoint, sortSlots, quickStack, dropMeteor, get meteors() { return meteors; }, weather, openTrade, closeTrade, mountMob, dismount, get ridingMob() { return ridingMob; }, effects, armourWear, useAnvil, rollLoot, settings,
   get skills() { return skills; }, set skills(v) { skills = loadSkills(v); skillsChanged(); }, train, skillPerk, openSkills, closeSkills, get reach() { return REACH; },
-  get bedSpawn() { return bedSpawn; }, fertilise, openJournal, closeJournal, get packs() { return packs; }, radiationAt, vehicles, boardVehicle, leaveVehicle, get boarded() { return boarded; }, get seated() { return seated; }, crows, onInvSlot, onStationSlot, quickMoveInv, quickMoveStation, usedIn, itemTipHTML, critters, tickPets, sealife, useRecordPlayer, recordNear, useStand, undoEdit, undoStack, get catGiftDay() { return catGiftDay; }, get villageGrowth() { return villageGrowth; }, notePlanting, tickPuzzles, airPumpNear, useStable, stableNear, horseLabel, logistics, openLogistics, closeLogistics, placeOrder, get lpOpen() { return lpOpen; }, music, musicMood, get guideDone() { return guideDone; }, get guideClaimed() { return guideClaimed; }, tickGuidebook, openGuidebook, closeGuidebook, claimGoal, goalMet, fineChance, fineHarvest, showProduce, foodContest, specialTrades, trainerTrades, readSkillBook, get quests() { return quests; }, get visited() { return visited; }, readSignpost, postSpots, wagonSpots, tickTavern, tavernName, tavernSpots, oldVillagePlots, openTavern, closeTavern, standRound, rentRoom, rumourPlaces, get rumours() { return rumours; }, get tavernAt() { return tavernAt; }, tickRoadside, openWagon, closeWagon, travelTo, passTime, villagesAround, villageQuests, acceptQuest, finishQuest, questKill, tickQuests, openQuests, closeQuests, renderQuestLog, catchAt, stockStable, tickStables, mangers, openSaddlebags, honeyAt, apiculture, scoopHive, beeEnv, fitUpgrade, piles, lightCharcoalPile, tickPiles, searchChests, takeFromChest, markChest, get chestMark() { return chestMark; }, enterPhotoMode, exitPhotoMode, snapPhoto, get photoMode() { return photoMode; }, photoCam, get lastPhoto() { return lastPhoto; }, tickStalactites, loosenStalactite, fallingRocks, shaking, workLock, findLock, tickLocks, openGates, lockJobs, hangRopeLadder, layBridge, rollUpRope, fireworks, ringBell, requestFor, festivalToday, repOf, addRep, tradeCost, tickFestival, villageEntry, hearths, tickHearths, feedHearth, chimneyTop, smoke, renderPins, togglePin, lightning, igniteAt, fires, tickFires, tickStorm, growVillage, buildVillageHouse, startSite, fillBeds, roadEndPlots, siteColumnOk, stallPrice, tickStalls, tickVillages, set catGiftDay(v) { catGiftDay = v; }, get places() { return places; }, get treasures() { return treasures; }, readTreasureMap, tickTreasure, beams, tickBeams, beaconSpots: () => beaconSpots, mistNow, tickSnow, tickExplore, sitOn, standUp, useDisplay, zips, linkZip, startZip, get zipping() { return zipping; }, burnCoal, get health() { return health; }, set health(v) { health = v; }, paintings, screens, tuneMonitor, tiltCamera, placeSwitchRail, signalAt, ailments, armourEnch, openAltar, lairNear, useBed, eat, drinkTea,
+  get bedSpawn() { return bedSpawn; }, fertilise, openJournal, closeJournal, get packs() { return packs; }, radiationAt, vehicles, boardVehicle, leaveVehicle, get boarded() { return boarded; }, get seated() { return seated; }, crows, onInvSlot, onStationSlot, quickMoveInv, quickMoveStation, usedIn, itemTipHTML, critters, tickPets, sealife, useRecordPlayer, recordNear, useStand, undoEdit, undoStack, get catGiftDay() { return catGiftDay; }, get villageGrowth() { return villageGrowth; }, notePlanting, tickPuzzles, airPumpNear, useStable, stableNear, horseLabel, logistics, openLogistics, closeLogistics, placeOrder, get lpOpen() { return lpOpen; }, music, musicMood, get guideDone() { return guideDone; }, get guideClaimed() { return guideClaimed; }, tickGuidebook, openGuidebook, closeGuidebook, claimGoal, goalMet, fineChance, fineHarvest, showProduce, foodContest, specialTrades, trainerTrades, readSkillBook, get quests() { return quests; }, get visited() { return visited; }, readSignpost, postSpots, wagonSpots, tickTavern, tavernName, tavernSpots, oldVillagePlots, innPlots, pavilion, openTavern, closeTavern, standRound, rentRoom, rumourPlaces, get rumours() { return rumours; }, get tale() { return tale; }, set tale(t) { tale = t; }, get talesDone() { return talesDone; }, tickTale, renderTavern, get tavernAt() { return tavernAt; }, tickRoadside, openWagon, closeWagon, travelTo, passTime, villagesAround, villageQuests, acceptQuest, finishQuest, questKill, tickQuests, openQuests, closeQuests, renderQuestLog, catchAt, stockStable, tickStables, mangers, openSaddlebags, honeyAt, apiculture, scoopHive, beeEnv, fitUpgrade, piles, lightCharcoalPile, tickPiles, searchChests, takeFromChest, markChest, get chestMark() { return chestMark; }, enterPhotoMode, exitPhotoMode, snapPhoto, get photoMode() { return photoMode; }, photoCam, get lastPhoto() { return lastPhoto; }, tickStalactites, loosenStalactite, fallingRocks, shaking, workLock, findLock, tickLocks, openGates, lockJobs, hangRopeLadder, layBridge, rollUpRope, fireworks, ringBell, requestFor, festivalToday, repOf, addRep, tradeCost, tickFestival, villageEntry, hearths, tickHearths, feedHearth, chimneyTop, smoke, renderPins, togglePin, lightning, igniteAt, fires, tickFires, tickStorm, growVillage, buildVillageHouse, startSite, fillBeds, roadEndPlots, siteColumnOk, stallPrice, tickStalls, tickVillages, set catGiftDay(v) { catGiftDay = v; }, get places() { return places; }, get treasures() { return treasures; }, readTreasureMap, tickTreasure, beams, tickBeams, beaconSpots: () => beaconSpots, mistNow, tickSnow, tickExplore, sitOn, standUp, useDisplay, zips, linkZip, startZip, get zipping() { return zipping; }, burnCoal, get health() { return health; }, set health(v) { health = v; }, paintings, screens, tuneMonitor, tiltCamera, placeSwitchRail, signalAt, ailments, armourEnch, openAltar, lairNear, useBed, eat, drinkTea,
 };
 
 // ---------- v31: catching bees ----------

@@ -31,6 +31,7 @@ export const ACHIEVEMENTS = [
   { id: 'tavern', icon: '🛏️', name: 'Bed and Board', about: 'Rent a room for the night at a village tavern.' },
   { id: 'rumour', icon: '🍺', name: 'Word Gets Around', about: 'Stand a round at a tavern and hear a rumour.' },
   { id: 'quest', icon: '📜', name: 'Odd Jobs', about: 'Finish a quest for a village.' },
+  { id: 'tale', icon: '📖', name: 'How the Story Ends', about: 'Follow an innkeeper\'s tale all the way to its end.' },
   { id: 'quests10', icon: '🎖️', name: 'Known on Every Road', about: 'Finish ten quests.' },
   { id: 'scholar', icon: '📖', name: 'Book Learning', about: 'Read a skill book, bought from a village trainer or found in a ruin.' },
   { id: 'defend', icon: '🛡️', name: 'Hold the Line', about: 'Help a village\'s guards beat off a night raid.' },

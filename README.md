@@ -1840,7 +1840,8 @@ and he's waiting again.
   the top and a **lighthouse lamp** whose beams sweep round at night. The keeper's chest at the bottom often holds
   a treasure map. Make your own lamp from a lantern, 4 glass and 2 gold.
 - An **explorer's map** (a map, a compass, a gold ingot): while you carry one, the ruins, shipwrecks, lighthouses,
-  volcanoes and villages you come near are marked on the world map.
+  volcanoes, villages and lairs (an old tomb, a frozen crypt, a fire fortress: deep underground, but the map knows)
+  you come near are marked on the world map.
 - A **treasure map** (from lighthouse and shipwreck chests): tap with it in hand to read it. It tells you how far
   and which way the treasure is, and marks the spot with an X on the world map. Dig down there for a chest of gold,
   silver, crystal and sometimes starsteel.
@@ -2004,7 +2005,8 @@ of the trade panel, in green, with **Accept**. You can take on three at a time.
 
 - Every village, town and city (not a hamlet) has a **tavern**, put up the first time you come by: a long room by a
   road with a bar, barrels and a table, its sign out front with a lantern on a barrel beside the door. A walled city's
-  is an inn just outside one of its gates. Where there's no room to build, the tavern serves from a bar on the square.
+  is an inn just outside one of its gates, the hillside cleared for it if need be. Where there's no room to build, the
+  tavern serves from a bar on the square, under a red cloth roof on four posts where there's room for one.
 - An **innkeeper** in a wine-red robe and apron stands behind the bar all day; tap them (or the bar) to see what's on.
   Of an evening some of the villagers drift over and stand about outside the tavern before going home to bed.
 - **Tap the bar** to buy a cider (2 coins), vegetable stew (3), fish pie (4) or pork pie (5), all cheaper if the
@@ -2021,6 +2023,12 @@ of the trade panel, in green, with **Accept**. You can take on three at a time.
   tips instead.
 - The last eight rumours are kept in your quest log (J) under **Heard in the taverns**, with how far each place is
   from you now. Hear one for **Word Gets Around**.
+- **Tales**: almost every innkeeper has a story to tell (it's at the bottom of the tavern panel): someone in their
+  family went after a lair long ago and never came home. Hear it, and it goes in your quest log with three steps,
+  each marked on your map: find their journal at a ruin or shipwreck near the village (its last pages mark the lair
+  on your map), defeat what guards the lair (beaten before counts too), then go back to the tavern and tell the
+  innkeeper how the story ends: 20 coins or more, two skill books and a lot of goodwill. Follow one tale at a time
+  (it doesn't take up one of your three jobs); each tavern has just the one. Finish one for **How the Story Ends**.
 
 ## Worlds, creative mode, the map and achievements
 
