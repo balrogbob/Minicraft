@@ -108,6 +108,7 @@ const CHAPTERS = [
     ['fine', 'Prize Grower', ach('fine'), 'Grow crops in good soil until one comes up fine. Show three at a festival.', [B.FERTILISER, 8]],
     ['hero', 'Local Hero', ach('hero'), 'Earn a village\'s highest regard. Heroes get special trades.', [B.COIN, 15]],
     ['wagon', 'Room for One More', ach('wagon'), 'Visit two villages, then take the wagon on one\'s square back to the other. Signposts at the roads\' ends point the way.', [B.COIN, 4]],
+    ['rumour', 'Word Gets Around', ach('rumour'), 'Find the tavern in a village, town or city (look for its sign by the road), tap the bar and stand a round. What you hear goes on your map.', [B.COIN, 3]],
     ['quest', 'Odd Jobs', ach('quest'), 'Take on a job from a villager (at the bottom of the trade panel) and finish it. Your quest log is J.', [B.COIN, 5]],
     ['scholar', 'Book Learning', ach('scholar'), 'Buy a lesson from a village trainer (villagers teach their trade, guards teach fighting) and read it.', [B.COIN, 4]],
     ['defend', 'Hold the Line', ach('defend'), 'Help a village\'s guards beat off a night raid. Prosperous villages draw them.', [B.IRON_INGOT, 6]],
