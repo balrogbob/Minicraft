@@ -365,6 +365,21 @@
         <div id="tavern-list"></div>
       </div>
     </div>
+    <div id="settle" class="overlay hidden">
+      <div class="panel qs-panel">
+        <div class="panel-head">
+          <h2>⚑ <input id="settle-name" maxlength="24" aria-label="Your settlement's name"></h2>
+          <button class="btn small" id="settle-close">✕</button>
+        </div>
+        <p id="settle-size" class="settle-sub"></p>
+        <p id="settle-hint" class="hint"></p>
+        <h3>Who lives here</h3>
+        <ul id="settle-folk"></ul>
+        <h3>Brought to the stone</h3>
+        <div class="recipe"><span id="settle-store"></span><button class="btn" id="settle-collect">Collect</button></div>
+        <button class="btn small hidden" id="settle-pack">Pack up the stone</button>
+      </div>
+    </div>
     <div id="quests" class="overlay hidden">
       <div class="panel qs-panel">
         <div class="panel-head">

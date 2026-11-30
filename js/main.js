@@ -65,7 +65,8 @@ import { GUIDE, GOALS, chapterOpen, goalItem, goalShown } from './guidebook.js';
 import { SKILLS, SKILL, MAX_LEVEL, xpToNext, perk, gain, hungerSaving, loadSkills, STATION_SKILL, STATION_PERKS } from './skills.js';
 import { CRATED } from './blocks.js';
 import { LILY_PAD } from './blocks.js';
-import { GRAVE, STARFALL_STONE, STAR_GLASS, STAR_ALTAR, STAR_KEY, STARLIGHT_BLADE } from './blocks.js';
+import * as BK from './blocks.js';
+import { GRAVE, FOUNDING_STONE, STARFALL_STONE, STAR_GLASS, STAR_ALTAR, STAR_KEY, STARLIGHT_BLADE } from './blocks.js';
 import { SKILL_BOOK_OF, skillBookFor, PARCEL, HEIRLOOMS, SIGNPOST, WAGON, WAGON_FRONT, BIG_WAGON, BIG_WAGON_PARTS, VEG_STEW, PORK_PIE, TAVERN_COUNTER, BARREL, FENCE, isOre, COAL_ORE, SALTPETRE_ORE, CACTUS } from './blocks.js';
 import { questOffers, questTarget, loadQuest, periodOf, MAX_QUESTS, HUNT_KINDS, QUEST_DAYS, taleFor, taleStep, loadTale, bountyOffers } from './quests.js';
 import { MobManager, DIFFICULTY, DIFFICULTY_ORDER, SPECIES, JOB_NAMES, villageFolk, CHILD_TIME, creatureModel } from './mobs.js';
@@ -958,6 +959,10 @@ async function startWorld(save, opts = {}) {
   }
   loadCompanion(save?.companion);
   loadFinale(save?.finale);
+  loadSettlement(save?.settlement);
+  risen = {};
+  for (const [k, r] of Object.entries(save?.risen ?? {})) if (/^-?\d+,-?\d+,-?\d+$/.test(k) && r && Number.isFinite(r.day) && Number.isFinite(r.level)) risen[k] = { day: r.day, level: Math.min(8, Math.max(0, r.level | 0)) };
+  lastMorning = 0;
   $('loading').classList.add('hidden');
   worldReady = true;
   paused = false;
@@ -1064,7 +1069,7 @@ function saveGame() {
     places, treasures, quests, questsDone, tale, talesDone, visited, rumours, beacons: [...beaconSpots], catGiftDay, villageGrowth: [...villageGrowth], bellDay, fires: [...fires], hearths: [...hearths], openGates: [...openGates], mangers: [...mangers], piles: piles.map((p) => ({ cells: p.cells, hole: p.hole, left: p.left, total: p.total })), soil: [...(world.soil ?? [])].slice(-4000),
     time: sky.time,
     creative,
-    stakes, graves, ...(worldOver ? { over: true } : {}), companion: saveCompanion(), homes, finale,
+    stakes, graves, ...(worldOver ? { over: true } : {}), companion: saveCompanion(), homes, finale, settlement, risen,
     flying: player.flying,
     achievements: [...achieved], lands: [...landsSeen],
     guidebook: { done: [...guideDone], claimed: [...guideClaimed] },
@@ -3570,6 +3575,7 @@ function tickBoss(dt) {
   const pcx = Math.floor(player.pos.x / CHUNK), pcz = Math.floor(player.pos.z / CHUNK);
   for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
     const d = world.generator.dungeonAt(pcx + dx, pcz + dz);
+    if (d && world.get(d.x, d.y, d.z) === SPENT_SHRINE) { stirShrine(d.x, d.y, d.z, BOSS_SHRINE, 'The Mossback King'); continue; }
     if (!d || world.get(d.x, d.y, d.z) !== BOSS_SHRINE) continue;
     if (Math.hypot(d.x + 0.5 - player.pos.x, d.z + 0.5 - player.pos.z) > 9 || Math.abs(d.y - player.pos.y) > 5) continue;
     raiseBoss(d.x, d.y, d.z, 'mossking', BOSS_SHRINE, SPENT_SHRINE, 'The Mossback King');
@@ -3579,6 +3585,7 @@ function tickBoss(dt) {
     const L = world.generator.lairAt(pcx + dx, pcz + dz);
     if (!L) continue;
     const info = LAIRS[L.kind];
+    if (world.get(L.x, L.y, L.z) === info.shrine + 3) { stirShrine(L.x, L.y, L.z, info.shrine, info.name); continue; }
     if (world.get(L.x, L.y, L.z) !== info.shrine) continue;
     if (Math.hypot(L.x + 0.5 - player.pos.x, L.z + 0.5 - player.pos.z) > 7 || Math.abs(L.y - player.pos.y) > 4) continue;
     raiseBoss(L.x, L.y, L.z, info.boss, info.shrine, info.shrine + 3, info.name);
@@ -3590,9 +3597,10 @@ function raiseBoss(x, y, z, kind, shrine, spent, name) {
   const m = mobs.spawn(kind, x + 0.5, y, z + 2.5);
   if (!m) return;
   Object.assign(m, { shrine: k, shrineId: shrine, spentId: spent, bossName: name });
+  riseLevel(m, risen[k]?.level ?? 0, name);
   if (settings.difficulty !== 'peaceful') m.angry = 1e6;
   sound.boom(0.4);
-  toast(`${name} rises from the shrine!`, 3000);
+  toast(`${m.bossName} rises from the shrine!`, 3000);
 }
 mobs.onDefeat = (m) => {
   achieve(m.spec.boss ? 'boss' : 'fight');
@@ -3601,7 +3609,9 @@ mobs.onDefeat = (m) => {
   const [x, y, z] = m.shrine.split(',').map(Number);
   const shrine = m.shrineId ?? BOSS_SHRINE, spent = m.spentId ?? SPENT_SHRINE;
   if (world.get(x, y, z) === shrine) world.setBlock(x, y, z, spent);
-  toast(`${m.bossName ?? 'The Mossback King'} is defeated! The shrine falls quiet.`, 4000);
+  risen[m.shrine] = { day, level: Math.min(8, (m.level ?? 0) + 1) };
+  giveDrops(risenSpoils(m.level ?? 0));
+  toast(`${m.bossName ?? 'The Mossback King'} is defeated! The shrine falls quiet (for a year).`, 4000);
   if (!finale && Object.values(LAIRS).some((L) => L.boss === m.kind)) startFinale(true);
 };
 
@@ -3682,8 +3692,9 @@ function summonGloam(at) {
   m.angry = 1e6;
   m.altar = { x: s.x, y: s.y, z: s.z };
   Object.assign(m, { volley: 4, blink: 7, wave: 8, brood: 5 });
+  riseLevel(m, finale?.step === 5 ? finale.level ?? 1 : 0, 'The Gloam'); // (back again, a year on: stronger)
   sound.boom(0.6);
-  toast('The stars go out, one by one. Something vast unfolds from the dark: the Gloam!', 4000);
+  toast(`The stars go out, one by one. Something vast unfolds from the dark: ${m.bossName ?? 'the Gloam'}!`, 4000);
   return m;
 }
 function useStarAltar(x, y, z, tid, held) {
@@ -3731,6 +3742,9 @@ function tickFinale(dt) {
       }
     }
     if (finale.step === 4 && !gloamAnywhere()) finale.step = 3; // (it sank back: wake it again)
+    // a year on, the star dims: its altar waits for the Gloam to be woken again
+    const s = finale.spot;
+    if (finale.dim && s && world.chunkAt(s.x, s.z) && world.get(s.x, s.y, s.z) === STAR_ALTAR + 2) { net.capture++; try { world.setBlock(s.x, s.y, s.z, STAR_ALTAR + 1); } finally { net.capture--; } }
   }
 }
 // The star altar's height at the Starfall's column, if it's there (and loaded).
@@ -3758,7 +3772,7 @@ function tickGloam(g, dt) {
     return;
   }
   g.volley ??= 4; g.blink ??= 7; g.wave ??= 8; g.brood ??= 5; // (taken over from another game)
-  const frac = g.hp / g.spec.hp, phase = frac < 0.25 ? 3 : frac < 0.6 ? 2 : 1;
+  const frac = g.hp / (g.hpMax ?? g.spec.hp), phase = frac < 0.25 ? 3 : frac < 0.6 ? 2 : 1;
   g.angry = 1e6; // (it fights, even in a peaceful world)
   if (Math.hypot(g.pos.x - s.x - 0.5, g.pos.z - s.z - 0.5) > STARFALL_R + 4) { g.pos.set(s.x + 0.5, s.y + 0.2, s.z + 3.5); } // (kept to its crater)
   const chest = g.pos.clone().add(new THREE.Vector3(0, 3, 0)), to = player.pos.clone().add(new THREE.Vector3(0, 1, 0)).sub(chest);
@@ -3805,8 +3819,8 @@ function winFinale(m) {
   if (s && world.chunkAt(s.x, s.z) && (world.get(s.x, s.y, s.z) === STAR_ALTAR + 1 || world.get(s.x, s.y, s.z) === STAR_ALTAR)) {
     net.capture++; try { world.setBlock(s.x, s.y, s.z, STAR_ALTAR + 2); } finally { net.capture--; }
   }
-  if (s && mpOn()) net.send({ t: 'finale', x: s.x, y: s.y, z: s.z });
-  starRekindled(s, m.pos);
+  if (s && mpOn()) net.send({ t: 'finale', x: s.x, y: s.y, z: s.z, lv: m.level ?? 0 });
+  starRekindled(s, m.pos, m.level ?? 0);
 }
 function netFinale(m) {
   if (activeSlot !== MP_SLOT || !worldReady) return;
@@ -3815,14 +3829,21 @@ function netFinale(m) {
   if (net.isHost) { sky.time = Math.max(sky.time, 0.97); sendClock('finale'); }
   if (dead || Math.hypot(player.pos.x - s.x, player.pos.z - s.z) > 64) return; // (only those who were there)
   toast(`${m.name ?? 'A friend'} strikes the last blow!`, 2500);
-  starRekindled(s, new THREE.Vector3(s.x + 0.5, s.y + 1, s.z + 0.5));
+  starRekindled(s, new THREE.Vector3(s.x + 0.5, s.y + 1, s.z + 0.5), Math.min(8, Math.max(0, m.lv | 0)));
 }
-function starRekindled(s, at) {
-  if (finale?.step === 5) { giveDrops([[COIN, 100]]); return; } // (beaten again, with friends: the coins, not the ending)
+function starRekindled(s, at, level = 0) {
+  if (finale?.step === 5) { // (beaten again, a year on or with friends: the spoils, not the ending)
+    finale.level = Math.min(8, Math.max(finale.level ?? 1, level) + 1); finale.won = day; finale.dim = false;
+    giveDrops([[COIN, 100], ...risenSpoils(Math.max(1, level))]);
+    sound.levelUp?.() ?? sound.ding(1);
+    toast('The star burns again. The Gloam will be back, a year from now, and stronger.', 4000);
+    if (!mpOn() || net.isHost) { sky.time = Math.max(sky.time, 0.97); if (mpOn()) sendClock('finale'); }
+    return;
+  }
   finale = { step: 4, built: true, ...(finale ?? {}), spot: s ?? finale?.spot ?? null };
   if (s && !places.some((p) => p.kind === 'starfall')) places.push({ kind: 'starfall', x: s.x, z: s.z, name: 'The Starfall' });
   for (const k of mobs.mobs) if (k.spec.hostile && !k.spec.boss && !k.dying && !k.puppet && k.pos.distanceTo(player.pos) < 40) k.dying = 0.4; // (the dark lifts)
-  finale.step = 5;
+  finale.step = 5; finale.level = 1; finale.won = day; finale.dim = false;
   mobs.calmer = true;
   if (!mpOn() || net.isHost) { sky.time = Math.max(sky.time, 0.97); if (mpOn()) sendClock('finale'); } // (dawn, now)
   giveDrops([[STARLIGHT_BLADE, 1], [COIN, 100]]);
@@ -3845,7 +3866,7 @@ function loadFinale(f) {
   finale = null;
   if (f && Number.isFinite(f.step)) {
     const s = f.spot && [f.spot.x, f.spot.y, f.spot.z].every(Number.isFinite) ? { x: f.spot.x, y: f.spot.y, z: f.spot.z } : null;
-    finale = { step: Math.max(0, Math.min(5, f.step | 0)), spot: s, built: !!f.built };
+    finale = { step: Math.max(0, Math.min(5, f.step | 0)), spot: s, built: !!f.built, level: Math.min(8, Math.max(1, f.level | 0)), won: Number.isFinite(f.won) ? f.won : day, dim: !!f.dim };
     if (finale.step >= 2 && !s) finale.step = 1;
     if (finale.step === 4) finale.step = 3; // (a fight in progress picks up again at the altar)
   } else if (achieved.has('boss') && Object.values(LAIRS).length) startFinale(false);
@@ -3976,8 +3997,8 @@ function renderBossBar() {
   const boss = mobs.mobs.find((m) => m.spec.boss && !m.dying && m.pos.distanceTo(player.pos) < 32);
   $('boss-bar').classList.toggle('hidden', !boss);
   if (!boss) return;
-  $('boss-name').textContent = boss.spec.name;
-  $('boss-fill').style.width = `${Math.max(0, (boss.hp / boss.spec.hp) * 100)}%`;
+  $('boss-name').textContent = boss.bossName ?? boss.spec.name;
+  $('boss-fill').style.width = `${Math.max(0, (boss.hp / (boss.hpMax ?? boss.spec.hp)) * 100)}%`;
 }
 
 // ---------- riding camels ----------
@@ -4741,7 +4762,13 @@ function place() {
   const pk = before?.pack > 0 && isBlock(before.id) ? before.pack : 0;
   const at = target && { x: target.x + target.nx, y: target.y + target.ny, z: target.z + target.nz };
   const was = at && world.get(at.x, at.y, at.z), had = before && isBlock(before.id) ? inventory.count(before.id) : -1;
+  const why = before?.id === FOUNDING_STONE && at ? cantFound(at.x, at.z) : null;
   placeInner();
+  if (before?.id === FOUNDING_STONE && at && was !== FOUNDING_STONE && world.get(at.x, at.y, at.z) === FOUNDING_STONE) {
+    // (set down where it can't be: it comes straight back up)
+    if (why) { net.capture++; try { world.setBlock(at.x, at.y, at.z, was ?? 0); } finally { net.capture--; } if (!creative) inventory.add(FOUNDING_STONE, 1); toast(why, 3000); }
+    else foundSettlement(at.x, at.y, at.z);
+  }
   if (at && had > 0 && !pk && !creative) builtSkill(before.id, had, was, at);
   if (!pk || (inventory.slots[inventory.selected] === before && before.count > 0)) return;
   const there = at && world.get(at.x, at.y, at.z);
@@ -4907,6 +4934,7 @@ function placeInner() {
     if (tid === ANVIL) { useAnvil(); return; }
     if (tid === GRAVE) { openGrave(tx, ty, tz); return; }
     if (tid >= STAR_ALTAR && tid <= STAR_ALTAR + 2) { useStarAltar(tx, ty, tz, tid, held); return; }
+    if (tid === FOUNDING_STONE) { if (settlement && settlement.x === tx && settlement.y === ty && settlement.z === tz) openSettlement(); else toast('A founding stone: someone else\'s settlement', 2000); return; }
     if (BLOCKS[tid].station === 'cauldron' && held?.id === WATER_BUCKET) {
       world.setBlock(tx, ty, tz, CAULDRON + 3);
       inventory.slots[inventory.selected] = { id: BUCKET, count: 1 };
@@ -6373,6 +6401,8 @@ controls = null;
       else if (shown('guidebook')) closeGuidebook();
       else if (shown('skills')) closeSkills();
       else if (shown('quests')) closeQuests();
+      else if (shown('settle')) closeSettlement();
+      else if (shown('finale')) $('finale-go').click();
       else if (shown('wagon')) closeWagon();
       else if (shown('tavern')) closeTavern();
       else if (shown('inventory')) toggleInventory();
@@ -6810,6 +6840,7 @@ const GOAL_TESTS = {
   lairBeaten: () => !!finale || FINALE_RELICS.some((id) => inventory.count(id) > 0),
   relics: () => (finale?.step ?? 0) >= 1 || FINALE_RELICS.every((id) => inventory.count(id) > 0),
   starfall: () => (finale?.step ?? 0) >= 3,
+  risen: () => Object.values(risen).some((r) => r.level >= 2) || (finale?.level ?? 0) >= 2,
 };
 function goalMet(g) {
   const c = g.check;
@@ -7365,7 +7396,7 @@ function finishQuest(q, here) {
 }
 // In a villager's trade panel: things to hand in here, and the village's jobs going.
 function renderQuestRows(list, m) {
-  if (!m.spec.villager || !m.home || m.role === 'child') return;
+  if (!m.spec.villager || !m.home || m.home.settlement || m.role === 'child') return;
   const v = m.home, key = villageKey(v);
   const row = (icon, html, label, ok, fn, cls = 'quest') => {
     const r = document.createElement('div');
@@ -7712,6 +7743,7 @@ function villageHouses(v) {
   if (t && !t.none) settleTavern(v, t);
 }
 function growVillage(v, n = 1) {
+  if (v.settlement) return; // (your own settlement grows as you build it homes)
   const g = villageEntry(v);
   g.deals += n;
   // (v50 stage 4) a new village builds only once every bed it has is slept in, and one house at a time
@@ -10161,6 +10193,8 @@ function stepGame(now, dt) {
     tickEffects(dt);
     tickBoss(dt);
     tickFinale(dt);
+    tickSettlement(dt);
+    tickMorning();
     tickHazards(dt);
     tickAilments(dt);
     tickBatteryGear(dt);
@@ -10251,7 +10285,6 @@ function stepGame(now, dt) {
   if (sky.time < before) { // the clock wrapped round to sunrise
     day++; caneToday = 0;
     if (stakes === 'hardcore' && day >= 10 && !creative) achieve('hardcore');
-    companionMorning();
     const turned = seasonOf(day) !== seasonOf(day - 1);
     toast(turned ? `Day ${day}: ${SEASONS[seasonOf(day)].arrives}` : `Day ${day}`, turned ? 4000 : 2500);
     applySeason();
@@ -10385,8 +10418,248 @@ function useDetonator(held, target) {
   else toast(far ? 'The linked charges are out of range' : 'None of the linked charges are left', 2000);
 }
 window.minicraft.useDetonator = useDetonator;
+// ---------- (next B) mornings ----------
+// Whatever moved the day on (the sun coming up, sleeping through the night, or the host's clock playing
+// together), the things that happen each morning happen once.
+let lastMorning = 0;
+function tickMorning() {
+  if (!worldReady || day === lastMorning) return;
+  const first = lastMorning === 0;
+  lastMorning = day;
+  if (first) return; // (just loaded: not a new morning)
+  companionMorning();
+  settlementMorning();
+  if (finale?.step === 5 && !finale.dim && day >= (finale.won ?? day) + RISE_DAYS) {
+    finale.dim = true;
+    toast('Far off at the Starfall, the star flickers and dims: the Gloam has gathered itself again.', 5000);
+  }
+}
+
+// ---------- (next B) a settlement of your own ----------
+// Set down a founding stone well away from other villages, and build homes round it: a bed with a roof over it
+// is a home. Each morning, while there's a home standing empty, someone new moves in (up to twelve). They take
+// up whatever work the place has to offer (an anvil, an oven, bookshelves; otherwise they farm), go about
+// their day like any villager, trade with you, and each morning add a little of what they make to the stone's
+// store for you to collect. Tap the stone to name the place, see who lives there and collect.
+const SETTLE_R = 32, SETTLE_MAX = 12, SETTLE_STORE_DAYS = 5;
+const SETTLER_NAMES = ['Aldo', 'Briony', 'Cass', 'Dorran', 'Elspeth', 'Fen', 'Gwyn', 'Hal', 'Ida', 'Jory', 'Kit', 'Linnet', 'Merrow', 'Nell', 'Orrin', 'Pell', 'Quill', 'Rue', 'Sable', 'Tobin', 'Una', 'Vesper', 'Wren', 'Yarrow'];
+const SETTLE_NAMES = ['Hearthrest', 'Brightwater', 'Stonecross', 'Larkfield', 'Fernholt', 'Wildmere', 'Kettlebrook', 'Ambervale', 'Thistledown', 'Copperhill'];
+const SETTLE_SIZES = [[10, 'Town'], [6, 'Village'], [3, 'Hamlet'], [0, 'Homestead']];
+const settleSize = (n) => SETTLE_SIZES.find(([k]) => n >= k)[1];
+// what each kind of settler makes for you, each morning
+const SETTLER_MAKES = { farmer: [BK.BREAD, 2], cook: [BK.BAKED_FISH, 2], blacksmith: [BK.IRON_INGOT, 1], cleric: [BK.HEAL_TEA, 1], fisher: [BK.RAW_FISH, 3] };
+// the work a settlement offers, by the blocks round its stone
+const SETTLE_WORK = [['blacksmith', (t) => t === BK.ANVIL], ['cook', (t) => t >= BK.OVEN && t < BK.OVEN + 8], ['cleric', (t) => t === BK.BOOKSHELF]];
+let settlement = null; // { x, y, z, name, day, settlers: [{ name, sex, job, work, bed: {x, y, z}, day }], store: [[id, n]], last }
+let settleV = null; // (the settlement, shaped like a village for the villagers who live there)
+
+function settleVillage() {
+  if (!settlement) { settleV = null; return null; }
+  const S = settleV ??= { settlement: true, layout: 0, radius: 24, houses: [], folk: [], works: [], farms: [], stalls: [], buildings: [] };
+  Object.assign(S, { x: settlement.x, y: settlement.y, z: settlement.z, name: settlement.name, size: 'settlement' });
+  S.houses.length = 0; S.folk.length = 0;
+  settlement.settlers.forEach((p, i) => {
+    const h = { x: p.bed.x, y: p.bed.y, z: p.bed.z, door: [0, 0], beds: [] }; // (walks to the bed, and goes to sleep in it)
+    S.houses.push(h);
+    S.folk.push({ i, role: 'adult', sex: p.sex, job: p.job, work: p.work, house: h });
+  });
+  return S;
+}
+// Why a founding stone can't go here, or null.
+function cantFound(x, z) {
+  if (settlement) return `You've founded ${settlement.name} already (tap its stone to pack it up while no one lives there)`;
+  const v = world.generator.nearestVillage(x, z, 2);
+  if (v && Math.hypot(v.x - x, v.z - z) < 96) return `Too close to ${v.name}: found your own place further off`;
+  return null;
+}
+function foundSettlement(x, y, z) {
+  const n = (Math.abs(x * 7 + z * 13) >>> 0) % SETTLE_NAMES.length;
+  settlement = { x, y, z, name: SETTLE_NAMES[n], day, settlers: [], store: [], last: day };
+  settleVillage();
+  places = places.filter((p) => p.kind !== 'settlement');
+  places.push({ kind: 'settlement', x, z, name: settlement.name });
+  const g = villageEntry(settleV); g.rep = Math.max(g.rep ?? 0, 40); // (your own people count you a friend)
+  sound.ding(0.6);
+  toast(`You founded ${settlement.name}! Build homes round the stone (a bed with a roof over it): each morning, someone new moves into an empty one.`, 5500);
+}
+// The beds round the stone that count as homes: under a roof, and not the one you sleep in yourself.
+function settleHomes() {
+  const s = settlement, out = [];
+  if (!s) return out;
+  for (let dz = -SETTLE_R; dz <= SETTLE_R; dz++) for (let dx = -SETTLE_R; dx <= SETTLE_R; dx++) {
+    const x = s.x + dx, z = s.z + dz;
+    if (!world.chunkAt(x, z)) continue;
+    for (let y = s.y - 8; y <= s.y + 16; y++) {
+      const t = world.get(x, y, z);
+      if (t < BK.BED || t >= BK.BED + 4) continue; // (the head of a bed)
+      if (bedSpawn && Math.abs(bedSpawn.x - x) + Math.abs(bedSpawn.z - z) <= 1 && bedSpawn.y === y) continue;
+      if (homes.some((h) => h.bed.x === x && h.bed.y === y && h.bed.z === z)) continue;
+      let roof = false;
+      for (let k = 1; k <= 12 && !roof; k++) roof = world.get(x, y + k, z) !== 0;
+      if (roof) out.push({ x, y, z });
+    }
+  }
+  return out;
+}
+const sameBed = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z;
+function settleWork(job) {
+  const s = settlement;
+  for (const [j, test] of SETTLE_WORK) {
+    if (j !== job) continue;
+    for (let dz = -SETTLE_R; dz <= SETTLE_R; dz++) for (let dx = -SETTLE_R; dx <= SETTLE_R; dx++) for (let y = s.y - 6; y <= s.y + 10; y++) {
+      if (test(world.get(s.x + dx, y, s.z + dz))) return { x: s.x + dx + 0.5, z: s.z + dz + 0.5, r: 2.5 };
+    }
+  }
+  return null;
+}
+// A new settler's work: whatever the place offers that fewest of them do already (farming, failing all else).
+function pickJob() {
+  const s = settlement, have = (j) => s.settlers.filter((p) => p.job === j).length;
+  const offered = SETTLE_WORK.map(([j]) => j).filter((j) => settleWork(j));
+  const jobs = [...offered, 'farmer', 'fisher'];
+  return jobs.reduce((a, b) => (have(b) < have(a) ? b : a));
+}
+function settlementMorning() {
+  const s = settlement;
+  if (!s || !world.chunkAt(s.x, s.z) || world.get(s.x, s.y, s.z) !== FOUNDING_STONE) return;
+  const homesNow = settleHomes();
+  // anyone whose home is gone moves on
+  for (const p of [...s.settlers]) {
+    if (homesNow.some((h) => sameBed(h, p.bed))) continue;
+    s.settlers.splice(s.settlers.indexOf(p), 1);
+    toast(`${p.name} has no home in ${s.name} any more, and moves on.`, 3500);
+  }
+  // what they've made since yesterday
+  const days = Math.min(SETTLE_STORE_DAYS, Math.max(0, day - (s.last ?? day)));
+  s.last = day;
+  for (let d = 0; d < days; d++) for (const p of s.settlers) {
+    const [id, n] = SETTLER_MAKES[p.job] ?? SETTLER_MAKES.farmer;
+    const e = s.store.find((o) => o[0] === id);
+    if (e) e[1] = Math.min(e[1] + n, n * SETTLE_STORE_DAYS * 4); else s.store.push([id, n]);
+  }
+  // someone new moves in
+  const free = homesNow.filter((h) => !s.settlers.some((p) => sameBed(h, p.bed)));
+  if (free.length && s.settlers.length < SETTLE_MAX) {
+    const used = new Set(s.settlers.map((p) => p.name));
+    const names = SETTLER_NAMES.filter((n) => !used.has(n));
+    const name = names[(day * 7 + s.settlers.length * 3) % names.length];
+    const job = pickJob();
+    const p = { name, sex: SETTLER_NAMES.indexOf(name) % 2 ? 'f' : 'm', job, work: settleWork(job), bed: free[0], day };
+    s.settlers.push(p);
+    toast(`${name} the ${(JOB_NAMES[job] ?? 'Farmer').toLowerCase()} has moved into ${s.name}! (${s.settlers.length} living there)`, 4000);
+    sound.pop();
+    achieve('founder');
+    if (s.settlers.length >= 10) achieve('township');
+  }
+  settleVillage();
+  const pl = places.find((q) => q.kind === 'settlement');
+  if (pl) pl.name = `${s.name} (${settleSize(s.settlers.length)})`;
+}
+// The settlers turn up about the place as you come near, one at a time, at their own beds (by day).
+let settleTimer = 0;
+function tickSettlement(dt) {
+  if ((settleTimer -= dt) > 0 || !settlement || dead) return;
+  settleTimer = 1;
+  const s = settlement, S = settleV ?? settleVillage();
+  if (Math.hypot(s.x - player.pos.x, s.z - player.pos.z) > 80 || mobs.villagerNight()) return;
+  const i = s.settlers.findIndex((p, k) => !mobs.mobs.some((m) => m.home === S && m.folk === k && !m.dying));
+  if (i < 0) return;
+  const p = s.settlers[i];
+  if (!world.chunkAt(p.bed.x, p.bed.z)) return;
+  const m = mobs.spawn('villager', p.bed.x + 0.5, p.bed.y + 0.6, p.bed.z + 0.5, { profession: p.job, role: 'adult', sex: p.sex });
+  Object.assign(m, { home: S, house: S.houses[i], folk: i, settler: p.name, claimUntil: Infinity }); // (playing together: always run by the founder's game)
+  mobs.onVillagerSpawn?.(m);
+}
+// The stone's panel: the place's name, who lives there, what's waiting to collect.
+function openSettlement() {
+  if (!settlement) return;
+  paused = true; controls.reset(); document.exitPointerLock?.();
+  renderSettlement();
+  $('settle').classList.remove('hidden');
+}
+function closeSettlement() { $('settle').classList.add('hidden'); paused = false; }
+function renderSettlement() {
+  const s = settlement;
+  if (!s) { closeSettlement(); return; }
+  const homesNow = settleHomes(), free = homesNow.filter((h) => !s.settlers.some((p) => sameBed(h, p.bed))).length;
+  $('settle-name').value = s.name;
+  $('settle-size').textContent = `${settleSize(s.settlers.length)} · founded on day ${s.day} · ${s.settlers.length} of ${SETTLE_MAX} living here`;
+  $('settle-hint').textContent = free ? `${free} home${free > 1 ? 's' : ''} standing empty: someone will move in tomorrow morning.` : s.settlers.length >= SETTLE_MAX ? 'Every home is full, and the place is as big as it gets.'
+    : 'No empty homes: build another (a bed with a roof over it, within 32 blocks of the stone) and someone will move in.';
+  $('settle-folk').innerHTML = s.settlers.length ? s.settlers.map((p) => `<li><b>${p.name}</b>, ${(JOB_NAMES[p.job] ?? 'Farmer').toLowerCase()} <small>since day ${p.day}</small></li>`).join('') : '<li><small>No one yet.</small></li>';
+  $('settle-store').innerHTML = s.store.length ? s.store.map(([id, n]) => `<span class="ing" title="${itemName(id)}"><img src="${icons[id]}" alt="">${n}</span>`).join('') : '<small>Nothing yet: your settlers bring what they make each morning.</small>';
+  $('settle-collect').disabled = !s.store.length;
+  $('settle-pack').classList.toggle('hidden', s.settlers.length > 0);
+}
+$('settle-collect').addEventListener('click', () => {
+  if (!settlement?.store.length) return;
+  giveDrops(settlement.store);
+  settlement.store = [];
+  sound.pop();
+  renderSettlement();
+});
+$('settle-name').addEventListener('change', () => {
+  const n = $('settle-name').value.replace(/[<>]/g, '').trim().slice(0, 24);
+  if (!settlement || !n) return;
+  settlement.name = n;
+  settleVillage();
+  const pl = places.find((q) => q.kind === 'settlement');
+  if (pl) pl.name = `${n} (${settleSize(settlement.settlers.length)})`;
+});
+$('settle-pack').addEventListener('click', () => {
+  const s = settlement;
+  if (!s || s.settlers.length) return;
+  net.capture++; try { if (world.get(s.x, s.y, s.z) === FOUNDING_STONE) world.setBlock(s.x, s.y, s.z, 0); } finally { net.capture--; }
+  giveDrops([[FOUNDING_STONE, 1], ...s.store]);
+  settlement = null; settleV = null;
+  places = places.filter((p) => p.kind !== 'settlement');
+  closeSettlement();
+  toast('You pack up the founding stone, to set it down somewhere else.', 2500);
+});
+$('settle-close').addEventListener('click', closeSettlement);
+$('settle').addEventListener('click', (e) => { if (e.target.id === 'settle') closeSettlement(); });
+function loadSettlement(o) {
+  settlement = null; settleV = null;
+  if (!o || ![o.x, o.y, o.z].every(Number.isFinite)) return;
+  const bedOk = (b) => b && [b.x, b.y, b.z].every(Number.isFinite);
+  settlement = {
+    x: o.x, y: o.y, z: o.z, name: String(o.name ?? 'Hearthrest').slice(0, 24), day: o.day | 0, last: Number.isFinite(o.last) ? o.last : day,
+    settlers: (Array.isArray(o.settlers) ? o.settlers : []).filter((p) => p && typeof p.name === 'string' && bedOk(p.bed)).slice(0, SETTLE_MAX)
+      .map((p) => ({ name: p.name.slice(0, 20), sex: p.sex === 'f' ? 'f' : 'm', job: JOB_NAMES[p.job] ? p.job : 'farmer', work: p.work && Number.isFinite(p.work.x) ? { x: p.work.x, z: p.work.z, r: 2.5 } : null, bed: { x: p.bed.x, y: p.bed.y, z: p.bed.z }, day: p.day | 0 })),
+    store: (Array.isArray(o.store) ? o.store : []).filter((e) => Array.isArray(e) && ITEMS[e[0]] && e[1] > 0).map(([id, n]) => [id, Math.min(999, n | 0)]),
+  };
+  settleVillage();
+}
+
+// ---------- (next B) the guardians rise again ----------
+// A shrine whose guardian you beat stirs again a year (24 days) later, and what rises is stronger each time:
+// half as much health again, a quarter as much harm again, for every time it's been beaten. It leaves more
+// behind, too. The Gloam gathers itself again each year as well (see the Fallen Star).
+const RISE_DAYS = 24, RISEN = ['', 'Risen', 'Twice Risen', 'Thrice Risen'];
+let risen = {}; // shrine "x,y,z" -> { day: when last beaten, level: times beaten }
+const risenTitle = (n) => RISEN[n] ?? `Risen ${n} Times`;
+function riseLevel(m, level, name) {
+  const L = Math.min(8, Math.max(0, level | 0));
+  m.level = L;
+  m.hpMax = Math.round(m.spec.hp * (1 + 0.5 * L));
+  m.hp = m.hpMax;
+  m.dmgMul = 1 + 0.25 * L;
+  if (L) m.bossName = `${name}, ${risenTitle(L)}`;
+}
+// Called each second for a shrine near you that's gone quiet: once its year is up, it stirs.
+function stirShrine(x, y, z, shrine, name) {
+  const k = `${x},${y},${z}`, r = risen[k] ??= { day, level: 1 }; // (one beaten before shrines rose again: its year starts now)
+  if (day < r.day + RISE_DAYS) return;
+  net.capture++; try { world.setBlock(x, y, z, shrine); } finally { net.capture--; }
+  sound.boom(0.3);
+  toast(`The shrine stirs again: ${name} has gathered its strength, and waits, ${risenTitle(r.level).toLowerCase()}.`, 4000);
+}
+// The rewards for beating one risen again, over what it always leaves.
+const risenSpoils = (level) => (level > 0 ? [[BK.GOLD_INGOT, 2 * level], [BK.CRYSTAL_SHARD, 2 * level], ...(level >= 2 ? [[BK.STARSTEEL_INGOT, level - 1]] : [])] : []);
+
 window.minicraft.gapsB = { // (gaps B) for tests
   get stakes() { return stakes; }, set stakes(v) { stakes = v; updateStakesLabel(); }, get worldOver() { return worldOver; }, get graves() { return graves; },
+  get settlement() { return settlement; }, set settlement(v) { loadSettlement(v); }, settleHomes, settlementMorning, settleVillage, openSettlement, foundSettlement, cantFound, get risen() { return risen; }, stirShrine, raiseBoss, tickBoss, tickMorning,
   openGrave, placeGrave, respawnPlayer, get finale() { return finale; }, set finale(v) { finale = v; }, startFinale, starfallSpot, buildStarfall, summonGloam, gloamMob, useStarAltar, showFinale, get companion() { return companion; }, companionMob, companionMorning, get homes() { return homes; }, houseForSale, buyHome, newWorldIn,
 };
 

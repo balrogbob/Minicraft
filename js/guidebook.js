@@ -112,6 +112,7 @@ const CHAPTERS = [
     ['quest', 'Odd Jobs', ach('quest'), 'Take on a job from a villager (at the bottom of the trade panel) and finish it. Your quest log is J.', [B.COIN, 5]],
     ['scholar', 'Book Learning', ach('scholar'), 'Buy a lesson from a village trainer (villagers teach their trade, guards teach fighting) and read it.', [B.COIN, 4]],
     ['defend', 'Hold the Line', ach('defend'), 'Help a village\'s guards beat off a night raid. Prosperous villages draw them.', [B.IRON_INGOT, 6]],
+    ['founder', 'Founder', ach('founder'), 'Set down a founding stone well away from other villages and build homes round it (a bed with a roof over it). Each morning someone moves into an empty one.', [B.COIN, 20]],
   ]],
   ['bees', 'Busy Bees', 2, [
     ['scoop', 'Bee Scoop', has(B.BEE_SCOOP), 'Sticks and wool make a scoop for catching the bees in a wild hive with honey in it.', [B.WOOL, 3]],
@@ -163,6 +164,7 @@ const CHAPTERS = [
     ['relics', 'Three Hearts', fn('relics'), 'Carry all three guardians\' relics at once: a sun scarab, a frost heart and an ember core.', [B.CRYSTAL_SHARD, 4]],
     ['key', 'The Star Key', has(B.STAR_KEY), 'Make the Star Key from the three relics at a crafting table. It shows the way to the Starfall.', [B.GOLD_INGOT, 2]],
     ['starfall', 'The Starfall', fn('starfall'), 'Follow the Star Key to the crater where the star came down.', [B.TORCH, 16]],
+    ['risen', 'Risen Again', fn('risen'), 'A year after you beat a guardian, its shrine stirs, and what rises is stronger. Beat one again.', [B.GOLD_INGOT, 4]],
     ['gloam', 'Starlight', ach('finale'), 'After dark, set the Star Key in the altar, and face what comes.', [B.COIN, 50]],
   ]],
 ];
