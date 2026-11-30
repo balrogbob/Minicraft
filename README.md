@@ -203,7 +203,13 @@ What's shared:
   As you walk about, the parts nearest you pass to your game.
 - **Creatures.** Everyone sees the same animals, villagers and night creatures in the same places. Touching one
   (a hit, feeding, shearing, riding) hands it to your game for a few seconds so what you do sticks. Your pets
-  are yours: they follow you, they're saved with you, and other players can't take them.
+  are yours: they follow you, they're saved with you, and other players can't take them. If the player whose
+  game runs a night creature falls (and is looking at the death screen), the game of whoever's nearest takes it
+  on, wounds and all, so a fight isn't left frozen.
+- **The Fallen Star.** There's one Starfall crater for everyone, built by whoever finds it first, and one Gloam
+  (anyone can set a Star Key in the altar, or wake it again once a key is set; a friend who hasn't followed the
+  trail can fight alongside you). Whoever strikes the last blow, everyone within 64 blocks of the crater who's
+  still standing shares the win: the blade, the coins, the achievement and the ending. Dawn comes for everyone.
 - **Things on the ground.** Everyone sees what's dropped or thrown, and only one player gets each thing.
 - **Sleep.** Lie down in a bed and you wait for the others: the night passes when everyone is in bed (move
   away to get up).
@@ -1872,7 +1878,9 @@ log (**J**) as **The Fallen Star**, one step at a time:
    creatures come out of the dark). A screen sums up your world so far, and you **keep playing**: there's no end to
    the world itself.
 
-Worlds where a lair guardian was already beaten pick the trail up when you load them.
+Worlds where a lair guardian was already beaten pick the trail up when you load them. The guidebook's **The
+Fallen Star** chapter opens early on and points the way, from finding your first lair to the end. Playing
+together, the crater and the fight are shared: see [Playing together](#playing-together).
 
 ### Enchanting, meals, ailments and lairs
 
@@ -1983,8 +1991,8 @@ to take the mark off. Marks off the edge of the map show as arrows pointing towa
 
 ### The guidebook
 
-- Press **G** or tap 📖 for the **guidebook**: 11 chapters of goals, from your first log to a reactor and a
-  logistics network. Goals tick themselves off as you reach them. Each one shows how its item is made and has a
+- Press **G** or tap 📖 for the **guidebook**: 16 chapters of goals, from your first log to a reactor, a
+  logistics network and the Fallen Star. Goals tick themselves off as you reach them. Each one shows how its item is made and has a
   small reward to claim. A gold dot on 📖 means a reward is waiting. A chapter opens once half of the one before
   it is done.
 
@@ -2160,6 +2168,10 @@ guide to how everything works.
 
 ## Version history
 
+- **Shared star**: playing together, the Fallen Star is one quest for everyone: one crater, one Gloam, and
+  everyone near it shares the win. A night creature whose player falls is taken on by the next player's game
+  rather than frozen. A new guidebook chapter, **The Fallen Star**, opens early and leads from your first lair to
+  the end.
 - **Gaps C**: **The Fallen Star**, a quest to end on: bring the three lair guardians' relics together into a
   Star Key, find the Starfall crater, and face **the Gloam** after dark, a new boss in three phases. Win the
   Starlight Blade, a kinder night, and an ending screen. See [The Fallen Star](#the-fallen-star).

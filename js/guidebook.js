@@ -156,6 +156,15 @@ const CHAPTERS = [
     ['treasure', 'X Marks the Spot', ach('treasure'), 'Follow a treasure map and dig where the X is.', [B.PEARL, 2]],
     ['jetpack', 'Lift-off', has(B.JETPACK), 'A battery-powered jetpack. Hold jump to fly.', [B.GOLD_INGOT, 4]],
   ]],
+  // (the long road: from finding a lair to the end of the Fallen Star; opens early, so there's always a goal ahead)
+  ['star', 'The Fallen Star', 1, [
+    ['lair', 'Something Down There', fn('lairKnown'), 'Old tombs under the desert, crypts under the snow, fortresses down by the lava: each has a guardian. An explorer\'s map marks them, and tavern tales lead to them.', [B.TORCH, 16]],
+    ['guardian', 'Guardian\'s Bane', fn('lairBeaten'), 'Go well armed, and beat a lair\'s guardian at its shrine. It leaves a relic behind.', [B.HEAL_TEA, 2]],
+    ['relics', 'Three Hearts', fn('relics'), 'Carry all three guardians\' relics at once: a sun scarab, a frost heart and an ember core.', [B.CRYSTAL_SHARD, 4]],
+    ['key', 'The Star Key', has(B.STAR_KEY), 'Make the Star Key from the three relics at a crafting table. It shows the way to the Starfall.', [B.GOLD_INGOT, 2]],
+    ['starfall', 'The Starfall', fn('starfall'), 'Follow the Star Key to the crater where the star came down.', [B.TORCH, 16]],
+    ['gloam', 'Starlight', ach('finale'), 'After dark, set the Star Key in the altar, and face what comes.', [B.COIN, 50]],
+  ]],
 ];
 
 export const GUIDE = CHAPTERS.map(([id, name, after, goals]) => ({
