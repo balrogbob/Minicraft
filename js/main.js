@@ -65,7 +65,7 @@ import { GUIDE, GOALS, chapterOpen, goalItem, goalShown } from './guidebook.js';
 import { SKILLS, SKILL, MAX_LEVEL, xpToNext, perk, gain, hungerSaving, loadSkills, STATION_SKILL, STATION_PERKS } from './skills.js';
 import { CRATED } from './blocks.js';
 import { LILY_PAD } from './blocks.js';
-import { GRAVE } from './blocks.js';
+import { GRAVE, STARFALL_STONE, STAR_GLASS, STAR_ALTAR, STAR_KEY, STARLIGHT_BLADE } from './blocks.js';
 import { SKILL_BOOK_OF, skillBookFor, PARCEL, HEIRLOOMS, SIGNPOST, WAGON, WAGON_FRONT, BIG_WAGON, BIG_WAGON_PARTS, VEG_STEW, PORK_PIE, TAVERN_COUNTER, BARREL, FENCE, isOre, COAL_ORE, SALTPETRE_ORE, CACTUS } from './blocks.js';
 import { questOffers, questTarget, loadQuest, periodOf, MAX_QUESTS, HUNT_KINDS, QUEST_DAYS, taleFor, taleStep, loadTale, bountyOffers } from './quests.js';
 import { MobManager, DIFFICULTY, DIFFICULTY_ORDER, SPECIES, JOB_NAMES, villageFolk, CHILD_TIME, creatureModel } from './mobs.js';
@@ -957,6 +957,7 @@ async function startWorld(save, opts = {}) {
     m.sitting = !!sitting && !far;
   }
   loadCompanion(save?.companion);
+  loadFinale(save?.finale);
   $('loading').classList.add('hidden');
   worldReady = true;
   paused = false;
@@ -1063,7 +1064,7 @@ function saveGame() {
     places, treasures, quests, questsDone, tale, talesDone, visited, rumours, beacons: [...beaconSpots], catGiftDay, villageGrowth: [...villageGrowth], bellDay, fires: [...fires], hearths: [...hearths], openGates: [...openGates], mangers: [...mangers], piles: piles.map((p) => ({ cells: p.cells, hole: p.hole, left: p.left, total: p.total })), soil: [...(world.soil ?? [])].slice(-4000),
     time: sky.time,
     creative,
-    stakes, graves, ...(worldOver ? { over: true } : {}), companion: saveCompanion(), homes,
+    stakes, graves, ...(worldOver ? { over: true } : {}), companion: saveCompanion(), homes, finale,
     flying: player.flying,
     achievements: [...achieved], lands: [...landsSeen],
     guidebook: { done: [...guideDone], claimed: [...guideClaimed] },
@@ -3595,12 +3596,232 @@ function raiseBoss(x, y, z, kind, shrine, spent, name) {
 }
 mobs.onDefeat = (m) => {
   achieve(m.spec.boss ? 'boss' : 'fight');
+  if (m.spec.finale) { winFinale(m); return; }
   if (!m.spec.boss || !m.shrine) return;
   const [x, y, z] = m.shrine.split(',').map(Number);
   const shrine = m.shrineId ?? BOSS_SHRINE, spent = m.spentId ?? SPENT_SHRINE;
   if (world.get(x, y, z) === shrine) world.setBlock(x, y, z, spent);
   toast(`${m.bossName ?? 'The Mossback King'} is defeated! The shrine falls quiet.`, 4000);
+  if (!finale && Object.values(LAIRS).some((L) => L.boss === m.kind)) startFinale(true);
 };
+
+// ---------- (gaps C) the Starfall and the Gloam ----------
+// Long ago a star fell, and something that lives in the dark ate its light. Beat a lair's guardian and a whisper
+// sets you on the trail: bring together the three guardians' relics, make a Star Key of them, find the crater where
+// the star came down (it's put on your map), set the key in the altar there after dark, and face the Gloam. Win
+// and the star burns again: dawn comes early, the nights are kinder from then on, and you get its light as a sword.
+// Steps: 0 the relics, 1 the key, 2 go to the Starfall, 3 set the key after dark, 4 the fight, 5 done.
+let finale = null; // { step, spot: {x, y, z} | null, built }
+const FINALE_RELICS = [SUN_SCARAB, FROST_HEART, EMBER_CORE];
+const FINALE_STEPS = ['Bring together the three guardians\' relics', 'Make a Star Key at a crafting table', 'Find the Starfall', 'Set the Star Key in the altar, after dark', 'Defeat the Gloam', 'The star burns again'];
+const STARFALL_R = 11;
+function startFinale(loud) {
+  if (finale) return;
+  finale = { step: 0, spot: null, built: false };
+  if (!loud) return;
+  sound.ding(0.4);
+  toast('As the guardian falls, a whisper: "There were three of us, set to keep the dark from the fallen star. Bring our three hearts together..." (It\'s in your quest log, J)', 6500);
+}
+// Where the star came down: the same place for everyone in a world, 500 to 900 blocks out from the middle of it,
+// on dry land and clear of villages.
+function starfallSpot() {
+  const g = world.generator, c = WORLD_SIZE / 2;
+  let h = (g.seed ^ 0x57a2fa11) >>> 0;
+  const rnd = () => { h = (Math.imul(h ^ (h >>> 15), 0x2c1b3c6d) + 0x9e3779b9) >>> 0; return h / 4294967296; };
+  for (let tries = 0; tries < 400; tries++) {
+    const a = rnd() * Math.PI * 2, d = 500 + rnd() * 400;
+    const x = Math.round(c + Math.cos(a) * d), z = Math.round(c + Math.sin(a) * d);
+    let lo = Infinity, hi = -Infinity;
+    for (let dz = -STARFALL_R; dz <= STARFALL_R; dz += 3) for (let dx = -STARFALL_R; dx <= STARFALL_R; dx += 3) {
+      const y = g.height(x + dx, z + dz); lo = Math.min(lo, y); hi = Math.max(hi, y);
+    }
+    if (lo <= SEA_LEVEL + 1 || hi - lo > 12 || g.isRiver(x, z) || g.nearVillage?.(x, z)) continue;
+    return { x, y: g.height(x, z) + 1, z };
+  }
+  return { x: c + 600, y: g.height(c + 600, c) + 1, z: c };
+}
+const starfallLoaded = (s) => [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 0]].every(([a, b]) => world.chunkAt(s.x + a * (STARFALL_R + 2), s.z + b * (STARFALL_R + 2)));
+// The crater: a bowl of fused starfall stone with glints of star glass, the altar in the middle.
+function buildStarfall(s) {
+  net.capture++;
+  try {
+    const R = STARFALL_R, fy = s.y - 1;
+    for (let dz = -R - 1; dz <= R + 1; dz++) for (let dx = -R - 1; dx <= R + 1; dx++) {
+      const r = Math.hypot(dx, dz);
+      if (r > R + 1.5) continue;
+      const x = s.x + dx, z = s.z + dz;
+      const n = ((x * 73856093) ^ (z * 19349663)) >>> 0;
+      if (r > R) { // the raised rim
+        const top = fy + 1 + (n % 2);
+        for (let y = fy - 2; y <= top; y++) world.setBlock(x, y, z, STARFALL_STONE);
+        for (let y = top + 1; y <= fy + 14; y++) if (world.get(x, y, z)) world.setBlock(x, y, z, 0);
+        continue;
+      }
+      const floor = fy - Math.round((1 - r / R) * 2); // dished towards the middle
+      for (let y = floor - 2; y <= floor; y++) world.setBlock(x, y, z, n % 9 === 0 && y === floor ? STAR_GLASS : STARFALL_STONE);
+      for (let y = floor + 1; y <= fy + 16; y++) if (world.get(x, y, z)) world.setBlock(x, y, z, 0);
+    }
+    // the altar stands on a little dais in the bottom of the bowl
+    const ay = fy - 1;
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) world.setBlock(s.x + dx, ay - 1, s.z + dz, STARFALL_STONE);
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) world.setBlock(s.x + dx, ay, s.z + dz, dx || dz ? STAR_GLASS : STARFALL_STONE);
+    world.setBlock(s.x, ay + 1, s.z, STAR_ALTAR);
+    s.y = ay + 1;
+  } finally { net.capture--; }
+}
+const gloamMob = () => mobs.mobs.find((m) => m.spec.finale && !m.dying && !m.puppet);
+function summonGloam() {
+  const s = finale.spot;
+  const m = mobs.spawn('gloam', s.x + 0.5, s.y + 0.2, s.z + 6.5);
+  if (!m) return null;
+  m.angry = 1e6;
+  Object.assign(m, { volley: 4, blink: 7, wave: 8, brood: 5 });
+  sound.boom(0.6);
+  toast('The stars go out, one by one. Something vast unfolds from the dark: the Gloam!', 4000);
+  return m;
+}
+function useStarAltar(x, y, z, tid, held) {
+  if (tid === STAR_ALTAR + 2) { toast('The star burns quietly, warm to the touch.', 2200); return; }
+  if (!finale || finale.step < 3) { toast('An altar of fused stone, cold and dark. There\'s a hollow in the top, the size of a key.', 2600); return; }
+  if (!sky.isNight) { toast('The altar is cold. Whatever waits here only wakes after dark.', 2400); return; }
+  if (tid === STAR_ALTAR) {
+    if (held?.id !== STAR_KEY) { toast('The hollow in the altar waits for the Star Key.', 2200); return; }
+    inventory.consumeHeld();
+    net.capture++; try { world.setBlock(x, y, z, STAR_ALTAR + 1); } finally { net.capture--; }
+  } else if (gloamMob()) return;
+  finale.spot = { x, y, z };
+  finale.step = 4;
+  summonGloam();
+}
+let finaleTimer = 0;
+function tickFinale(dt) {
+  if (!finale || dead) return;
+  if ((finaleTimer -= dt) <= 0) {
+    finaleTimer = 1;
+    if (finale.step === 0 && FINALE_RELICS.every((id) => inventory.count(id))) {
+      finale.step = 1;
+      sound.pop();
+      toast('The three relics hum when they\'re together. Make a Star Key of them at a crafting table.', 4000);
+    }
+    if (finale.step === 1 && inventory.count(STAR_KEY)) {
+      finale.step = 2;
+      finale.spot ??= starfallSpot();
+      const s = finale.spot;
+      if (!places.some((p) => p.kind === 'starfall')) places.push({ kind: 'starfall', x: s.x, z: s.z, name: 'The Starfall' });
+      sound.ding(0.6);
+      toast(`The Star Key tugs ${wayTo(player.pos.x, player.pos.z, s.x, s.z)}, towards the place the star fell. It's on your world map.`, 5000);
+    }
+    if (finale.step === 2) {
+      const s = finale.spot;
+      if (Math.hypot(s.x - player.pos.x, s.z - player.pos.z) < 48 && starfallLoaded(s)) {
+        if (!finale.built) { buildStarfall(s); finale.built = true; }
+        finale.step = 3;
+        toast('The Starfall: a crater of fused stone and star glass. Set the Star Key in the altar in the middle, after dark.', 5000);
+      }
+    }
+    // the fight lost (or walked away from): the Gloam sinks back, and waits for the next night
+    const g = gloamMob();
+    if (finale.step === 4 && g && Math.hypot(g.pos.x - player.pos.x, g.pos.z - player.pos.z) > 48) {
+      g.dying = 0.01;
+      toast('The Gloam sinks back into the dark. It will wait for you at the altar.', 3000);
+    }
+  }
+  const g = gloamMob();
+  if (g) tickGloam(g, dt);
+}
+// The fight, in three phases: volleys of shadow thorns throughout; from 60% it calls gloomlings out of the dark and
+// blinks about the crater; from 25% it beats the ground, and anyone standing close is thrown back.
+function tickGloam(g, dt) {
+  const s = finale.spot, frac = g.hp / g.spec.hp, phase = frac < 0.25 ? 3 : frac < 0.6 ? 2 : 1;
+  g.angry = 1e6; // (it fights, even in a peaceful world)
+  if (Math.hypot(g.pos.x - s.x - 0.5, g.pos.z - s.z - 0.5) > STARFALL_R + 4) { g.pos.set(s.x + 0.5, s.y + 0.2, s.z + 3.5); } // (kept to its crater)
+  const chest = g.pos.clone().add(new THREE.Vector3(0, 3, 0)), to = player.pos.clone().add(new THREE.Vector3(0, 1, 0)).sub(chest);
+  const far = to.length();
+  if ((g.volley -= dt) <= 0 && far > 5 && far < 30) { // (thrown at range; close up, it uses its claws)
+    g.volley = phase === 3 ? 3 : 6;
+    to.normalize();
+    for (let i = -2; i <= 2; i++) {
+      const d = to.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), i * 0.22);
+      arrows.shootThorn(chest.clone(), d, 2 * (difficulty().dmg ?? 1));
+    }
+    sound.whoosh?.() ?? sound.click();
+  }
+  if (phase < 2) return;
+  if ((g.brood -= dt) <= 0) {
+    g.brood = 9;
+    const near = mobs.mobs.filter((m) => m.kind === 'gloomling' && !m.dying && m.pos.distanceTo(g.pos) < 24).length;
+    for (let i = near; i < Math.min(5, near + 2); i++) {
+      const a = Math.random() * Math.PI * 2;
+      const k = mobs.spawn('gloomling', s.x + 0.5 + Math.cos(a) * 7, s.y + 0.5, s.z + 0.5 + Math.sin(a) * 7);
+      if (k) k.angry = 1e6;
+    }
+  }
+  if ((g.blink -= dt) <= 0) {
+    g.blink = phase === 3 ? 5 : 7;
+    const a = Math.random() * Math.PI * 2, r = 4 + Math.random() * 4;
+    g.pos.set(s.x + 0.5 + Math.cos(a) * r, s.y + 0.2, s.z + 0.5 + Math.sin(a) * r);
+    sound.pop();
+  }
+  if (phase < 3) return;
+  if ((g.wave -= dt) <= 0) {
+    g.wave = 8;
+    sound.boom(0.5);
+    const dx = player.pos.x - g.pos.x, dz = player.pos.z - g.pos.z, d = Math.hypot(dx, dz);
+    if (d < 5 && player.onGround) {
+      damage(armoured(6 * (difficulty().dmg ?? 1)), 'The Gloam beat the ground, and you with it.');
+      player.vel.x += (dx / (d || 1)) * 9; player.vel.z += (dz / (d || 1)) * 9; player.vel.y = 6; player.onGround = false;
+    }
+  }
+}
+function winFinale(m) {
+  if (!finale) finale = { step: 4, spot: null, built: true };
+  const s = finale.spot;
+  if (s && world.chunkAt(s.x, s.z) && (world.get(s.x, s.y, s.z) === STAR_ALTAR + 1 || world.get(s.x, s.y, s.z) === STAR_ALTAR)) {
+    net.capture++; try { world.setBlock(s.x, s.y, s.z, STAR_ALTAR + 2); } finally { net.capture--; }
+  }
+  for (const k of mobs.mobs) if (k.spec.hostile && !k.spec.boss && !k.dying && !k.puppet && k.pos.distanceTo(player.pos) < 40) k.dying = 0.4; // (the dark lifts)
+  finale.step = 5;
+  mobs.calmer = true;
+  if (!mpOn() || net.isHost) sky.time = Math.max(sky.time, 0.97); // (dawn, now)
+  giveDrops([[STARLIGHT_BLADE, 1], [COIN, 100]]);
+  for (let i = 0; i < 5; i++) setTimeout(() => fireworks.launch(m.pos.x + (Math.random() - 0.5) * 10, m.pos.y + 1, m.pos.z + (Math.random() - 0.5) * 10), i * 450);
+  sound.levelUp?.() ?? sound.ding(1);
+  achieve('finale');
+  saveGame();
+  setTimeout(showFinale, 2500);
+}
+function showFinale() {
+  if (dead) return;
+  $('finale-stats').innerHTML = [
+    ['Days', day], ['Achievements', `${achieved.size} of ${ACHIEVEMENTS.length}`], ['Quests done', questsDone], ['Places on your map', places.length],
+  ].map(([k, v]) => `<div><b>${v}</b><span>${k}</span></div>`).join('');
+  paused = true; controls.reset(); document.exitPointerLock?.();
+  $('finale').classList.remove('hidden');
+}
+$('finale-go').addEventListener('click', () => { $('finale').classList.add('hidden'); paused = false; });
+function loadFinale(f) {
+  finale = null;
+  if (f && Number.isFinite(f.step)) {
+    const s = f.spot && [f.spot.x, f.spot.y, f.spot.z].every(Number.isFinite) ? { x: f.spot.x, y: f.spot.y, z: f.spot.z } : null;
+    finale = { step: Math.max(0, Math.min(5, f.step | 0)), spot: s, built: !!f.built };
+    if (finale.step >= 2 && !s) finale.step = 1;
+    if (finale.step === 4) finale.step = 3; // (a fight in progress picks up again at the altar)
+  } else if (achieved.has('boss') && Object.values(LAIRS).length) startFinale(false);
+  mobs.calmer = finale?.step === 5;
+}
+function finaleCard(el) {
+  if (!finale || finale.step === 5) return;
+  const st = finale.step, s = finale.spot;
+  const c = document.createElement('div');
+  c.className = 'qs-card';
+  c.innerHTML = '<div class="qs-head"><span class="qicon">✦</span><b></b></div><div class="qs-from"></div><div class="qs-prog"></div><div class="qs-way"></div>';
+  c.querySelector('b').textContent = `The Fallen Star (step ${st + 1} of 5)`;
+  c.querySelector('.qs-from').textContent = 'A whisper from a beaten guardian · reward: the star\'s own light';
+  c.querySelector('.qs-prog').textContent = st === 0 ? `${FINALE_STEPS[0]}: ${FINALE_RELICS.map((id) => `${itemName(id)} ${inventory.count(id) ? '✓' : '✗'}`).join(', ')}` : FINALE_STEPS[st];
+  if (s && st >= 2) { const d = Math.hypot(s.x - player.pos.x, s.z - player.pos.z); c.querySelector('.qs-way').textContent = d < 24 ? 'It\'s right here' : `${Math.round(d)} blocks ${wayTo(player.pos.x, player.pos.z, s.x, s.z)}`; }
+  else if (st === 0) c.querySelector('.qs-way').textContent = 'The guardians sleep in desert tombs, frozen crypts and fire fortresses (on your map once you know of them)';
+  el.appendChild(c);
+}
 
 // ---------- fire and traps ----------
 // The Ember Lord scorches anyone close (unless the fire can't touch them); creatures struck with a
@@ -4643,6 +4864,7 @@ function placeInner() {
     if ((tid === DEMO_CHARGE || tid === DEMO_CHARGE + 1) && held?.id !== DETONATOR) { toast('A demolition charge has no fuse: link it to a detonator', 2000); return; }
     if (tid === ANVIL) { useAnvil(); return; }
     if (tid === GRAVE) { openGrave(tx, ty, tz); return; }
+    if (tid >= STAR_ALTAR && tid <= STAR_ALTAR + 2) { useStarAltar(tx, ty, tz, tid, held); return; }
     if (BLOCKS[tid].station === 'cauldron' && held?.id === WATER_BUCKET) {
       world.setBlock(tx, ty, tz, CAULDRON + 3);
       inventory.slots[inventory.selected] = { id: BUCKET, count: 1 };
@@ -7214,7 +7436,8 @@ function renderQuestLog() {
     c.appendChild(b);
     el.appendChild(c);
   }
-  if (!quests.length && !tale) el.innerHTML = `<p class="qs-none">No quests yet. Every village has two jobs going, new every ${QUEST_DAYS} days: ask any of its villagers (they're at the bottom of the trade panel).</p>`;
+  finaleCard(el);
+  if (!quests.length && !tale && !(finale && finale.step < 5)) el.innerHTML = `<p class="qs-none">No quests yet. Every village has two jobs going, new every ${QUEST_DAYS} days: ask any of its villagers (they're at the bottom of the trade panel).</p>`;
   for (const q of quests) {
     const c = document.createElement('div');
     c.className = 'qs-card';
@@ -9889,6 +10112,7 @@ function stepGame(now, dt) {
     tickProgress(dt);
     tickEffects(dt);
     tickBoss(dt);
+    tickFinale(dt);
     tickHazards(dt);
     tickAilments(dt);
     tickBatteryGear(dt);
@@ -10115,7 +10339,7 @@ function useDetonator(held, target) {
 window.minicraft.useDetonator = useDetonator;
 window.minicraft.gapsB = { // (gaps B) for tests
   get stakes() { return stakes; }, set stakes(v) { stakes = v; updateStakesLabel(); }, get worldOver() { return worldOver; }, get graves() { return graves; },
-  openGrave, placeGrave, respawnPlayer, get companion() { return companion; }, companionMob, companionMorning, get homes() { return homes; }, houseForSale, buyHome, newWorldIn,
+  openGrave, placeGrave, respawnPlayer, get finale() { return finale; }, set finale(v) { finale = v; }, startFinale, starfallSpot, buildStarfall, summonGloam, gloamMob, useStarAltar, showFinale, get companion() { return companion; }, companionMob, companionMorning, get homes() { return homes; }, houseForSale, buyHome, newWorldIn,
 };
 
 // ---------- v33: the chocolate mould and chocolate cake ----------

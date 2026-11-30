@@ -6,6 +6,7 @@
 // physics as the player (gravity, block collisions, stepping up one block) and float in water.
 // They aren't saved: they're spawned fresh around wherever you are.
 import * as THREE from 'three';
+import { CRYSTAL_SHARD } from './blocks.js';
 import { AIR, WATER, LEAVES, isLeaves, LOG, GRASS, SAND, DIRT, WOOL, BUCKET, MILK_BUCKET, SLIME_BUCKET, FEATHER, COAL, COBBLE, ARROW, HIDE, SNOW_GRASS, SNOW, KING_CROWN, GOLD_INGOT, MOSSY_BRICKS, RAW_FISH, BAKED_FISH, WHEAT, SALMON, BAKED_SALMON, ICEFISH, BAKED_ICEFISH,
   SUN_SCARAB, FROST_HEART, EMBER_CORE, SUN_MASK, FROST_CIRCLET, EMBER_CROWN, SILVER_INGOT, OBSIDIAN, STRING, BLOCKS, LAVA, SEEDS, BERRIES, EGG, TRUFFLE, SADDLE, APPLE, CARROT, SUGAR, STONE, GRAVEL, GLOW_SHELL, SADDLEBAGS, HORSE_ARMOUR, RAW_PORK, RAW_CHICKEN } from './blocks.js';
 import { SEA_LEVEL, H } from './terrain.js';
@@ -563,6 +564,45 @@ const SPECIES = {
       const crown = b.pivot(parts.head, [0, 0.36, 0.1]);
       b.box(crown, [0.56, 0.12, 0.5], 0x2a2020, [0, 0, 0]);
       for (const [x, z] of [[-0.22, 0.2], [0, 0.2], [0.22, 0.2], [-0.22, -0.2], [0.22, -0.2]]) b.box(crown, [0.1, 0.2, 0.08], 0xff7a20, [x, 0.15, z], true);
+      return parts;
+    },
+  },
+
+  // (gaps C) the Gloam, the dark at the bottom of the Starfall that every night creature crawls out of: a towering
+  // shade of drifting black slabs, long-armed and long-clawed, with a hollow in its chest where a dead star glimmers
+  // and a ring of pale eyes turning slowly round its head. It fights in three moods (see the Starfall in main.js).
+  gloam: {
+    w: 1.6, h: 4.2, speed: 0.9, chaseSpeed: 2.6, fleeSpeed: 2.6, sink: 2, stride: 2.6, legSwing: 0.35,
+    avoidWater: false, hostile: true, boss: true, noBurn: true, finale: true, hp: 420, damage: 8, reach: 3.0, attackEvery: 1.5, weight: 0, heavy: true,
+    name: 'The Gloam', cause: 'The Gloam swallowed your light.',
+    drops: () => [[GOLD_INGOT, 6], [CRYSTAL_SHARD, 8]],
+    build(b, root) {
+      const dark = 0x15121f, slab = 0x221d33, edge = 0x332c4a, eye = 0xd8e4ff, star = 0xfff0c0;
+      const parts = { legs: [], arms: [] };
+      const torso = parts.torso = b.pivot(root, [0, 2.0, 0]);
+      b.box(torso, [1.2, 1.5, 0.7], dark, [0, 0.75, 0]);
+      b.box(torso, [1.5, 0.3, 0.9], slab, [0, 1.45, 0]); // shoulders
+      for (const [x, y, w] of [[-0.45, 0.2, 0.5], [0.4, 0.5, 0.6], [-0.3, 1.0, 0.7]]) b.box(torso, [w, 0.22, 0.78], edge, [x, y, 0]); // drifting slabs
+      // the hollow in its chest, and the dead star in it
+      b.box(torso, [0.56, 0.56, 0.06], 0x05040a, [0, 0.85, 0.36]);
+      parts.star = b.box(torso, [0.24, 0.24, 0.1], star, [0, 0.85, 0.34], true);
+      const head = parts.head = b.pivot(torso, [0, 1.6, 0.05]);
+      b.box(head, [0.62, 0.7, 0.6], dark, [0, 0.35, 0]);
+      b.box(head, [0.4, 0.12, 0.05], eye, [0, 0.4, 0.31], true); // a slit of pale light
+      // a crown of broken star shards
+      for (const [x, z, h] of [[-0.24, 0.2, 0.3], [0, 0.24, 0.45], [0.24, 0.2, 0.3], [-0.24, -0.2, 0.25], [0.24, -0.2, 0.25]]) b.box(head, [0.08, h, 0.08], 0xa8b8f0, [x, 0.7 + h / 2, z], true);
+      // a ring of eyes, turning
+      const orbit = parts.orbit = b.pivot(head, [0, 0.4, 0]);
+      for (let k = 0; k < 6; k++) { const a = (k / 6) * Math.PI * 2; b.box(orbit, [0.12, 0.12, 0.12], eye, [Math.cos(a) * 0.85, Math.sin(k * 1.7) * 0.15, Math.sin(a) * 0.85], true); }
+      for (const sx of [-1, 1]) {
+        const arm = b.pivot(torso, [sx * 0.8, 1.35, 0]);
+        b.box(arm, [0.28, 1.9, 0.28], slab, [0, -0.95, 0]);
+        for (const dx of [-0.08, 0.08]) b.box(arm, [0.05, 0.4, 0.05], 0xc8d0f0, [dx, -2.05, 0.06]); // claws
+        parts.arms.push(arm);
+        const leg = b.pivot(root, [sx * 0.32, 2.0, 0]);
+        b.box(leg, [0.4, 2.0, 0.44], dark, [0, -1.0, 0]);
+        parts.legs.push(leg);
+      }
       return parts;
     },
   },
@@ -1552,6 +1592,7 @@ export class MobManager {
   trySpawnHostile(player, ctx) {
     const diff = ctx.difficulty, w = this.world;
     if (!diff || this.creatures >= diff.cap) return;
+    if (this.calmer && Math.random() < 0.4) return; // (gaps C) with the Gloam gone, fewer creatures crawl out of the dark
     const far = Math.max(diff.minDist + 8, w.renderDistance * 16 - 8);
     const a = rand(0, Math.PI * 2), d = rand(diff.minDist, far);
     const x = Math.floor(player.pos.x + Math.cos(a) * d), z = Math.floor(player.pos.z + Math.sin(a) * d);
@@ -2016,6 +2057,7 @@ export class MobManager {
       p.legs.forEach((leg, i) => { leg.rotation.x = (i === 0 || i === 3 ? s : -s); });
     }
     // (gaps A) a moth's wings beat; a scuttler folds its legs away and sits as a boulder while it lurks
+    if (p.orbit) p.orbit.rotation.y += dt * 1.2; // (gaps C) the Gloam's eyes
     if (p.wings) p.wings.forEach((wg, i) => { wg.rotation.z = (i ? -1 : 1) * Math.sin(m.phase) * 0.9; });
     if (spec.lurks) {
       m.fold = (m.fold ?? 1) + ((m.hunting || m.awake || m.moving ? 0 : 1) - (m.fold ?? 1)) * Math.min(1, dt * 5);

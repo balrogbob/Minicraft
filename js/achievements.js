@@ -58,6 +58,7 @@ export const ACHIEVEMENTS = [
   { id: 'hardcore', icon: '💀', name: 'One Life', about: 'Live to day 10 in a hardcore world.' },
   { id: 'companion', icon: '🗡', name: 'Good Company', about: 'Hire a companion at a tavern.' },
   { id: 'homeowner', icon: '🏡', name: 'A Place of Your Own', about: 'Buy a house in a village.' },
+  { id: 'finale', icon: '✦', name: 'Starlight', about: 'Defeat the Gloam at the Starfall, and light the fallen star again.' },
 ];
 
 export const ACHIEVEMENT_IDS = new Set(ACHIEVEMENTS.map((a) => a.id));
