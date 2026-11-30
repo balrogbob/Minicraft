@@ -54,6 +54,10 @@ export const ACHIEVEMENTS = [
   { id: 'chocolate', icon: '🍫', name: 'Chocolatier', about: 'Knock chocolate bars out of a mould.' },
   { id: 'demolition', icon: '💥', name: 'Controlled Demolition', about: 'Set off demolition charges with a detonator.' },
   { id: 'lands', icon: '🧭', name: 'Wanderer', about: 'Set foot in a swamp, an old forest, the steppe and a red canyon.' },
+  { id: 'grave', icon: '🪦', name: 'Back from the Grave', about: 'Get your things back from your own grave.' },
+  { id: 'hardcore', icon: '💀', name: 'One Life', about: 'Live to day 10 in a hardcore world.' },
+  { id: 'companion', icon: '🗡', name: 'Good Company', about: 'Hire a companion at a tavern.' },
+  { id: 'homeowner', icon: '🏡', name: 'A Place of Your Own', about: 'Buy a house in a village.' },
 ];
 
 export const ACHIEVEMENT_IDS = new Set(ACHIEVEMENTS.map((a) => a.id));

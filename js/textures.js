@@ -3698,6 +3698,13 @@ P[T.MUD_BRICKS] = (t) => { // sun-dried bricks, straw showing, pale mortar
   }
   t.speckle([196, 170, 96], 0.05);
 };
+P[T.GRAVE_STONE] = (t) => { // weathered grey stone, a carved cross and a little moss
+  t.fill([138, 138, 134], 0.08);
+  t.speckle([110, 112, 106], 0.12);
+  for (let y = 3; y < 13; y++) t.set(7, y, t.vary([70, 70, 68], 0.05)), t.set(8, y, t.vary([78, 78, 76], 0.05));
+  for (let x = 4; x < 12; x++) t.set(x, 6, t.vary([70, 70, 68], 0.05));
+  for (let x = 0; x < TILE; x++) if (t.r() < 0.5) t.set(x, 15, t.vary([84, 112, 60], 0.15));
+};
 P[T.CATTAIL] = (t) => { // tall reeds with brown velvet heads
   clearTile(t);
   for (const [cx, top, head] of [[4, 4, true], [8, 1, true], [11, 6, false], [6, 7, false]]) {

@@ -192,6 +192,8 @@
           <button class="btn wide" id="btn-mode">Game mode: Survival</button>
           <button class="btn wide" id="btn-difficulty">Difficulty: Worrying</button>
           <p class="hint" id="difficulty-about"></p>
+          <button class="btn wide" id="btn-stakes">When you die: leave a grave</button>
+          <p class="hint" id="stakes-about"></p>
           <button class="btn wide" id="btn-autojump">Auto-jump: on</button>
           <button class="btn wide" id="btn-wear">Tool wear: on</button>
           <button class="btn wide" id="btn-refill">Auto-refill hotbar: on</button>
@@ -440,7 +442,11 @@
         <p id="death-cause"></p>
         <p id="death-day"></p>
         <button class="btn wide" id="btn-respawn">Respawn</button>
-        <p class="hint">You keep everything you were carrying.</p>
+        <div id="death-over" class="hidden">
+          <button class="btn wide" id="btn-over-new">New hardcore world</button>
+          <button class="btn wide" id="btn-over-worlds">Worlds</button>
+        </div>
+        <p class="hint" id="death-hint">You keep everything you were carrying.</p>
       </div>
     </div>
 
