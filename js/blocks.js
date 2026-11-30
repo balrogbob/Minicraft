@@ -3589,6 +3589,50 @@ for (let f = 0; f < 4; f++) {
 }
 RECIPES.push({ out: [SIGNPOST, 2], in: [[PLANKS, 4], [LOG, 1]], table: true });
 
+// (v50 polish) The big wagon: two blocks wide, three long and two high, with a draught animal in front (a horse,
+// a yak in the cold or a camel in the desert). Drawn as one model, 32 x 32 x 48 (in 1/16 block, facing 0: going
+// toward +z, its second column toward +x), cut up into its twelve blocks: part k = layer*6 + row*2 + column, at
+// BIG_WAGON + k*4 + facing. Part 0 (the back corner, on the ground) is where it stands.
+export const BIG_WAGON = 1620; // 1620..1667
+export const BIG_WAGON_PARTS = 12;
+const BIG_WAGON_MODEL = [
+  // the bed, its sides and tailgate
+  [2, 7, 0, 30, 9, 44, wood], [2, 9, 0, 3.5, 13, 37, wood], [28.5, 9, 0, 30, 13, 37, wood], [3.5, 9, 0, 28.5, 13, 1.5, wood],
+  [1.5, 5, 6, 30.5, 6.5, 10, T.LOG_SIDE], [1.5, 5, 36, 30.5, 6.5, 40, T.LOG_SIDE], // axles
+  // big wheels behind, smaller in front, with iron hubs
+  [0.5, 0, 2, 1.5, 13, 14, WHEEL], [30.5, 0, 2, 31.5, 13, 14, WHEEL], [0.5, 0, 33, 1.5, 10, 43, WHEEL], [30.5, 0, 33, 31.5, 10, 43, WHEEL],
+  [0, 5, 6.5, 0.5, 8, 9.5, T.IRON], [31.5, 5, 6.5, 32, 8, 9.5, T.IRON], [0, 3.5, 36.5, 0.5, 6.5, 39.5, T.IRON], [31.5, 3.5, 36.5, 32, 6.5, 39.5, T.IRON],
+  // the driver's bench and footboard
+  [4, 9, 38, 28, 12, 42, wood], [4, 12, 41, 28, 15, 42, wood], [4, 7, 42, 28, 8, 46, wood],
+  // the shafts out to the animal
+  [7, 6, 42, 8, 7, 48, T.LOG_SIDE], [24, 6, 42, 25, 7, 48, T.LOG_SIDE],
+  // the cover, rounded over its hoops, open at the front
+  [2.5, 13, 0.5, 29.5, 20, 37, T.WOOL], [4, 20, 0.5, 28, 24, 37, T.WOOL], [7, 24, 0.5, 25, 26.5, 37, T.WOOL], [10.5, 26.5, 0.5, 21.5, 27.5, 37, T.WOOL],
+  [2, 13, 36.5, 30, 15, 37.5, wood], [2, 13, 18, 30, 14, 19, wood], // hoops showing
+];
+const BIG_WAGON_BOXES = [[1, 0, 0, 31, 13, 37], [1, 0, 37, 31, 12, 46], [2.5, 13, 0.5, 29.5, 26, 37]];
+// The boxes of a model that fall in one block of it, moved to that block's own 0..16.
+function cutModel(model, ox, oy, oz) {
+  const out = [];
+  for (const [x0, y0, z0, x1, y1, z1, ...rest] of model) {
+    const b = [Math.max(x0, ox), Math.max(y0, oy), Math.max(z0, oz), Math.min(x1, ox + 16), Math.min(y1, oy + 16), Math.min(z1, oz + 16)];
+    if (b[3] <= b[0] || b[4] <= b[1] || b[5] <= b[2]) continue;
+    out.push([b[0] - ox, b[1] - oy, b[2] - oz, b[3] - ox, b[4] - oy, b[5] - oz, ...rest]);
+  }
+  return out;
+}
+for (let k = 0; k < BIG_WAGON_PARTS; k++) {
+  const i = k % 2, j = Math.floor(k / 2) % 3, layer = Math.floor(k / 6);
+  const model = cutModel(BIG_WAGON_MODEL, i * 16, layer * 16, j * 16);
+  const boxes = cutModel(BIG_WAGON_BOXES, i * 16, layer * 16, j * 16).map((b) => b.slice(0, 6));
+  for (let f = 0; f < 4; f++) {
+    block(BIG_WAGON + k * 4 + f, {
+      name: 'Wagon', sound: 'wood', transparent: true, hardness: Infinity, blastproof: true, drop: 0, wagon: true, bigWagon: k,
+      model: rotateModel(model, f), boxes: rotateModel(boxes.map((b) => [...b, 0]), f).map((b) => b.slice(0, 6)), facing: f, variantOf: WAGON,
+    });
+  }
+}
+
 // ---------- v50 (later 4): taverns ----------
 // Villages, towns and cities each have a tavern by a road, with a bar: tap it to buy a drink or a meal, rent a
 // room for the night, or stand a round and hear what the locals say about the land round about.
