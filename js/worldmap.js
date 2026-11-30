@@ -3,8 +3,8 @@
 // real blocks while that chunk is loaded, and otherwise (after a reload) from the terrain generator, so
 // it shows the lie of the land even where the blocks themselves aren't in memory.
 // Drag to pan, pinch or scroll (or use + and -) to zoom, and tap to put down a waypoint or take one away.
-import { AIR, isWaterId, GRASS, SAND, SNOW, SNOW_GRASS, ICE, WATER } from './blocks.js';
-import { CHUNK, H, SEA_LEVEL, SNOW_LINE, TALL, WORLD_CHUNKS } from './terrain.js';
+import { AIR, isWaterId } from './blocks.js';
+import { CHUNK, H, SEA_LEVEL, TALL, WORLD_CHUNKS } from './terrain.js';
 import { chunkKey } from './world.js';
 
 
@@ -149,9 +149,9 @@ export class WorldMap {
         } else {
           // from the generator: the ground (or the water over it) as it was first made
           y = gen.height(x, z);
-          const biome = gen.biomeAt(x, z);
-          // (the same choices as Generator.generateChunk: water below sea level, beaches, deserts, snow)
-          if (y < SEA_LEVEL) { id = biome === 'tundra' ? ICE : WATER; y = SEA_LEVEL; } else id = y <= SEA_LEVEL + 1 || biome === 'desert' ? SAND : y >= SNOW_LINE ? SNOW : biome === 'tundra' ? SNOW_GRASS : GRASS;
+          // (the same choices as Generator.generateChunk: water below sea level, beaches, deserts, snow, the new lands)
+          id = gen.topAt(x, z, y);
+          if (y < SEA_LEVEL) y = SEA_LEVEL;
         }
         let rgb;
         if (isWaterId(id)) rgb = [52, 104, 210];

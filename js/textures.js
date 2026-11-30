@@ -3674,3 +3674,79 @@ METAL_BLOCKS.forEach((ingot, i) => {
     for (const [x, y] of [[2, 2], [13, 2], [2, 13], [13, 13]]) { t.set(x, y, lo); t.set(x - 1, y - 1, hi); }
   };
 });
+
+// ---------- (gaps A) the new lands ----------
+const clearTile = (t) => { for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) t.set(x, y, [0, 0, 0], 0); };
+P[T.MUD] = (t) => { // wet dark earth, with glistening puddles and bits of root
+  t.fill([84, 62, 44], 0.18);
+  t.speckle([62, 46, 34], 0.18);
+  for (let i = 0; i < 3; i++) { const x = (t.r() * 14) | 0, y = (t.r() * 14) | 0; for (let k = 0; k < 3; k++) t.set(x + k, y, t.vary([110, 98, 84], 0.08)); }
+};
+P[T.DRY_GRASS_TOP] = (t) => { t.fill([186, 164, 82], 0.2); t.speckle([206, 186, 104], 0.14); t.speckle([150, 140, 66], 0.1); };
+P[T.DRY_GRASS_SIDE] = (t) => {
+  P[T.DIRT](t);
+  for (let x = 0; x < TILE; x++) {
+    const depth = 2 + (t.r() < 0.5 ? 1 : 0) + (t.r() < 0.2 ? 1 : 0);
+    for (let y = 0; y < depth; y++) t.set(x, y, t.vary([180, 158, 78], 0.2));
+  }
+};
+P[T.RED_SAND] = (t) => { t.fill([196, 104, 52], 0.08); t.speckle([170, 84, 40], 0.14); t.speckle([214, 132, 74], 0.06); };
+P[T.MUD_BRICKS] = (t) => { // sun-dried bricks, straw showing, pale mortar
+  for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) {
+    const row = y >> 2, off = row % 2 ? 4 : 0, mortar = y % 4 === 3 || (x + off) % 8 === 7;
+    t.set(x, y, mortar ? t.vary([150, 134, 106], 0.06) : t.vary([132, 96, 64], 0.12));
+  }
+  t.speckle([196, 170, 96], 0.05);
+};
+P[T.CATTAIL] = (t) => { // tall reeds with brown velvet heads
+  clearTile(t);
+  for (const [cx, top, head] of [[4, 4, true], [8, 1, true], [11, 6, false], [6, 7, false]]) {
+    for (let y = top; y < TILE; y++) t.set(cx + (y < 8 ? 0 : (y & 1) * 0), y, t.vary([96, 140, 60], 0.12));
+    if (head) for (let y = top + 1; y < top + 5; y++) { t.set(cx, y, t.vary([110, 70, 36], 0.1)); t.set(cx + 1, y, t.vary([96, 60, 30], 0.1)); }
+  }
+};
+P[T.FERN] = (t) => { // fronds arching out from the middle
+  clearTile(t);
+  for (const s of [-1, 1]) for (let k = 0; k < 7; k++) {
+    const x = 7 + s * k, y = 14 - Math.round(k * 1.4 - k * k * 0.12);
+    for (let j = 0; j < 3; j++) t.set(x, y - j + (k > 4 ? 1 : 0), t.vary(j === 1 ? [70, 130, 50] : [56, 112, 40], 0.12));
+  }
+  for (let y = 4; y < TILE; y++) t.set(7, y, t.vary([62, 120, 44], 0.1));
+};
+P[T.TOADSTOOL] = (t) => { // a red cap, white spots, a pale stalk
+  clearTile(t);
+  for (let y = 9; y < TILE; y++) for (let x = 6; x <= 9; x++) t.set(x, y, t.vary([226, 220, 200], 0.06));
+  for (let y = 4; y <= 9; y++) for (let x = 2; x <= 13; x++) {
+    const d = Math.hypot((x - 7.5) / 6, (y - 9) / 5);
+    if (d < 1) t.set(x, y, t.vary([190, 40, 36], 0.1));
+  }
+  for (const [x, y] of [[5, 6], [9, 5], [11, 7], [7, 8], [4, 8]]) t.set(x, y, [244, 240, 230]);
+};
+P[T.DRY_BUSH] = (t) => { // a tangle of bare grey twigs
+  clearTile(t);
+  const twig = (x, y, dx, dy, n) => { for (let k = 0; k < n; k++) t.set(Math.round(x + dx * k), Math.round(y + dy * k), t.vary([120, 100, 78], 0.12)); };
+  twig(7, 15, 0, -1, 6); twig(7, 10, -0.8, -1, 6); twig(7, 10, 0.9, -1, 6); twig(7, 12, -1, -0.5, 6); twig(8, 12, 1, -0.6, 6); twig(5, 7, 0.3, -1, 4); twig(10, 6, -0.4, -1, 4);
+};
+P[T.DRY_TUFT] = (t) => { // a clump of straw-coloured blades
+  clearTile(t);
+  for (let i = 0; i < 9; i++) {
+    const x0 = 2 + i * 1.4, lean = (t.r() - 0.5) * 0.6, top = 4 + ((t.r() * 6) | 0);
+    for (let y = TILE - 1; y >= top; y--) t.set(Math.round(x0 + (TILE - y) * lean), y, t.vary(i % 3 ? [196, 174, 92] : [168, 146, 70], 0.1));
+  }
+};
+P[T.MOSS_HANG] = (t) => { // grey-green strands hanging down, longer in the middle
+  clearTile(t);
+  for (let x = 1; x < TILE; x += 2) {
+    const len = 6 + ((t.r() * 9) | 0) - Math.abs(x - 8) / 3;
+    for (let y = 0; y < len; y++) t.set(x + (y % 5 === 4 ? 1 : 0), y, t.vary([110, 132, 92], 0.14));
+  }
+};
+P[T.LILY] = (t) => { // a round pad with a notch, and now and then a flower
+  clearTile(t);
+  for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) {
+    const dx = x - 7.5, dy = y - 7.5, d = Math.hypot(dx, dy);
+    if (d < 7 && !(dx > 0 && Math.abs(dy) < dx * 0.35)) t.set(x, y, t.vary(d > 5.8 ? [52, 106, 40] : [72, 134, 52], 0.1));
+  }
+  for (const [x, y] of [[5, 5], [6, 5], [5, 6], [6, 6]]) t.set(x, y, [240, 200, 220]);
+  t.set(5, 5, [250, 236, 120]);
+};

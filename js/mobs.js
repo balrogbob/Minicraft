@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { AIR, WATER, LEAVES, isLeaves, LOG, GRASS, SAND, DIRT, WOOL, BUCKET, MILK_BUCKET, SLIME_BUCKET, FEATHER, COAL, COBBLE, ARROW, HIDE, SNOW_GRASS, SNOW, KING_CROWN, GOLD_INGOT, MOSSY_BRICKS, RAW_FISH, BAKED_FISH, WHEAT, SALMON, BAKED_SALMON, ICEFISH, BAKED_ICEFISH,
   SUN_SCARAB, FROST_HEART, EMBER_CORE, SUN_MASK, FROST_CIRCLET, EMBER_CROWN, SILVER_INGOT, OBSIDIAN, STRING, BLOCKS, LAVA, SEEDS, BERRIES, EGG, TRUFFLE, SADDLE, APPLE, CARROT, SUGAR, STONE, GRAVEL, GLOW_SHELL, SADDLEBAGS, HORSE_ARMOUR, RAW_PORK, RAW_CHICKEN } from './blocks.js';
 import { SEA_LEVEL, H } from './terrain.js';
+import { MUD, CATTAIL, FLINT, TERRA_COL, DRY_GRASS, RED_SAND } from './blocks.js';
 import { skyBrightness, lightBrightness } from './world.js';
 import { THORN_SPEED, THORN_GRAVITY } from './arrows.js';
 
@@ -395,6 +396,90 @@ const SPECIES = {
         const leg = b.pivot(root, [sx * 0.18, 0.3, z]);
         b.box(leg, [0.5, 0.05, 0.05], dark, [sx * 0.25, -0.05, 0]);
         b.box(leg, [0.05, 0.3, 0.05], dark, [sx * 0.48, -0.18, 0]);
+        parts.legs.push(leg);
+      }
+      return parts;
+    },
+  },
+
+  // ---------- (gaps A) creatures of the new lands ----------
+  // land: the only land it comes out in. A bog lurker wades out of the swamps at night; its muddy blows slow you.
+  boglurker: {
+    w: 0.95, h: 1.3, speed: 0.7, chaseSpeed: 2.6, fleeSpeed: 2.6, sink: 0.9, stride: 7, legSwing: 0.5,
+    hostile: true, land: 'swamp', name: 'Bog Lurker', hp: 18, damage: 4, reach: 1.6, attackEvery: 1.3, weight: 70, mires: 3,
+    cause: 'A bog lurker dragged you under.',
+    drops: () => [[MUD, 1 + (Math.random() < 0.5 ? 1 : 0)], ...(Math.random() < 0.3 ? [[CATTAIL, 2]] : [])],
+    build(b, root) {
+      // a squat, broad thing of dripping mud, with a wide mouth, reeds growing from its back and yellow eyes
+      const mud = 0x6a5636, dark = 0x40321e, reed = 0x6b7a34, eye = 0xf2d04a;
+      const parts = { legs: [], arms: [] };
+      const torso = parts.torso = b.pivot(root, [0, 0.35, 0]);
+      b.box(torso, [0.86, 0.6, 0.7], mud, [0, 0.25, -0.05]);
+      b.box(torso, [0.7, 0.12, 0.6], dark, [0, 0.58, -0.05]);
+      for (const [x, z, hh] of [[-0.2, -0.2, 0.36], [0.05, -0.28, 0.44], [0.24, -0.12, 0.3]]) b.box(torso, [0.04, hh, 0.04], reed, [x, 0.64 + hh / 2, z]);
+      const head = parts.head = b.pivot(torso, [0, 0.42, 0.3]);
+      b.box(head, [0.72, 0.34, 0.36], mud, [0, 0.05, 0.12]);
+      b.box(head, [0.56, 0.05, 0.02], 0x140e08, [0, -0.04, 0.31]); // mouth
+      for (const sx of [-1, 1]) {
+        b.box(head, [0.14, 0.12, 0.12], dark, [sx * 0.24, 0.24, 0.16]);
+        b.box(head, [0.08, 0.06, 0.03], eye, [sx * 0.24, 0.25, 0.23], true);
+        const arm = b.pivot(torso, [sx * 0.48, 0.38, 0.05]);
+        b.box(arm, [0.16, 0.5, 0.16], mud, [0, -0.22, 0.04]);
+        b.box(arm, [0.2, 0.08, 0.22], dark, [0, -0.5, 0.07]);
+        parts.arms.push(arm);
+        const leg = b.pivot(root, [sx * 0.24, 0.36, 0]);
+        b.box(leg, [0.22, 0.36, 0.24], dark, [0, -0.18, 0.02]);
+        parts.legs.push(leg);
+      }
+      return parts;
+    },
+  },
+  // Cinder moths flutter out on any night, anywhere, and torch light doesn't keep them away: it draws them, and
+  // they come for you from far off if you stand in it. Weak, but quick to find you.
+  moth: {
+    w: 0.6, h: 0.5, speed: 1.6, chaseSpeed: 3.6, fleeSpeed: 3.6, sink: 0.3, stride: 26, legSwing: 0.9,
+    hostile: true, flies: true, toLight: true, name: 'Cinder Moth', hp: 4, damage: 1, reach: 1.3, attackEvery: 1.1, weight: 0, cap: 3,
+    cause: 'A swarm of cinder moths wore you down.',
+    drops: () => (Math.random() < 0.5 ? [[STRING, 1]] : []),
+    build(b, root) {
+      // a furry grey-brown body with glowing ember-orange spots on broad wings, and feathery feelers
+      const fur = 0x5a4c40, wing = 0x7a6a58, ember = 0xff8a2a, eye = 0x1a1410;
+      const parts = { legs: [], wings: [] };
+      b.box(root, [0.14, 0.14, 0.44], fur, [0, 0.25, 0]);
+      const head = parts.head = b.pivot(root, [0, 0.27, 0.22]);
+      b.box(head, [0.14, 0.12, 0.1], fur, [0, 0, 0.04]);
+      for (const sx of [-1, 1]) {
+        b.box(head, [0.04, 0.04, 0.02], eye, [sx * 0.05, 0.02, 0.1]);
+        b.box(head, [0.02, 0.02, 0.2], wing, [sx * 0.05, 0.08, 0.16]); // feelers
+        const w = b.pivot(root, [sx * 0.07, 0.3, 0.02]);
+        b.box(w, [0.36, 0.02, 0.34], wing, [sx * 0.19, 0, 0]);
+        b.box(w, [0.1, 0.03, 0.1], ember, [sx * 0.22, 0, 0.04], true);
+        parts.wings.push(w);
+      }
+      return parts;
+    },
+  },
+  // In the red canyons, a scuttler sits curled up as a boulder (by day as well as night) until you come close.
+  scuttler: {
+    w: 0.95, h: 0.8, speed: 0, chaseSpeed: 3.9, fleeSpeed: 3.9, sink: 0.6, stride: 18, legSwing: 0.55,
+    hostile: true, land: 'canyon', noBurn: true, lurks: 5, hp: 16, damage: 4, reach: 1.4, attackEvery: 1, weight: 60,
+    avoidWater: true, cause: 'A scuttler sprang out of the rocks at you.',
+    drops: () => [[TERRA_COL + 3, 1 + (Math.random() < 0.5 ? 1 : 0)], ...(Math.random() < 0.3 ? [[FLINT, 1]] : [])],
+    build(b, root) {
+      // a shell of banded rock, on six spiny legs that fold away underneath it
+      const rock = 0xa85a36, band = 0xc9884e, dark = 0x5e3420, eye = 0xfff0a0;
+      const parts = { legs: [] };
+      const shell = parts.shell = b.pivot(root, [0, 0.3, 0]);
+      b.box(shell, [0.9, 0.42, 0.86], rock, [0, 0.2, 0]);
+      b.box(shell, [0.94, 0.1, 0.9], band, [0, 0.12, 0]);
+      b.box(shell, [0.6, 0.16, 0.56], rock, [0, 0.48, -0.04]);
+      const head = parts.head = b.pivot(shell, [0, 0.16, 0.44]);
+      b.box(head, [0.36, 0.16, 0.1], dark, [0, 0, 0.02]);
+      for (const sx of [-1, 1]) b.box(head, [0.06, 0.05, 0.03], eye, [sx * 0.1, 0.03, 0.08], true);
+      for (const z of [0.25, 0, -0.25]) for (const sx of [-1, 1]) {
+        const leg = b.pivot(root, [sx * 0.4, 0.34, z]);
+        b.box(leg, [0.36, 0.06, 0.06], dark, [sx * 0.16, 0, 0]);
+        b.box(leg, [0.06, 0.32, 0.06], dark, [sx * 0.33, -0.15, 0]);
         parts.legs.push(leg);
       }
       return parts;
@@ -1074,11 +1159,15 @@ export class MobManager {
     if (s.id === WATER) return { kinds: ['duck'], y: s.y + 0.875 - SPECIES.duck.sink, water: true };
     const y = s.y + 1;
     if (s.id === SNOW_GRASS || s.id === SNOW) return { kinds: ['yak', 'yak', 'alpaca', 'wolf'], y }; // the shaggy ones like the cold, yaks most of all
+    if (s.id === DRY_GRASS) return { kinds: ['horse', 'horse', 'buffalo', 'buffalo', 'buffalo'], y }; // (gaps A) herds roam the steppe
+    if (s.id === RED_SAND) return Math.random() < 0.3 ? { kinds: ['camel'], y } : null;
+    if (s.id === MUD) return { kinds: ['duck', 'newt', 'newt'], y };
     if (s.id !== GRASS && s.id !== SAND && s.id !== DIRT) return null;
     if (s.id === SAND && s.y > SEA_LEVEL + 1 && !this.nearWater(x, s.y, z) && this.world.generator.biomeAt(x, z) === 'desert') return { kinds: ['camel'], y };
     if (this.nearWater(x, s.y, z)) return { kinds: ['duck', 'newt'], y };
     if (s.id !== GRASS) return null;
     if (s.y >= SEA_LEVEL + 12) return { kinds: ['alpaca', 'yak', 'yak'], y };
+    if (s.y >= SEA_LEVEL + 2 && this.world.generator.surfaceLand?.(x, z, s.y) === 'forest') return { kinds: ['deer', 'deer', 'deer', 'pig', 'wolf'], y }; // (gaps A) deer in the old forests
     if (s.y >= SEA_LEVEL + 2) return { kinds: ['buffalo', 'buffalo', 'chicken', 'chicken', 'pig', 'cat', 'deer', 'deer', 'horse', 'horse'], y };
     return null;
   }
@@ -1466,11 +1555,23 @@ export class MobManager {
     }
     if (y < 1 || y >= H - 2 || !w.isSolid(x, y - 1, z) || w.isWater(x, y, z) || w.isWater(x, y - 1, z)) return;
     const light = Math.max(w.skyAt(x, y, z) * ctx.daylight, w.lightAt(x, y, z));
-    if (light >= 7) return;
-    // (cave spiders keep to the dark under a roof of rock)
-    const kinds = surface || w.skyAt(x, y, z) > 0 ? SURFACE_KINDS : HOSTILE_KINDS;
-    let r = Math.random() * kinds.reduce((t, k) => t + SPECIES[k].weight, 0), kind = kinds[0];
-    for (const k of kinds) { r -= SPECIES[k].weight; if (r <= 0) { kind = k; break; } }
+    // (gaps A) the new lands have creatures of their own
+    const land = surface ? w.generator.surfaceLand?.(x, z, y - 1) ?? '' : '';
+    const night = (ctx.daylight ?? 1) < 0.5, few = (k) => this.mobs.filter((o) => o.kind === k && !o.dying).length < (SPECIES[k].cap ?? 3);
+    let kind;
+    if (light >= 7) {
+      // a scuttler lies among the canyon rocks by day as well as by night, and cinder moths come to the light
+      if (surface && land === 'canyon' && few('scuttler') && Math.random() < 0.2) kind = 'scuttler';
+      else if (surface && night && few('moth') && Math.random() < 0.35) kind = 'moth';
+      else return;
+    } else if (surface && night && few('moth') && Math.random() < 0.08) kind = 'moth';
+    else {
+      // (cave spiders keep to the dark under a roof of rock)
+      const kinds = (surface || w.skyAt(x, y, z) > 0 ? SURFACE_KINDS : HOSTILE_KINDS).filter((k) => !SPECIES[k].land || SPECIES[k].land === land);
+      let r = Math.random() * kinds.reduce((t, k) => t + SPECIES[k].weight, 0);
+      kind = kinds[0];
+      for (const k of kinds) { r -= SPECIES[k].weight; if (r <= 0) { kind = k; break; } }
+    }
     if (!this.hasRoom(kind, x + 0.5, y, z + 0.5)) return;
     this.spawn(kind, x + 0.5, y, z + 0.5);
   }
@@ -1675,13 +1776,25 @@ export class MobManager {
     const ey = (player.pos.y + 0.9) - (m.pos.y + spec.h * 0.5);
     const d = Math.hypot(ex, ez);
     if ((m.seeTimer -= dt) <= 0) { m.seeTimer = 0.4; m.sees = d < 40 && this.canSee(m, player); }
-    const range = m.angry > 0 ? 28 : diff.sight;
+    // (gaps A) a scuttler stays curled up as a boulder until you come close (or hit it), and curls up again
+    // once it has lost you for a while
+    if (spec.lurks) {
+      if (!m.awake && (m.angry > 0 || (!ctx.playerDead && diff.sight > 0 && d < spec.lurks && Math.abs(ey) < 3))) { m.awake = true; m.lostFor = 0; }
+      if (!m.awake) { m.state = 'idle'; m.hunting = false; m.timer = 1; return; }
+    }
+    let range = m.angry > 0 ? 28 : diff.sight;
+    // (gaps A) cinder moths find you from far off when you stand in the light
+    if (spec.toLight && range > 0 && this.world.lightAt(Math.floor(player.pos.x), Math.floor(player.pos.y + 1), Math.floor(player.pos.z)) >= 7) range = Math.max(range, 32);
     const hunting = !ctx.playerDead && (m.raid ? d < 24 : range > 0 && d < range && (m.sees || m.angry > 0));
     if (!hunting) {
       if (m.hunting) { m.hunting = false; m.state = 'idle'; m.timer = rand(1, 3); }
+      m.flyTo = null;
+      if (spec.lurks) { if ((m.lostFor = (m.lostFor ?? 0) + dt) > 4) m.awake = false; m.state = 'idle'; return; }
       this.think(m, dt, player);
       return;
     }
+    m.lostFor = 0;
+    if (spec.flies) m.flyTo = player.pos.y + 0.9;
     if (!m.hunting) { m.hunting = true; this.sound?.mob(m.kind, Math.max(0.3, 1 - d / 30)); } // a warning noise
     const toward = Math.atan2(ex, ez);
     if (spec.ranged) {
@@ -1780,7 +1893,7 @@ export class MobManager {
     let speed = this.speedOf(m);
     let dx = Math.sin(m.heading), dz = Math.cos(m.heading);
     const hunting = m.state === 'chase' || m.state === 'retreat' || m.state === 'aim' || m.state === 'follow';
-    if (m.state === 'ride') { /* the rider decides */ } else if (speed && hunting && (m.onGround || m.inWater) && this.badAhead(m, dx, dz)) {
+    if (m.state === 'ride' || spec.flies) { /* the rider decides; fliers go over edges and water */ } else if (speed && hunting && (m.onGround || m.inWater) && this.badAhead(m, dx, dz)) {
       speed = 0; // a hunter waits at the edge rather than wandering off
     } else if (speed && (m.onGround || m.inWater) && this.badAhead(m, dx, dz)) {
       m.heading += m.state === 'flee' ? Math.PI / 2 : rand(Math.PI * 0.6, Math.PI * 1.4);
@@ -1795,7 +1908,16 @@ export class MobManager {
     // float in water, fall on land
     const fx = Math.floor(m.pos.x), fz = Math.floor(m.pos.z);
     m.inWater = w.isWater(fx, Math.floor(m.pos.y + 0.05), fz) || w.isWater(fx, Math.floor(m.pos.y + spec.h * 0.5), fz);
-    if (m.inWater) {
+    if (spec.flies) {
+      // (gaps A) a flier bobs along a couple of blocks over the ground (or water), or comes at your head
+      const gy = Math.floor(m.pos.y);
+      let ground = null;
+      for (let k = 0; k < 10 && ground === null; k++) if (w.isSolid(fx, gy - k, fz) || w.isWater(fx, gy - k, fz)) ground = gy - k + 1;
+      const want = m.flyTo ?? (ground !== null ? ground + 2.2 + Math.sin(m.phase * 0.1) * 0.6 : m.pos.y);
+      m.vel.y += ((want - m.pos.y) * 6 - m.vel.y * 2.5) * dt;
+      m.vel.y = Math.max(-5, Math.min(5, m.vel.y));
+      m.inWater = false;
+    } else if (m.inWater) {
       let wy = Math.floor(m.pos.y + 0.05);
       if (!w.isWater(fx, wy, fz)) wy = Math.floor(m.pos.y + spec.h * 0.5);
       while (wy < H - 1 && w.isWater(fx, wy + 1, fz)) wy++;
@@ -1815,7 +1937,8 @@ export class MobManager {
       m.onGround = false;
       if (this.moveAxis(m, 'y', m.vel.y * h)) m.vel.y = 0;
       if (m.ridden && m.wantJump && wasGround && m.leap) { m.vel.y = Math.sqrt(2 * GRAVITY * (m.leap * (m.rested > 0 ? 1.15 : 1) + 0.15)); m.wantJump = false; } // a horse leaps
-      if ((bx || bz) && speed) {
+      if ((bx || bz) && speed && spec.flies) m.vel.y = Math.max(m.vel.y, 3); // (up and over)
+      else if ((bx || bz) && speed) {
         if ((wasGround || m.inWater) && this.canStepUp(m, dx, dz)) m.vel.y = Math.max(m.vel.y, m.inWater ? 6 : 7.5);
         else if (wasGround && !hunting) m.heading += rand(Math.PI * 0.5, Math.PI * 1.5); // a wall: turn away
       }
@@ -1869,6 +1992,14 @@ export class MobManager {
       p.arms[1].rotation.x = s * 0.8 + lash - (m.hunting ? 0.5 : 0);
     } else {
       p.legs.forEach((leg, i) => { leg.rotation.x = (i === 0 || i === 3 ? s : -s); });
+    }
+    // (gaps A) a moth's wings beat; a scuttler folds its legs away and sits as a boulder while it lurks
+    if (p.wings) p.wings.forEach((wg, i) => { wg.rotation.z = (i ? -1 : 1) * Math.sin(m.phase) * 0.9; });
+    if (spec.lurks) {
+      m.fold = (m.fold ?? 1) + ((m.hunting || m.awake || m.moving ? 0 : 1) - (m.fold ?? 1)) * Math.min(1, dt * 5);
+      p.shell.position.y = 0.3 - 0.28 * m.fold;
+      for (const leg of p.legs) leg.visible = m.fold < 0.6;
+      p.head.visible = m.fold < 0.6;
     }
     // a thornspitter rears its head back to spit
     if (m.spec.ranged && p.head) p.head.rotation.x = m.swingT > 0 ? -0.6 * Math.sin((m.swingT / 0.3) * Math.PI) : 0;
