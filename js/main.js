@@ -65,6 +65,7 @@ import { GUIDE, GOALS, chapterOpen, goalItem, goalShown } from './guidebook.js';
 import { SKILLS, SKILL, MAX_LEVEL, xpToNext, perk, gain, hungerSaving, loadSkills, STATION_SKILL, STATION_PERKS } from './skills.js';
 import { CRATED } from './blocks.js';
 import { LILY_PAD } from './blocks.js';
+import { GRAVE } from './blocks.js';
 import { SKILL_BOOK_OF, skillBookFor, PARCEL, HEIRLOOMS, SIGNPOST, WAGON, WAGON_FRONT, BIG_WAGON, BIG_WAGON_PARTS, VEG_STEW, PORK_PIE, TAVERN_COUNTER, BARREL, FENCE, isOre, COAL_ORE, SALTPETRE_ORE, CACTUS } from './blocks.js';
 import { questOffers, questTarget, loadQuest, periodOf, MAX_QUESTS, HUNT_KINDS, QUEST_DAYS, taleFor, taleStep, loadTale, bountyOffers } from './quests.js';
 import { MobManager, DIFFICULTY, DIFFICULTY_ORDER, SPECIES, JOB_NAMES, villageFolk, CHILD_TIME, creatureModel } from './mobs.js';
@@ -513,6 +514,13 @@ let fallTop = null; // highest point of the current fall, for fall damage
 const timers = { regen: 0, starve: 0, poison: 0, drown: 0, lava: 0, fence: 0 };
 let bowCharge = 0; // seconds the bow has been drawn (holding)
 let bedSpawn = null; // { x, y, z } of the bed you last used: where you respawn
+// (gaps B) What dying costs, per world: 'keep' (you keep everything: the old way, and creative), 'grave' (everything
+// you carried waits in a grave where you fell, less a quarter of your coins) or 'hardcore' (one life: the world ends).
+const STAKES = ['keep', 'grave', 'hardcore'];
+let stakes = 'keep', worldOver = false;
+let companion = null; // (gaps B) { name, until, home: { key, name, x, z }, down: day knocked out | null } while you have one hired
+let homes = []; // (gaps B) houses you've bought: [{ key, name, x, y, z, bed: { x, y, z } }]
+let graves = []; // [{ x, y, z, items: [stack | null], day }]: your graves, and what's in them (x null: not yet placed)
 // Lit lamps: "x,y,z" -> seconds left in the fuel unit now burning (each unit lasts one in-game day).
 const lamps = new Map();
 const stations = new Stations(); // what's inside each oven and smelter
@@ -893,6 +901,14 @@ async function startWorld(save, opts = {}) {
   if (save?.weather) weather.set(!!save.weather.raining, Math.max(10, +save.weather.timer || 60));
   else weather.set(false);
   creative = !!(save ? save.creative : opts.creative);
+  // (gaps B) a world made before graves keeps everything you carry, as it always did; a new one leaves a grave
+  stakes = STAKES.includes(save?.stakes) ? save.stakes : save && save.seed !== undefined && !(save.mpWorld !== undefined && !save.player) ? 'keep' : opts.hardcore ? 'hardcore' : 'grave';
+  if (stakes === 'hardcore' && (activeSlot === MP_SLOT || creative)) stakes = 'grave';
+  worldOver = stakes === 'hardcore' && !!save?.over;
+  graves = (Array.isArray(save?.graves) ? save.graves : []).filter((g) => g && Array.isArray(g.items) && (g.x === null || [g.x, g.y, g.z].every(Number.isFinite)))
+    .map((g) => ({ x: g.x, y: g.y, z: g.z, day: g.day | 0, items: g.items.map(cleanStack) })).slice(0, 20);
+  updateStakesLabel();
+  loadHomes(save?.homes);
   player.flying = creative && !!save?.flying;
   achieved = new Set((Array.isArray(save?.achievements) ? save.achievements : []).filter((a) => ACHIEVEMENT_IDS.has(a)));
   landsSeen = new Set((Array.isArray(save?.lands) ? save.lands : []).filter((l) => LAND_NOTES[l]));
@@ -940,11 +956,13 @@ async function startWorld(save, opts = {}) {
     }
     m.sitting = !!sitting && !far;
   }
+  loadCompanion(save?.companion);
   $('loading').classList.add('hidden');
   worldReady = true;
   paused = false;
   if (!save) toast(creative ? 'Creative mode: open 🎒 for every block and item. Press F (or 🕊) to fly.' : 'Hold on a tree to punch it and collect logs.<br>Tap 🎒 to craft.', 5000);
   save || saveGame();
+  if (worldOver) die('This hardcore world is over.', true);
 }
 
 function respawn() {
@@ -1045,6 +1063,7 @@ function saveGame() {
     places, treasures, quests, questsDone, tale, talesDone, visited, rumours, beacons: [...beaconSpots], catGiftDay, villageGrowth: [...villageGrowth], bellDay, fires: [...fires], hearths: [...hearths], openGates: [...openGates], mangers: [...mangers], piles: piles.map((p) => ({ cells: p.cells, hole: p.hole, left: p.left, total: p.total })), soil: [...(world.soil ?? [])].slice(-4000),
     time: sky.time,
     creative,
+    stakes, graves, ...(worldOver ? { over: true } : {}), companion: saveCompanion(), homes,
     flying: player.flying,
     achievements: [...achieved], lands: [...landsSeen],
     guidebook: { done: [...guideDone], claimed: [...guideClaimed] },
@@ -1273,17 +1292,88 @@ function damage(amount, cause) {
   if (health <= 0) die(cause);
 }
 
-function die(cause) {
+function die(cause, again = false) {
+  if (dead && !again) return;
   dead = true;
   paused = true;
   controls.reset();
   document.exitPointerLock?.();
+  let hint = 'You keep everything you were carrying.';
+  if (!creative && stakes === 'grave' && !again) hint = dropGrave();
+  else if (!creative && stakes === 'grave') hint = 'What you carried waits in your grave.';
+  if (!creative && stakes === 'hardcore') {
+    worldOver = true;
+    hint = 'This was a hardcore world: one life, and it\'s over. Start again, if you dare.';
+    if (!again) saveGame();
+  }
   $('death-cause').textContent = cause;
   $('death-day').textContent = `You made it to day ${day}.`;
+  $('death-hint').textContent = hint;
+  $('btn-respawn').classList.toggle('hidden', worldOver);
+  $('death-over').classList.toggle('hidden', !worldOver);
   $('death').classList.remove('hidden');
 }
 
+// (gaps B) Leave a grave where you fell, holding everything you carried, less a quarter of your coins (gone for
+// good). Returns what the death screen says about it.
+function dropGrave() {
+  const items = inventory.slots.map((st) => (st ? JSON.parse(JSON.stringify(st)) : null));
+  let lose = Math.floor(inventory.count(COIN) / 4), lost = lose;
+  for (let i = items.length - 1; i >= 0 && lose > 0; i--) {
+    if (items[i]?.id !== COIN) continue;
+    const n = Math.min(lose, items[i].count);
+    items[i].count -= n; lose -= n;
+    if (items[i].count <= 0) items[i] = null;
+  }
+  if (!items.some(Boolean)) return lost ? `You lost ${lost} coins.` : 'You had nothing on you to lose.';
+  inventory.slots.fill(null);
+  inventory.onChange();
+  const g = { x: null, y: null, z: null, items, day };
+  graves.push(g);
+  while (graves.length > 20) graves.shift(); // (the oldest crumble away)
+  placeGrave(g, player.pos);
+  return `Everything you carried lies in your grave${g.x === null ? '' : ' where you fell'}${lost ? `, but for ${lost} coins, lost for good` : ''}. Find it (it's on your map) and tap it to get it all back.`;
+}
+// Put a grave's stone near `at`: on open ground (air, water or a plant, with something solid under it), as close as can
+// be. If there's nowhere (a fall into the void, or deep in lava) it waits, and goes where you wake up.
+function placeGrave(g, at) {
+  const x0 = Math.floor(at.x), z0 = Math.floor(at.z), y0 = Math.max(2, Math.min(H - 3, Math.floor(at.y)));
+  const open = (x, y, z) => {
+    const id = world.get(x, y, z), b = BLOCKS[id];
+    return id === AIR || world.isWater(x, y, z) || (b && !b.solid && !b.liquid && b.hardness <= 0.3 && !stationKind(id) && id !== GRAVE);
+  };
+  for (let r = 0; r <= 4; r++) for (const dy of [0, 1, -1, 2, -2, 3, 4, -3, 5, 6]) for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
+    if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
+    const x = x0 + dx, y = y0 + dy, z = z0 + dz;
+    if (y < 1 || y >= H - 1 || !world.chunkAt(x, z) || !open(x, y, z) || !BLOCKS[world.get(x, y - 1, z)]?.solid) continue;
+    net.capture++;
+    try { world.setBlock(x, y, z, GRAVE); } finally { net.capture--; }
+    Object.assign(g, { x, y, z });
+    waypoints = waypoints.filter((w) => !(w.x === x && w.y === y && w.z === z));
+    waypoints.push({ x, y, z, name: `Grave (day ${g.day})` });
+    while (waypoints.length > 12) waypoints.shift();
+    return true;
+  }
+  return false;
+}
+// Tap a grave: yours gives back everything in it (what won't fit falls at your feet) and crumbles away.
+function openGrave(x, y, z) {
+  const i = graves.findIndex((g) => g.x === x && g.y === y && g.z === z);
+  if (i < 0) { toast('Someone\'s grave. Whatever they lost waits here for them.'); return; }
+  const g = graves[i];
+  graves.splice(i, 1);
+  waypoints = waypoints.filter((w) => !(w.x === x && w.y === y && w.z === z));
+  net.capture++;
+  try { world.setBlock(x, y, z, AIR); } finally { net.capture--; }
+  for (const st of g.items) if (st) inventory.addItem(st);
+  inventory.onChange();
+  sound.pop();
+  toast('You gather up everything that was yours.', 2600);
+  achieve('grave');
+}
+
 function respawnPlayer() {
+  if (worldOver) return;
   riding = null;
   respawn();
   health = MAX_HEALTH; hunger = MAX_HUNGER; air = MAX_AIR; poisoned = 0;
@@ -1294,6 +1384,7 @@ function respawnPlayer() {
   $('death').classList.add('hidden');
   paused = false;
   renderHealth(); renderHunger(); renderAir();
+  for (const g of graves) if (g.x === null && placeGrave(g, player.pos)) toast('Your things were found, and laid in a grave beside where you woke', 3200);
   saveGame();
 }
 
@@ -3756,7 +3847,7 @@ function villagerLabel(m) {
   return m.home ? `${who} of ${m.home.name}` : `Villager (${who.toLowerCase()})`;
 }
 // A village's children grow up (see mobs.tickChild): who has, is kept with the village.
-mobs.grownOf = (v) => villageGrowth.get(villageKey(v))?.grown;
+mobs.grownOf = (v) => { markHomes(v); return villageGrowth.get(villageKey(v))?.grown; };
 mobs.onGrownUp = (m) => {
   const g = villageEntry(m.home);
   if (!(g.grown ??= []).includes(m.folk)) g.grown.push(m.folk);
@@ -4551,6 +4642,7 @@ function placeInner() {
     if (tid === BLAST_CHARGE) { lightFuse(tx, ty, tz); toast('The fuse is lit! Stand back…', 1500); return; }
     if ((tid === DEMO_CHARGE || tid === DEMO_CHARGE + 1) && held?.id !== DETONATOR) { toast('A demolition charge has no fuse: link it to a detonator', 2000); return; }
     if (tid === ANVIL) { useAnvil(); return; }
+    if (tid === GRAVE) { openGrave(tx, ty, tz); return; }
     if (BLOCKS[tid].station === 'cauldron' && held?.id === WATER_BUCKET) {
       world.setBlock(tx, ty, tz, CAULDRON + 3);
       inventory.slots[inventory.selected] = { id: BUCKET, count: 1 };
@@ -5727,8 +5819,10 @@ $('btn-keys').addEventListener('click', () => { $('menu').classList.add('hidden'
 $('btn-close-keys').addEventListener('click', () => { controls.capture = null; $('keys').classList.add('hidden'); $('menu').classList.remove('hidden'); });
 $('btn-keys-reset').addEventListener('click', () => { settings.keys = {}; applyKeys(); saveSettings(); renderKeys(); });
 $('btn-mode').addEventListener('click', () => {
+  if (stakes === 'hardcore' && !creative) { toast('A hardcore world has no creative mode: one life, no tricks', 2400); return; }
   creative = !creative;
   applyCreative();
+  updateStakesLabel();
   toast(creative ? 'Creative mode: no harm, no hunger, and every block in 🎒' : 'Survival mode', 2200);
   saveGame();
 });
@@ -5895,6 +5989,26 @@ function updateDifficultyLabel() {
   $('btn-difficulty').textContent = `Difficulty: ${difficulty().name}`;
   $('difficulty-about').textContent = difficulty().about;
 }
+// (gaps B) what dying costs in this world: keep everything, or leave a grave. A hardcore world stays hardcore.
+const STAKES_ABOUT = {
+  keep: ['keep everything', 'You come back with everything you were carrying.'],
+  grave: ['leave a grave', 'What you carry stays in a grave where you fall (less a quarter of your coins) till you come back for it.'],
+  hardcore: ['hardcore', 'One life. If you die, this world is over. (This can\'t be changed.)'],
+};
+function updateStakesLabel() {
+  const [name, about] = STAKES_ABOUT[stakes];
+  $('btn-stakes').textContent = `When you die: ${name}`;
+  $('btn-stakes').disabled = stakes === 'hardcore' || creative;
+  $('stakes-about').textContent = creative ? 'Nothing can hurt you in creative mode.' : about;
+}
+$('btn-stakes').addEventListener('click', () => {
+  if (stakes === 'hardcore' || creative) return;
+  stakes = stakes === 'keep' ? 'grave' : 'keep';
+  updateStakesLabel();
+  saveGame();
+});
+$('btn-over-new').addEventListener('click', () => { $('death').classList.add('hidden'); dead = false; newWorldIn(settings.slot, false, null, true); });
+$('btn-over-worlds').addEventListener('click', () => { $('death').classList.add('hidden'); dead = false; openWorlds(); });
 updateDifficultyLabel();
 $('btn-difficulty').addEventListener('click', () => {
   const i = DIFFICULTY_ORDER.indexOf(settings.difficulty);
@@ -6723,7 +6837,7 @@ function renderKeys(waiting = null) {
 function slotSummary(n) {
   const s = loadSave(saveKeyOf(n));
   if (!s || s.seed === undefined) return null;
-  return { day: s.day ?? 1, creative: !!s.creative, seed: s.seed, achievements: s.achievements?.length ?? 0 };
+  return { day: s.day ?? 1, creative: !!s.creative, seed: s.seed, achievements: s.achievements?.length ?? 0, stakes: s.stakes, over: !!s.over };
 }
 function openWorlds() {
   $('menu').classList.add('hidden');
@@ -6738,10 +6852,10 @@ function renderWorlds() {
   const box = $('slots');
   box.innerHTML = '';
   for (let n = 0; n < SLOT_COUNT; n++) {
-    const sum = n === settings.slot && worldReady ? { day, creative, seed: world.seed, achievements: achieved.size } : slotSummary(n);
+    const sum = n === settings.slot && worldReady ? { day, creative, seed: world.seed, achievements: achieved.size, stakes, over: worldOver } : slotSummary(n);
     const card = document.createElement('div');
     card.className = 'slot-card' + (n === settings.slot ? ' current' : '');
-    card.innerHTML = `<h3>World ${n + 1}${n === settings.slot ? ' (playing)' : ''}</h3><div class="about">${sum ? `Day ${sum.day} · ${sum.creative ? 'Creative' : 'Survival'} · ${sum.achievements}/${ACHIEVEMENTS.length} achievements · seed ${sum.seed}` : 'Empty'}</div><div class="row"></div>`;
+    card.innerHTML = `<h3>World ${n + 1}${n === settings.slot ? ' (playing)' : ''}</h3><div class="about">${sum ? `Day ${sum.day} · ${sum.creative ? 'Creative' : sum.stakes === 'hardcore' ? (sum.over ? 'Hardcore (over)' : 'Hardcore') : 'Survival'} · ${sum.achievements}/${ACHIEVEMENTS.length} achievements · seed ${sum.seed}` : 'Empty'}</div><div class="row"></div>`;
     const row = card.querySelector('.row');
     const add = (label, fn, danger) => {
       const b = document.createElement('button');
@@ -6753,6 +6867,7 @@ function renderWorlds() {
     if (sum && n !== settings.slot) add('Play', () => switchSlot(n, loadSave(saveKeyOf(n))));
     add('New survival', () => newWorldIn(n, false, sum));
     add('New creative', () => newWorldIn(n, true, sum));
+    add('New hardcore', () => newWorldIn(n, false, sum, true));
     if (sum) add('Export', () => exportSlot(n));
     add('Import', () => { importTarget = n; $('import-file').value = ''; $('import-file').click(); });
     if (sum && n !== settings.slot) add('Delete', () => deleteSlot(n), true);
@@ -6771,10 +6886,10 @@ async function switchSlot(n, save, opts) {
   $('menu').classList.add('hidden');
   await startWorld(save, opts);
 }
-function newWorldIn(n, asCreative, sum) {
-  if (sum && !confirm(`Start a new ${asCreative ? 'creative' : 'survival'} world in World ${n + 1}? The world there now will be lost.`)) return;
+function newWorldIn(n, asCreative, sum, hardcore = false) {
+  if (sum && !confirm(`Start a new ${asCreative ? 'creative' : hardcore ? 'hardcore' : 'survival'} world in World ${n + 1}? The world there now will be lost.`)) return;
   try { localStorage.removeItem(saveKeyOf(n)); } catch { /* storage unavailable */ }
-  switchSlot(n, null, { creative: asCreative });
+  switchSlot(n, null, { creative: asCreative, hardcore });
 }
 async function deleteSlot(n) {
   if (!confirm(`Delete World ${n + 1}? This can't be undone (unless you've exported it).`)) return;
@@ -7321,6 +7436,7 @@ function villageHouses(v) {
   if (!v || v.grown) return;
   v.grown = true;
   for (const h of villageGrowth.get(villageKey(v))?.built ?? []) if (!v.houses.some((o) => o.x === h.x && o.z === h.z)) v.houses.push({ ...h });
+  markHomes(v);
   const t = villageGrowth.get(villageKey(v))?.tavern; // (v50 later 4, and its innkeeper)
   if (t && !t.none) settleTavern(v, t);
 }
@@ -8322,6 +8438,8 @@ function renderTavern() {
   }
   const room = tradeCost(ROOM_COINS, v);
   tavernRow(room, `<b>A room for the night</b> <small>${canSleepNow() ? 'sleep till morning' : 'from the evening on'}</small>`, 'Rent', canSleepNow(), () => rentRoom(room));
+  companionRows(v);
+  homeRow(v, g);
   const heard = g.rumourDay === day ? g.rumourN ?? 0 : 0;
   tavernRow(ROUND_COINS, `<b>Stand a round</b> <small>${heard < RUMOURS_A_DAY ? 'and hear the talk' : 'they\'ve told you all they know today'}</small>`, 'Listen', heard < RUMOURS_A_DAY, standRound);
   // (village polish 3) the bounty board: bounties to claim here, and the ones going
@@ -8343,6 +8461,151 @@ function renderTavern() {
     tavernRow(null, `<b>${t.teller}, the innkeeper, has a story</b> <small>${tale ? 'finish the tale you\'re following first' : 'about a lair, and someone who never came home'}</small>`, 'Hear it', !tale, () => { startTale(t); renderTavern(); });
   }
 }
+// ---------- (gaps B) companions for hire ----------
+// A sellsword drinks in every tavern, looking for work: hire them and they follow you and fight whatever comes at
+// you, for the days you've paid for. Hurt badly enough, they limp back to the tavern to mend; call in the next day
+// to take them on again. Tap them to make them wait, and again to have them follow.
+const COMPANION_COINS = 10, COMPANION_DAYS = 3;
+const COMPANION_NAMES = ['Rowan', 'Brannoc', 'Tamsin', 'Edda', 'Garrick', 'Isolde', 'Corin', 'Maera', 'Hobb', 'Wenna', 'Alder', 'Sorrel', 'Fenna', 'Osric'];
+const companionMob = () => mobs.mobs.find((m) => m.spec.companion && m.tame && !m.dying && !m.puppet);
+function sellswordName(v) {
+  const k = villageKey(v);
+  let h = day * 31;
+  for (let i = 0; i < k.length; i++) h = (h * 33 + k.charCodeAt(i)) >>> 0;
+  return COMPANION_NAMES[h % COMPANION_NAMES.length];
+}
+function companionRows(v) {
+  const key = villageKey(v), c = companion, cost = tradeCost(COMPANION_COINS, v);
+  if (c && c.down !== null && c.home.key === key) {
+    const ready = day > c.down;
+    tavernRow(null, `<b>${c.name} is ${ready ? 'back on their feet' : 'mending upstairs'}</b> <small>${ready ? `and ready to go, to day ${c.until}` : 'come back tomorrow'}</small>`, 'Bring along', ready, () => {
+      c.down = null;
+      spawnCompanion(player.pos.x + 1, player.pos.y + 0.2, player.pos.z + 1);
+      tavernAt.said = `"Thanks for waiting," says ${c.name}. "Let's go."`;
+      renderTavern();
+    }, '🗡');
+    return;
+  }
+  if (c) {
+    tavernRow(cost, `<b>Keep ${c.name} on</b> <small>${COMPANION_DAYS} days more (paid to day ${c.until})</small>`, 'Pay', true, () => {
+      if (inventory.count(COIN) < cost) return;
+      inventory.remove(COIN, cost); c.until += COMPANION_DAYS; sound.pop();
+      tavernAt.said = `"${c.name} will stay with you to day ${c.until}. Look after each other."`;
+      renderTavern();
+    });
+    return;
+  }
+  const name = sellswordName(v);
+  tavernRow(cost, `<b>Hire ${name}, a sellsword</b> <small>to follow you and fight at your side for ${COMPANION_DAYS} days</small>`, 'Hire', true, () => {
+    if (inventory.count(COIN) < cost || companion) return;
+    inventory.remove(COIN, cost);
+    companion = { name, until: day + COMPANION_DAYS, home: { key, name: v.name, x: v.x, z: v.z }, down: null };
+    spawnCompanion(player.pos.x + 1, player.pos.y + 0.2, player.pos.z + 1);
+    sound.pop();
+    achieve('companion');
+    tavernAt.said = `${name} drains their mug and picks up a sword. "Right then. Where are we going?"`;
+    renderTavern();
+  });
+}
+function spawnCompanion(x, y, z, o = {}) {
+  for (const m of mobs.mobs) if (m.spec.companion && m.tame && !m.puppet && !m.dying) { m.dying = 0.01; }
+  const m = mobs.spawn('companion', x, y, z, { sex: companion.name.length % 2 ? 'm' : 'f' });
+  mobs.setTame(m);
+  m.name = companion.name;
+  if (Number.isFinite(o.hp) && o.hp > 0) m.hp = Math.min(m.spec.hp, o.hp);
+  m.sitting = !!o.sitting;
+  return m;
+}
+mobs.onCompanionDown = (m) => {
+  if (!companion) return;
+  companion.down = day;
+  toast(`${m.name} is badly hurt, and limps back to the tavern in ${companion.home.name} to mend. Call in there tomorrow to take them on again.`, 4200);
+};
+// Each morning: a companion whose days are up goes home.
+function companionMorning() {
+  if (!companion || day < companion.until) return;
+  const m = companionMob();
+  if (m) m.dying = 0.4;
+  toast(`${companion.name} has served the days you paid for, and heads back to ${companion.home.name}. Good luck out there!`, 4000);
+  companion = null;
+}
+function loadCompanion(c) {
+  companion = null;
+  if (!c || typeof c.name !== 'string' || !Number.isFinite(c.until) || !c.home || typeof c.home.key !== 'string') return;
+  companion = { name: c.name.slice(0, 20), until: c.until, home: { key: c.home.key, name: String(c.home.name ?? ''), x: +c.home.x || 0, z: +c.home.z || 0 }, down: Number.isFinite(c.down) ? c.down : null };
+  if (companion.down !== null) return;
+  const near = [c.x, c.y, c.z].every(Number.isFinite) && Math.hypot(c.x - player.pos.x, c.z - player.pos.z) < 40;
+  spawnCompanion(near ? c.x : player.pos.x + 1.5, near ? c.y : player.pos.y + 0.2, near ? c.z : player.pos.z + 1.5, { hp: c.hp, sitting: near && c.sitting });
+}
+function saveCompanion() {
+  if (!companion) return null;
+  const m = companionMob();
+  return { ...companion, ...(m ? { x: +m.pos.x.toFixed(2), y: +m.pos.y.toFixed(2), z: +m.pos.z.toFixed(2), sitting: !!m.sitting, hp: Math.round(m.hp) } : {}) };
+}
+
+// ---------- (gaps B) a home in a village ----------
+// Once a village counts you a friend, its tavern will sell you a house of your own (the family living there moves
+// in with the neighbours). Its bed is where you wake up, and it's on your map.
+const HOME_COINS = { small: 40, long: 60, tall: 70 };
+const HOME_REP = 30;
+function houseForSale(v) {
+  for (let i = v.houses.length - 1; i >= 0; i--) {
+    const h = v.houses[i];
+    if (!h.owned && h.beds?.length && (h.moved ?? 99) >= h.beds.length) return h;
+  }
+  return null;
+}
+function markHomes(v) {
+  const key = villageKey(v);
+  for (const e of homes) {
+    if (e.key !== key) continue;
+    const h = v.houses.find((o) => o.x === e.x && o.z === e.z);
+    if (h) h.owned = true;
+  }
+}
+function homeRow(v, g) {
+  if (v.layout !== 2) return;
+  const key = villageKey(v), mine = homes.find((e) => e.key === key);
+  if (mine) {
+    const here = bedSpawn && bedSpawn.x === mine.bed.x && bedSpawn.y === mine.bed.y && bedSpawn.z === mine.bed.z;
+    tavernRow(null, `<b>Your house in ${v.name}</b> <small>${here ? 'you wake up there' : 'sleep in its bed to wake up there again'}</small>`, '', false, () => {}, '🏡');
+    return;
+  }
+  const h = houseForSale(v);
+  if (!h) return;
+  const cost = tradeCost(HOME_COINS[h.size] ?? 50, v), friend = (g.rep ?? 0) >= HOME_REP;
+  const what = h.size === 'small' ? 'a cottage' : h.size === 'tall' ? 'a tall house' : 'a long house';
+  tavernRow(cost, `<b>A house of your own</b> <small>${friend ? `${what}, bed and all` : `only for friends of ${v.name}`}</small>`, 'Buy', friend, () => buyHome(v, h, cost));
+}
+function buyHome(v, h, cost) {
+  if (inventory.count(COIN) < cost || homes.some((e) => e.key === villageKey(v))) return;
+  inventory.remove(COIN, cost);
+  const [bx, bz, dy] = h.beds[0], bed = { x: bx, y: h.y + dy, z: bz };
+  homes.push({ key: villageKey(v), name: v.name, x: h.x, y: h.y, z: h.z, bed });
+  h.owned = true;
+  // whoever lived there moves in with the neighbours (and anyone indoors comes out)
+  const spare = v.houses.filter((o) => !o.owned);
+  for (const m of mobs.mobs) {
+    if (m.house !== h) continue;
+    m.house = spare.length ? spare[(m.folk ?? 0) % spare.length] : null;
+    if (m.indoors) { m.indoors = false; m.root.visible = true; }
+  }
+  bedSpawn = bed;
+  const label = `Home: ${v.name}`.slice(0, 16);
+  waypoints = waypoints.filter((w) => w.name !== label);
+  waypoints.push({ x: bx, y: bed.y, z: bz, name: label });
+  while (waypoints.length > 12) waypoints.shift();
+  sound.pop();
+  achieve('homeowner');
+  tavernAt.said = '"It\'s yours! Here\'s the key. The family there has moved in with their cousins, glad of the coin."';
+  renderTavern();
+  saveGame();
+}
+function loadHomes(list) {
+  homes = (Array.isArray(list) ? list : []).filter((e) => e && typeof e.key === 'string' && [e.x, e.y, e.z].every(Number.isFinite) && e.bed && [e.bed.x, e.bed.y, e.bed.z].every(Number.isFinite))
+    .map((e) => ({ key: e.key, name: String(e.name ?? ''), x: e.x, y: e.y, z: e.z, bed: { x: e.bed.x, y: e.bed.y, z: e.bed.z } })).slice(0, 64);
+}
+
 function rentRoom(coins) {
   if (!canSleepNow() || inventory.count(COIN) < coins) return;
   const lurking = mobs.mobs.some((m) => m.spec.hostile && !m.dying && Math.hypot(m.pos.x - player.pos.x, m.pos.z - player.pos.z) < 12 && Math.abs(m.pos.y - player.pos.y) < 6);
@@ -9715,6 +9978,8 @@ function stepGame(now, dt) {
   sky.update(paused ? 0 : dt, eye, lightUniforms.uDay, player.eyeInWater);
   if (sky.time < before) { // the clock wrapped round to sunrise
     day++; caneToday = 0;
+    if (stakes === 'hardcore' && day >= 10 && !creative) achieve('hardcore');
+    companionMorning();
     const turned = seasonOf(day) !== seasonOf(day - 1);
     toast(turned ? `Day ${day}: ${SEASONS[seasonOf(day)].arrives}` : `Day ${day}`, turned ? 4000 : 2500);
     applySeason();
@@ -9848,6 +10113,10 @@ function useDetonator(held, target) {
   else toast(far ? 'The linked charges are out of range' : 'None of the linked charges are left', 2000);
 }
 window.minicraft.useDetonator = useDetonator;
+window.minicraft.gapsB = { // (gaps B) for tests
+  get stakes() { return stakes; }, set stakes(v) { stakes = v; updateStakesLabel(); }, get worldOver() { return worldOver; }, get graves() { return graves; },
+  openGrave, placeGrave, respawnPlayer, get companion() { return companion; }, companionMob, companionMorning, get homes() { return homes; }, houseForSale, buyHome, newWorldIn,
+};
 
 // ---------- v33: the chocolate mould and chocolate cake ----------
 // Tap an empty mould holding melted chocolate to pour it in; tap it once it's set to knock out the bars.

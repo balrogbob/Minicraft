@@ -27,7 +27,7 @@ image or audio files.
 - [Transport](#transport)
 - [Animals and creatures](#animals-and-creatures)
 - [Villages and trade](#villages-and-trade)
-- [Survival, dungeons and exploration](#survival-dungeons-and-exploration)
+- [Survival, dungeons and exploration](#survival-dungeons-and-exploration) ([when you die](#when-you-die))
 - [Inventory and recipes](#inventory-and-recipes)
 - [Guidebook and music](#guidebook-and-music)
 - [Skills](#skills)
@@ -298,7 +298,8 @@ in the ☰ menu, and every keyboard key above can be changed under ☰ → **Key
   it's shadier under trees and deeper in lakes.
 - **Water** can be swum in. It flows into holes you dig next to it, as long as they're at or below sea level.
 - **Health** is ten hearts. Falls of more than 3 blocks hurt, and you can drown (watch the bubbles underwater). A
-  well-fed player slowly heals. If you die you respawn at the world spawn and keep what you were carrying.
+  well-fed player slowly heals. If you die you respawn at your bed (or the world spawn); what you lose depends on
+  the world (see [When you die](#when-you-die)).
 - **Hunger** drains as you play (faster when walking and digging). Tap with food in hand to eat. When it runs out
   you're too weak to do more than stagger along.
 - **Animals** are around the land: ducks paddle on lakes, buffalo graze the plains in herds, alpacas and yaks roam
@@ -1830,6 +1831,22 @@ old villages unless the server's world was made with Version 50 or later.
 
 ## Survival, dungeons and exploration
 
+### When you die
+
+Each world has its own stakes, shown under ☰ → **When you die**:
+
+- **Leave a grave** (new survival worlds): everything you carry stays behind in a **grave**, a little headstone
+  where you fell (on the nearest open ground; if you fell out of the world or into deep lava, it's put beside where
+  you wake up). A quarter of your coins are lost for good. The grave is marked on your map and compass
+  (**Grave (day …)**); tap it to take everything back (what won't fit falls at your feet), and it crumbles away.
+  Graves can't be broken, and only yours give anything up: playing together, a stranger's grave just sits there,
+  waiting for them. Your armour stays on you. Get your things back for **Back from the Grave**.
+- **Keep everything**: you come back with all you carried, as before. Worlds made before graves start like this;
+  the ☰ button switches between the two at any time.
+- **Hardcore**: start one from **Worlds…** → **New hardcore**. One life: die, and the world is over (it stays
+  over if you reload). The death screen offers a new hardcore world, or the worlds menu. A hardcore world can't
+  switch to creative mode or change its stakes. Live to day 10 for **One Life**. (Not when playing together.)
+
 ### Enchanting, meals, ailments and lairs
 
 An **enchanting altar** (4 obsidian, 4 crystal shards and a gold ingot) puts enchantments on what you hold:
@@ -2057,6 +2074,16 @@ of the trade panel, in green, with **Accept**. You can take on three at a time.
   together, a room counts as being in bed: the night passes once everyone is in a bed or a room.
 - Playing together, each village's signposts, wagon and tavern are put up once, by the game of whoever is nearest, and
   everyone else finds them standing (and reads the same sign).
+- **Hire a companion** (10 coins for 3 days): a sellsword drinks in every tavern (a different one each day), in a
+  green travelling cloak and hood, with a sword. Hired, they follow you and fight any night creature near you, and
+  trade blows doing it, so they get hurt; out of a fight for a few seconds, their wounds mend. Tap them to make them
+  wait somewhere, and again to have them follow. Beaten, they limp back to the tavern you hired them from to mend:
+  call in there the next day to bring them along again. Pay at any tavern for 3 more days; when their days are up,
+  they go home. One at a time. Do it for **Good Company**.
+- **A house of your own**: once a village counts you a **friend**, its tavern will sell you one of its houses (a
+  cottage 40 coins, a long house 60, a tall house 70, less for a hero). The family living there moves in with the
+  neighbours. Its bed becomes where you wake up, and it's marked on your map (**Home: …**). One house a village.
+  Buy one for **A Place of Your Own**.
 - **Stand a round** (1 coin, three times a day at each tavern) and the locals tell you what they know. That might be
   a ruin, a wreck, a lighthouse, a volcano, a sunken temple, a sky island, a lair, or a village you haven't been to,
   within about 380 blocks. Now and then it's a chest an old sailor buried. Each place you hear of is marked on your
@@ -2081,7 +2108,7 @@ of the trade panel, in green, with **Accept**. You can take on three at a time.
 
 ## Worlds, creative mode, the map and achievements
 
-☰ → **Worlds…** holds three worlds. Play any of them, start a new **survival** or **creative** world in a slot,
+☰ → **Worlds…** holds three worlds. Play any of them, start a new **survival**, **creative** or **hardcore** world in a slot,
 **Export** a world to a file (to keep it, or move it to another device) and **Import** one into a slot.
 
 In **creative mode** you can't be hurt or get hungry, blocks break at once and are never used up, and 🎒
@@ -2106,6 +2133,10 @@ guide to how everything works.
 
 ## Version history
 
+- **Gaps B**: **death stakes**: new worlds leave a grave where you fall holding everything you carried (less a
+  quarter of your coins); or keep everything, or play **hardcore** with one life. **Companions**: hire a sellsword at
+  any tavern to follow you and fight. **A house of your own**: buy one in a village that counts you a friend, and
+  wake up there. See [When you die](#when-you-die) and [Taverns and rumours](#taverns-and-rumours).
 - **Version 50** (in progress): **villages, stage 3**: the people. Each villager has a bed of their own and the
   same people come out each day; grown-ups go off to work at the church, the workshops, the fields and the market
   stalls, with new trades (blacksmith, railsmith, mechanic and cook); men and women dress apart; children grow up

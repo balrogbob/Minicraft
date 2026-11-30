@@ -74,6 +74,7 @@ const VILLAGER_LOOKS = {
   innkeeper: { robe: 0x6a2a2e, apron: 0xece4d4, legs: 0x3a2a22 }, // (v50 polish: behind the tavern's bar)
   guard: { robe: 0x8a8a92, apron: 0x9a2a2a, legs: 0x3a3a40, hat: 'helm' },
   child: { robe: 0x6a8a4a, apron: 0x6a8a4a, legs: 0x4a3a2a },
+  sellsword: { robe: 0x4a5a3a, apron: 0x6a4a2a, legs: 0x3a3028, hat: 'hood' }, // (gaps B) a companion for hire: a travelling cloak
 };
 const CHILD_CLOTHES = [0x6a8a4a, 0x8a4a4a, 0x4a6a9a, 0xb08a3a, 0x7a5a8a];
 const HAIR = [0x4a3a2a, 0x2a2018, 0x8a5a2a, 0xc8a860, 0x6a3a1a, 0x9a9a9a];
@@ -820,6 +821,7 @@ const SPECIES = {
         const arm = b.pivot(torso, [sx * 0.31, 0.64, 0]);
         b.box(arm, [0.14, 0.58, 0.14], look.robe, [0, -0.29, 0]);
         b.box(arm, [0.12, 0.1, 0.12], skin, [0, -0.62, 0]);
+        if (opts.sword && sx > 0) { b.box(arm, [0.05, 0.06, 0.66], 0xc8ccd4, [0, -0.62, 0.45]); b.box(arm, [0.22, 0.05, 0.05], 0x8a6a3a, [0, -0.62, 0.11]); } // a sword
         if (role === 'guard' && sx > 0) { b.box(arm, [0.05, 1.5, 0.05], 0x6a4a2a, [0, -0.3, 0.12]); b.box(arm, [0.08, 0.16, 0.03], 0xb8b8c0, [0, 0.52, 0.12]); } // a spear
         parts.arms.push(arm);
         const leg = b.pivot(root, [sx * 0.12, 0.78, 0]);
@@ -828,6 +830,13 @@ const SPECIES = {
       }
       return parts;
     },
+  },
+
+  // (gaps B) a companion you hire at a tavern: a sellsword in a travelling cloak who follows you and fights for you
+  companion: {
+    w: 0.6, h: 1.8, speed: 0.9, fleeSpeed: 3, chaseSpeed: 4.8, followSpeed: 4.8, sink: 1, stride: 7, legSwing: 0.5,
+    avoidWater: true, grazes: false, fights: true, companion: true, cap: 0, hp: 24,
+    build(b, root, opts = {}) { return SPECIES.villager.build(b, root, { ...opts, role: 'adult', profession: 'sellsword', sword: true }); },
   },
 
   newt: {
@@ -961,7 +970,7 @@ const MAX_ABOUT = 12; // never more villagers (not counting guards) about at onc
 // job, house, work: { x, z, r } | null }. A child has a job waiting for it when it grows up.
 export function villageFolk(v, grown) {
   // (v50 stage 4: a house the village builds fills a bed at a time, so who lives there changes with `moved` too)
-  const sig = `${v.houses.length}:${v.houses.reduce((t, h) => t + (h.moved ?? 99), 0)}:${v.tavernSpot ? 1 : 0}`;
+  const sig = `${v.houses.length}:${v.houses.reduce((t, h) => t + (h.moved ?? 99), 0)}:${v.tavernSpot ? 1 : 0}:${v.houses.filter((h) => h.owned).length}`;
   if (v.folk && v.folkFor === sig) return v.folk;
   const was = v.folk;
   const hash = (i, k) => { let h = (v.x * 73856093) ^ (v.z * 19349663) ^ (i * 83492791) ^ (k * 2654435761); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
@@ -998,6 +1007,9 @@ export function villageFolk(v, grown) {
   // (v50 polish) a village with a tavern has an innkeeper, behind the bar from morning till late (last, so the
   // others keep their places in the list)
   if (v.tavernSpot) add({ role: 'adult', job: 'innkeeper', keeper: true, work: v.tavernSpot });
+  // (gaps B) whoever lived in a house you've bought has moved in with the neighbours
+  const spare = v.houses.filter((h) => !h.owned);
+  for (const f of folk) if (f.house?.owned) f.house = spare.length ? spare[f.i % spare.length] : null;
   for (const f of folk) {
     if (f.role === 'child' && grown?.includes(f.i)) f.role = 'adult';
     const o = was?.[f.i]; // (the same person as before: keep how far a child has grown, and a guard's wounds)
@@ -1263,6 +1275,7 @@ export class MobManager {
     const f = folk.find((o) => !here.some((m) => m.folk === o.i) && !o.wounded && (o.role === 'guard' || o.keeper || (!night && about < MAX_ABOUT)));
     if (!f) return;
     const hs = f.house, p = f.role === 'guard' || f.keeper ? f.work : null;
+    if (!hs && !p) return;
     const x = f.keeper ? Math.floor(p.x) : p ? Math.floor(p.x + rand(-1, 1)) : hs.x + hs.door[0] * 2 + Math.round(rand(-1, 1));
     const z = f.keeper ? Math.floor(p.z) : p ? Math.floor(p.z + rand(-1, 1)) : hs.z + hs.door[1] * 2 + Math.round(rand(-1, 1));
     if (!w.chunkAt(x, z)) return;
@@ -1729,12 +1742,15 @@ export class MobManager {
     if (m.goal) { m.state = 'follow'; m.heading = Math.atan2(m.goal.x - m.pos.x, m.goal.z - m.pos.z); return; }
     const dp = Math.hypot(player.pos.x - m.pos.x, player.pos.z - m.pos.z);
     if (m.spec.fights) {
-      let target = null, best = 12;
+      const comp = m.spec.companion;
+      let target = null, best = comp ? 14 : 12;
       for (const o of this.mobs) {
-        if (!o.spec.hostile || o.dying) continue;
+        if (!o.spec.hostile || o.dying || o.puppet) continue;
         const d = Math.hypot(o.pos.x - m.pos.x, o.pos.z - m.pos.z);
-        if (d < best && Math.hypot(o.pos.x - player.pos.x, o.pos.z - player.pos.z) < 16) { best = d; target = o; }
+        if (d < best && Math.abs(o.pos.y - m.pos.y) < 6 && Math.hypot(o.pos.x - player.pos.x, o.pos.z - player.pos.z) < (comp ? 18 : 16)) { best = d; target = o; }
       }
+      // (gaps B) a companion gets its breath back once a fight is over, and its wounds mend
+      if (comp) { m.calm = target ? 0 : (m.calm ?? 0) + dt; if (m.calm > 6) m.hp = Math.min(m.spec.hp, m.hp + dt * 0.5); }
       if (target) {
         m.state = 'chase';
         m.heading = Math.atan2(target.pos.x - m.pos.x, target.pos.z - m.pos.z);
@@ -1742,8 +1758,14 @@ export class MobManager {
         if (best < 1.4 + target.spec.w / 2 && m.attackCD <= 0) {
           m.attackCD = 0.9;
           this.sound?.mob(m.kind, 0.8);
-          const drops = this.hurt(target, 5, m.pos);
+          const drops = this.hurt(target, comp ? 6 : 5, m.pos);
           if (drops.length) this.onPetKill?.(drops);
+          // (gaps B) a companion trades blows: whatever it fights hits back, a bit (a boss, hard)
+          if (comp && !target.dying) {
+            m.hp -= Math.max(1, (target.spec.damage ?? 3) * (target.spec.boss ? 0.8 : 0.45));
+            m.flash = 0.25;
+            if (m.hp <= 0) { m.dying = 0.4; this.sound?.poof(); this.onCompanionDown?.(m); }
+          }
         }
         return;
       }
@@ -2251,6 +2273,12 @@ export class MobManager {
       this.sound?.mob(m.kind, 1, true);
       return { give, take, said: '' };
     }
+    // (gaps B) your companion waits where you tell it, or follows you again
+    if (m.spec.companion) {
+      if (!m.tame) return { give, take, said: '' };
+      m.sitting = !m.sitting; m.state = 'idle';
+      return { give, take, said: m.sitting ? `"I'll wait here for you," says ${m.name ?? 'your companion'}` : `"Lead on," says ${m.name ?? 'your companion'}` };
+    }
     // (by day, and with no raid on, a guard will teach you to fight: see the trainers in main.js)
     if (m.role === 'guard' && !this.villagerNight() && !this.raid) return { give, take, said: '', trade: true };
     if (m.role === 'guard') return { give, take, said: pick(this.villagerNight() ? ['"Stay near the lamps after dark."', '"Keep close. Things come out of the dark."', `"I'll keep watch. Sleep well."`] : [`"All quiet in ${m.home?.name ?? 'the village'}."`, '"Move along, friend."', '"I keep watch from the towers and the gates."']) };
@@ -2414,7 +2442,7 @@ export class MobManager {
 
   // Pets to save: [kind, x, y, z, sitting, coat].
   pets() {
-    return this.mobs.filter((m) => !m.puppet && (m.tame || (m.trusted && m.spec.horse)) && !m.dying).map((m) => [m.kind, +m.pos.x.toFixed(2), +m.pos.y.toFixed(2), +m.pos.z.toFixed(2), !!m.sitting, m.coat ?? null,
+    return this.mobs.filter((m) => !m.puppet && (m.tame || (m.trusted && m.spec.horse)) && !m.dying && !m.spec.companion).map((m) => [m.kind, +m.pos.x.toFixed(2), +m.pos.y.toFixed(2), +m.pos.z.toFixed(2), !!m.sitting, m.coat ?? null,
       m.spec.horse ? { gait: +m.gait.toFixed(2), leap: +m.leap.toFixed(2), tame: !!m.tame, stable: m.stable ?? null, baby: Math.max(0, Math.round(m.baby ?? 0)),
         ...(m.bags ? { bags: m.bags.map((s) => (s ? { ...s } : null)) } : {}), ...(m.armoured ? { armoured: true } : {}), ...(m.rested > 0 ? { rested: Math.round(m.rested) } : {}) } : null]);
   }

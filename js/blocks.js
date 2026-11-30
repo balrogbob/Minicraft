@@ -3670,6 +3670,14 @@ block(DRY_BUSH, { ...wild, name: 'Dry Bush', tex: T.DRY_BUSH, drop: () => [[STIC
 block(DRY_TUFT, { ...wild, name: 'Dry Grass Tuft', tex: T.DRY_TUFT, drop: () => (Math.random() < 0.2 ? [[SEEDS, 1]] : []) });
 block(HANGING_MOSS, { ...plant, name: 'Hanging Moss', tex: T.MOSS_HANG, hung: 'ceiling' });
 block(LILY_PAD, { ...plant, shape: undefined, name: 'Lily Pad', model: [[1, 0, 1, 15, 0.5, 15, T.LILY]], onWater: true });
+// (gaps B) A grave: where you fell, in a world that keeps a grave. Everything you carried waits in it; tap it to get
+// it all back. It can't be broken (only its owner can empty it, and then it crumbles away).
+T.GRAVE_STONE = 525;
+export const GRAVE = 1679;
+block(GRAVE, {
+  name: 'Grave', sound: 'stone', hardness: Infinity, blastproof: true, transparent: true, drop: 0,
+  model: [[1, 0, 3, 15, 2, 13, T.COBBLE], [3, 2, 7, 13, 12, 10, T.GRAVE_STONE], [4, 12, 7, 12, 14, 10, T.GRAVE_STONE]],
+});
 RECIPES.push(
   { out: [MUD_BRICKS, 4], in: [[MUD, 4], [WHEAT, 1]] },
   { out: [STRING, 1], in: [[CATTAIL, 3]] }, // (the fluff, twisted)
