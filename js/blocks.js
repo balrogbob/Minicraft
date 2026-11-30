@@ -3682,3 +3682,23 @@ RECIPES.push(
   { out: [MUD_BRICKS, 4], in: [[MUD, 4], [WHEAT, 1]] },
   { out: [STRING, 1], in: [[CATTAIL, 3]] }, // (the fluff, twisted)
 );
+
+// ---------- (gaps C) the Starfall: the last tale ----------
+// Long ago a star fell and went dark. Where it came down there's a crater of glassy black stone, cracked with
+// light, and at its heart a cold altar. Something lives in the dark there: the Gloam, that all the night creatures
+// come from. The relics of the three lair guardians make a Star Key; set it in the altar after dark and the Gloam
+// comes. Beat it and the star is lit again (see main.js).
+Object.assign(T, { STARFALL: 526, STAR_GLASS: 527, STAR_ALTAR_SIDE: 528, STAR_ALTAR_COLD: 529, STAR_ALTAR_KEYED: 530, STAR_ALTAR_LIT: 531 });
+export const STARFALL_STONE = 1680, STAR_GLASS = 1681, STAR_ALTAR = 1682, // + 1: the key set in it; + 2: the star lit again
+  STAR_KEY = 1685, STARLIGHT_BLADE = 1686;
+block(STARFALL_STONE, { name: 'Starfall Stone', tex: T.STARFALL, hardness: 4, tool: 'pick', needsTool: true, tier: 3, sound: 'glass' });
+block(STAR_GLASS, { name: 'Star Glass', tex: T.STAR_GLASS, hardness: 3, tool: 'pick', needsTool: true, tier: 3, sound: 'glass', light: 7 });
+['COLD', 'KEYED', 'LIT'].forEach((k, i) => block(STAR_ALTAR + i, {
+  name: i === 2 ? 'Rekindled Star' : 'Star Altar', top: T[`STAR_ALTAR_${k}`], bottom: T.STARFALL, side: T.STAR_ALTAR_SIDE,
+  hardness: Infinity, blastproof: true, drop: 0, transparent: true, light: [3, 9, 15][i], variantOf: i ? STAR_ALTAR : 0,
+  model: [[0, 0, 0, 16, 10, 16, { top: T[`STAR_ALTAR_${k}`], side: T.STAR_ALTAR_SIDE, bottom: T.STARFALL }], ...(i ? [[5, 10, 5, 11, 16, 11, T.STAR_GLASS, true]] : [])],
+  boxes: [[0, 0, 0, 16, 10, 16]],
+}));
+ITEMS[STAR_KEY] = { name: 'Star Key', stack: 1, about: 'set it in the altar at the Starfall, after dark' };
+ITEMS[STARLIGHT_BLADE] = { name: 'Starlight Blade', stack: 1, mat: 'starlight', wearMax: 5000, repair: STARSTEEL_INGOT, tool: { type: 'sword', speed: 1, tier: 0, damage: 20 }, about: 'the light of a star, made a sword' };
+RECIPES.push({ out: [STAR_KEY, 1], in: [[SUN_SCARAB, 1], [FROST_HEART, 1], [EMBER_CORE, 1], [CRYSTAL_SHARD, 4], [GOLD_INGOT, 2]], table: true });

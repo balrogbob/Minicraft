@@ -136,6 +136,13 @@ html, body {
 #charge div { height: 100%; width: calc(var(--charge, 0) * 100%); background: #ffd23f; }
 
 #death { background: rgba(120, 0, 0, 0.55); }
+#finale { background: radial-gradient(circle at 50% 35%, rgba(255, 240, 200, 0.5), rgba(20, 24, 60, 0.85)); }
+.finale-box { max-width: 460px; text-align: center; color: #fff; padding: 16px; }
+.finale-box h1 { color: #fff4cc; text-shadow: 0 0 18px #ffe08a; }
+#finale-stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin: 14px 0; }
+#finale-stats div { background: rgba(255, 255, 255, 0.12); border-radius: 8px; padding: 8px; }
+#finale-stats b { display: block; font-size: 1.4em; }
+#finale-stats span { font-size: 0.85em; opacity: 0.85; }
 .death-box { text-align: center; width: min(360px, 90vw); display: flex; flex-direction: column; gap: 10px; }
 .death-box h1 { font-size: 46px; margin: 0; text-shadow: 3px 3px 0 #400; }
 .death-box p { margin: 0; font-size: 17px; text-shadow: 1px 1px 2px #000; }

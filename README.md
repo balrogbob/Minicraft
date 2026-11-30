@@ -1847,6 +1847,33 @@ Each world has its own stakes, shown under ☰ → **When you die**:
   over if you reload). The death screen offers a new hardcore world, or the worlds menu. A hardcore world can't
   switch to creative mode or change its stakes. Live to day 10 for **One Life**. (Not when playing together.)
 
+### The Fallen Star
+
+Long ago a star fell, and something that lives in the dark ate its light. Beat any lair's guardian (the Dune
+Warden, the Frost Wraith or the Ember Lord) and you hear a whisper that sets you on the trail. It's in your quest
+log (**J**) as **The Fallen Star**, one step at a time:
+
+1. **The relics**: carry all three guardians' trophies at once (a **sun scarab**, a **frost heart** and an
+   **ember core**).
+2. **The Star Key**: craft one at a crafting table from the three relics, 4 crystal shards and 2 gold ingots.
+3. **The Starfall**: with the key in your pack it tugs you towards the place the star came down, somewhere 500
+   to 900 blocks out from the middle of the world (the same place for everyone in that world), and it goes on your
+   map (**✦ The Starfall**). Get within 48 blocks and you find it: a crater of fused **starfall stone**, glinting
+   with **star glass**, with a dark **star altar** on a dais in the middle.
+4. **After dark**, tap the altar with the Star Key to set it in place, and **the Gloam** unfolds from the night:
+   tall, dark and fast, with a ring of eyes and a cold star caught in its chest. It hits hard close up and throws
+   fans of shadow thorns at range. Below 60% it calls gloomlings out of the dark (no more than five at once) and
+   blinks about the crater; below 25% it beats the ground every few seconds, hurting and throwing back anyone close
+   by who's standing on it (so jump). It fights even in a peaceful world. Walk off (more than 48 blocks) or die and
+   it sinks back to wait: the key stays in the altar, and a tap after dark brings it back. By day the altar is cold.
+5. **Beat it** and the star burns again: dawn breaks at once, every night creature near you is gone, and the altar
+   becomes a **rekindled star** that lights the crater. You get the **Starlight Blade** (the strongest sword, 20
+   damage, mended with starsteel) and 100 coins, and earn **Starlight**. From then on the nights are kinder (fewer
+   creatures come out of the dark). A screen sums up your world so far, and you **keep playing**: there's no end to
+   the world itself.
+
+Worlds where a lair guardian was already beaten pick the trail up when you load them.
+
 ### Enchanting, meals, ailments and lairs
 
 An **enchanting altar** (4 obsidian, 4 crystal shards and a gold ingot) puts enchantments on what you hold:
@@ -2133,6 +2160,9 @@ guide to how everything works.
 
 ## Version history
 
+- **Gaps C**: **The Fallen Star**, a quest to end on: bring the three lair guardians' relics together into a
+  Star Key, find the Starfall crater, and face **the Gloam** after dark, a new boss in three phases. Win the
+  Starlight Blade, a kinder night, and an ending screen. See [The Fallen Star](#the-fallen-star).
 - **Gaps B**: **death stakes**: new worlds leave a grave where you fall holding everything you carried (less a
   quarter of your coins); or keep everything, or play **hardcore** with one life. **Companions**: hire a sellsword at
   any tavern to follow you and fight. **A house of your own**: buy one in a village that counts you a friend, and

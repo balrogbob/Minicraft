@@ -3757,3 +3757,45 @@ P[T.LILY] = (t) => { // a round pad with a notch, and now and then a flower
   for (const [x, y] of [[5, 5], [6, 5], [5, 6], [6, 6]]) t.set(x, y, [240, 200, 220]);
   t.set(5, 5, [250, 236, 120]);
 };
+
+// ----- (gaps C) the Starfall -----
+import { STAR_KEY, STARLIGHT_BLADE } from './blocks.js';
+P[T.STARFALL] = (t) => { // black glassy rock, with a few faint specks of starlight
+  t.fill([34, 30, 48], 0.12);
+  t.speckle([54, 48, 76], 0.18);
+  t.speckle([150, 160, 230], 0.025);
+};
+P[T.STAR_GLASS] = (t) => { // black rock split by glowing cracks
+  P[T.STARFALL](t);
+  let x = 2 + Math.floor(t.r() * 4), y = 0;
+  for (; y < TILE; y++) { t.set(x, y, t.vary([200, 214, 255], 0.06)); t.set(x + 1, y, t.vary([120, 140, 230], 0.08)); x = Math.max(0, Math.min(13, x + (t.r() < 0.5 ? -1 : 1))); }
+  for (let k = 0; k < 6; k++) { const a = 8 + Math.floor(t.r() * 6), b = Math.floor(t.r() * 16); t.set(a, b, [230, 236, 255]); }
+};
+P[T.STAR_ALTAR_SIDE] = (t) => {
+  P[T.STARFALL](t);
+  for (let x = 0; x < TILE; x++) { t.set(x, 0, [200, 206, 230]); t.set(x, 1, [130, 136, 170]); }
+  for (const [x, y] of [[7, 5], [8, 5], [6, 7], [9, 7], [7, 9], [8, 9], [7, 7], [8, 7]]) t.set(x, y, [150, 170, 240]);
+};
+const starTop = (glow) => (t) => {
+  P[T.STARFALL](t);
+  for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) {
+    const dx = x - 7.5, dy = y - 7.5, d = Math.hypot(dx, dy), a = Math.atan2(dy, dx);
+    if (Math.abs(d - 6.5) < 0.6) t.set(x, y, [170, 176, 210]);
+    const r = 2.2 + 2.6 * Math.abs(Math.cos(a * 2.5)); // a five-pointed star
+    if (d < r) t.set(x, y, glow ? t.vary(glow, 0.05) : [70, 66, 92]);
+  }
+};
+P[T.STAR_ALTAR_COLD] = starTop(null);
+P[T.STAR_ALTAR_KEYED] = starTop([150, 170, 250]);
+P[T.STAR_ALTAR_LIT] = starTop([255, 240, 190]);
+MAT.starlight = [[236, 240, 255], [150, 170, 240]];
+ITEM_PAINTERS[STARLIGHT_BLADE] = swordPainter('starlight');
+ITEM_PAINTERS[STAR_KEY] = (ctx) => {
+  for (let y = 1; y < 8; y++) for (let x = 4; x < 12; x++) {
+    const dx = x - 7.5, dy = y - 4, d = Math.hypot(dx, dy), a = Math.atan2(dy, dx), r = 1.4 + 2.2 * Math.abs(Math.cos(a * 2.5));
+    if (d < r) px(ctx, x, y, d < 1.4 ? [255, 250, 220] : [230, 200, 90]);
+  }
+  rect(ctx, 7, 8, 2, 7, [200, 170, 70]);
+  rect(ctx, 9, 11, 3, 1, [200, 170, 70]); rect(ctx, 9, 13, 2, 1, [200, 170, 70]);
+  px(ctx, 6, 3, [150, 200, 255]); px(ctx, 9, 5, [255, 120, 60]);
+};
