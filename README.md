@@ -351,6 +351,30 @@ The deepest caves (below height 7) are flooded with **lava**, which glows and bu
 Water poured onto lava, or lava onto water, cools into **obsidian**: very hard, blast-proof, and only
 mined with a stainless steel pickaxe or better.
 
+### Swamps, old forests, the steppe and red canyons
+
+The green middle lands and the deserts hold four more lands, each announced the first time you walk into it
+(see all four for the **Wanderer** achievement):
+
+- **Swamps** lie low and flat, with still pools between muddy banks. **Cattails** grow along the water's edge
+  (three twist into a **string**), **lily pads** float on the pools, and wide, low trees trail **hanging moss**.
+  The ground is patchy **mud**: four mud and a wheat make four **mud bricks**. Ducks and newts live here, and
+  **bog lurkers** wade out at night.
+- **Old forests** are crowded with great trees twice the usual height, with **ferns** and **toadstools** in their
+  shade. Deer, pigs and wolves live under them.
+- **The steppe**, on the warm side of the green lands, is **dry grass** with **dry tufts** (now and then a seed),
+  **dry bushes** (sticks) and lone flat-topped thorn trees. Horses and buffalo graze it in herds.
+- **Red canyons** break up the deserts: mesas rising in steps of banded **terracotta** (white, red, orange,
+  yellow and plain) under a skin of **red sand**, with dry bushes and the odd cactus. Some of the boulders are
+  **scuttlers**.
+
+Lily pads float on whatever water you tap with one. Wild plants (cattails, ferns, toadstools, tufts and bushes)
+come away with the ground under them, and hanging moss with the block it hangs from.
+
+A world made before the new lands gets their ground, plants and trees in land you haven't been to yet (anywhere
+the map hasn't seen), but not their shapes, so its hills stay where they were; the flat swamps and the mesas only
+rise in worlds made since. A world played on an older server keeps the old lands, as everyone's games must agree.
+
 Worlds saved before version 17 load as they were. Parts of the world you haven't changed are generated
 afresh, so new biomes, saltpetre and lava pools can appear there. Likewise, worlds from before version 18
 grow flowers, berry bushes and dungeons in the parts you haven't changed.
@@ -1616,7 +1640,15 @@ see you hanging under it.
 Night creatures come out in the dark: on the surface at night, and in caves at any time, but never where torches
 light the ground. **Gloomlings** are quick shadow imps, **mossbacks** are slow, hard-hitting stone golems, and
 **thornspitters** keep their distance and spit thorns. Fight them by tapping (an axe hits hardest) or with the bow;
-they drop coal, cobblestone or arrows. Caught in daylight, they dissolve. Four difficulty levels in the ☰ menu:
+they drop coal, cobblestone or arrows. Caught in daylight, they dissolve.
+
+The new lands have creatures of their own. **Bog lurkers** come out of the swamps at night: squat, dripping
+heaps of mud whose blows leave your legs clogged and slow for a few seconds (they drop mud and cattails).
+**Cinder moths** flutter out on any night, anywhere, and torch light doesn't keep them away: it draws them, and
+if you stand in the light they come for you from far off. They're weak and drop string. In the **red canyons**,
+**scuttlers** sit curled up among the rocks as boulders, by day as well as by night, until you come within a few
+blocks; then they unfold six legs and run at you, and curl up again once they lose you. They don't dissolve in
+daylight, and drop terracotta and flint. Four difficulty levels in the ☰ menu:
 **Peaceful** (they roam but only fight back if you attack them), **Worrying** (easy), **Scary** (hard) and
 **Terrifying** (nightmare).
 
@@ -1977,7 +2009,7 @@ of the trade panel, in green, with **Accept**. You can take on three at a time.
 | 📦 Delivery | Take a **parcel** to another village 100-600 blocks away, and hand it to any villager there | 3 coins + 1 for every 40 blocks; reputation in both villages |
 | 🔎 Lost heirloom | Find a villager's **silver locket**, **pocket watch** or **signet ring**, lost at a ruin or a shipwreck nearby (walk, or swim, up to the spot), and bring it back | 5 coins + 1 for every 40 blocks, and a skill book |
 | 🧺 Big order | Bring a lot of one thing: 128 cobblestone, 64 logs, 16 iron ingots, 48 wheat... | 8-14 coins |
-| ⚔ Hunt | Defeat some of the creatures troubling the village: gloomlings, thornspitters, mossbacks or cave spiders (not in peaceful) | 4 coins + 2-4 a creature |
+| ⚔ Hunt | Defeat some of the creatures troubling the village: gloomlings, thornspitters, mossbacks, cave spiders or cinder moths (not in peaceful) | 4 coins + 2-4 a creature |
 
 - Hand a job in at the village it's for (a delivery at the village it goes to), from the trade panel of any villager.
   Finishing one also earns the village's good opinion.

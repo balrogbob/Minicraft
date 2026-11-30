@@ -23,7 +23,7 @@ function rng(seed) {
 }
 const pickOf = (r, a) => a[Math.floor(r() * a.length)];
 
-export const HUNT_KINDS = { gloomling: ['gloomling', 'gloomlings', 6], thornspitter: ['thornspitter', 'thornspitters', 4], mossback: ['mossback', 'mossbacks', 2], spider: ['cave spider', 'cave spiders', 5] };
+export const HUNT_KINDS = { gloomling: ['gloomling', 'gloomlings', 6], thornspitter: ['thornspitter', 'thornspitters', 4], mossback: ['mossback', 'mossbacks', 2], spider: ['cave spider', 'cave spiders', 5], moth: ['cinder moth', 'cinder moths', 4] };
 const HUNT_WHY = {
   gloomling: 'Gloomlings have been creeping round the houses at night',
   thornspitter: 'Thornspitters keep shooting at the shepherds',

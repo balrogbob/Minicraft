@@ -15,6 +15,7 @@ import {
   LIGHTHOUSE_LAMP, PAINTED_PLANKS, COLORS, LADDER, FENCE, CLAY_BRICKS,
   SEA_BRICK, SEA_LANTERN, VAULT_GATE, SKY_STONE, LEVER, PRESSURE_PLATE, dyedWool,
   CORAL, CORAL_FAN, SEA_GRASS, KELP,
+  TERRACOTTA, TERRA_COL, MUD, DRY_GRASS, RED_SAND, CATTAIL, FERN, TOADSTOOL, DRY_BUSH, DRY_TUFT, HANGING_MOSS, LILY_PAD,
 } from './blocks.js';
 import { planVillage, stampVillage, villageCovers, fitSize, SIZE_ORDER, SIZE_CHANCE, VILLAGE_SIZES } from './villages.js';
 
@@ -122,7 +123,17 @@ function hash3(seed, x, y, z) {
 const CAVE_SCALE_XZ = 1 / 28, CAVE_SCALE_Y = 1 / 16;
 const CAVE_THRESHOLD = 0.0045; // a cell is tunnel where two noise fields are both near zero
 const TREE_CHANCE = 0.014;
-const MARGIN = 3;
+// (gaps A) the new trees' crowns: [height above the trunk's top, reach, the most (dx² + dz²) leaves go to]
+const TREE_SHAPES = {
+  forest: [[-4, 3, 8], [-3, 3, 9], [-2, 3, 9], [-1, 3, 8], [0, 2, 5], [1, 1, 2]],
+  swamp: [[-1, 3, 9], [0, 3, 8], [1, 2, 4]],
+  steppe: [[0, 1, 1], [1, 3, 5]], // (within LEAF_REACH of the trunk, through leaves)
+};
+// (gaps A) the stripes in a red canyon's walls, by height
+const CANYON_BANDS = [TERRACOTTA, TERRA_COL + 3, TERRA_COL + 3, TERRACOTTA, TERRA_COL + 0, TERRACOTTA, TERRA_COL + 2, TERRA_COL + 2,
+  TERRACOTTA, TERRA_COL + 4, TERRACOTTA, TERRACOTTA, TERRA_COL + 3, TERRA_COL + 0, TERRA_COL + 2, TERRACOTTA];
+const TREE_SHARE = { forest: 4, swamp: 1.6, steppe: 0.3 }; // (gaps A) how many trees a land has, against the green land's
+const MARGIN = 4; // (gaps A: 4, for the wider trees of the new lands)
 // Pockets of gravel in the rock are rolled after the ores (so they didn't move any ore).
 const VEIN_KINDS = [...ORES, { id: GRAVEL, y: [4, 52], chance: 0.02, big: true }];
 const DUNGEON_CHANCE = 0.025; // chunks with a dungeon room deep underground
@@ -172,6 +183,52 @@ export class Generator {
     // 2: new villages, except where the regions in `oldRegions` (explored before v50) need the old ones kept.
     this.villageLayout = 1;
     this.oldRegions = new Set();
+    // (gaps A) the new lands: swamps and old forests in the green land, the steppe on its dry warm side, red
+    // canyons in the deserts. 2: everything (worlds made since); 1: their ground, plants and trees, but not their
+    // shapes (so an older world's hills stay where they were), and nothing new in `biomeOld` (the regions explored
+    // before); 0: none of it (a world played on an older server).
+    this.wet = makePerlin(mulberry32(seed ^ 0x7e3a91d5));
+    this.mesa = makePerlin(mulberry32(seed ^ 0x2b8f6a13));
+    this.biomeLayout = 2;
+    this.biomeOld = new Set();
+  }
+
+  // (gaps A) Set which lands a world has (see biomeLayout): before any chunk is made.
+  setBiomeLayout(layout, old = []) {
+    this.biomeLayout = layout === 2 ? 2 : layout === 1 ? 1 : 0;
+    this.biomeOld = new Set(old);
+    for (const m of [this.villages, this.villagesV1, this.villageCands, this.villageHeads]) m.clear(); // (heights can change)
+  }
+  // The land a column is in: 'swamp', 'forest', 'steppe', 'canyon', or the climate (biomeAt) where it's none of those.
+  landAt(x, z) {
+    const t = this.temp(x / 360, z / 360, 2);
+    const climate = t < -0.2 ? 'tundra' : t > 0.2 ? 'desert' : 'temperate';
+    if (!this.biomeLayout || climate === 'tundra' || (this.biomeOld.size && this.biomeOld.has((x >> 6) * 4096 + (z >> 6)))) return climate;
+    const f = this.wet(x / 210 + 400, z / 210 - 300, 2);
+    if (climate === 'desert') return f < -0.1 ? 'canyon' : 'desert';
+    const w = this.wet(x / 260, z / 260, 2);
+    if (w > 0.22) return 'swamp';
+    if (f > 0.2) return 'forest';
+    if (w < -0.2 && t > -0.05 && t <= 0.1) return 'steppe';
+    return 'temperate';
+  }
+  // How a land reshapes the ground (biomeLayout 2): swamps settle flat and low, with pools; canyons rise in
+  // terraced mesas. Weighed in gently at their edges, so there are no walls where they start.
+  landShape(x, z, h) {
+    const t = this.temp(x / 360, z / 360, 2);
+    if (t > 0.2) { // (canyons)
+      const c = smoothstep((t - 0.2) / 0.05) * smoothstep((-0.1 - this.wet(x / 210 + 400, z / 210 - 300, 2)) / 0.1);
+      if (c <= 0 || h <= SEA_LEVEL + 1) return h;
+      const m = this.mesa(x / 64, z / 64, 3);
+      const rise = (TALL ? 40 : 18) * c * smoothstep((m - 0.02) / 0.08);
+      return h + Math.floor(rise / 4) * 4;
+    }
+    if (t < -0.17) return h;
+    const s = smoothstep((this.wet(x / 260, z / 260, 2) - 0.22) / 0.1) * smoothstep((0.2 - t) / 0.03) * smoothstep((t + 0.2) / 0.03);
+    if (s <= 0 || h < SEA_LEVEL - 3 || h > SEA_LEVEL + 22) return h;
+    const flat = SEA_LEVEL + 1.1 + this.n2(x / 9 + 70, z / 9, 1) * 2.4; // (dips below the sea fill as pools)
+    const k = s * smoothstep((SEA_LEVEL + 22 - h) / 10);
+    return Math.round(h + (flat - h) * k);
   }
 
   // How far (0 = right in the middle) a column is from the centre line of a river.
@@ -187,6 +244,19 @@ export class Generator {
     return t < -0.2 ? 'tundra' : t > 0.2 ? 'desert' : 'temperate'; // about a sixth of the world each
   }
 
+  // The land a column's ground and plants belong to: as landAt, but a swamp's higher ground is forest.
+  surfaceLand(x, z, h) { const l = this.landAt(x, z); return l === 'swamp' && h > SEA_LEVEL + 5 ? 'forest' : l; }
+
+  // The block on top of a column of height h, as generateChunk first makes it (water over the sea bed).
+  topAt(x, z, h) {
+    const biome = this.biomeAt(x, z), land = this.surfaceLand(x, z, h);
+    if (h < SEA_LEVEL) return biome === 'tundra' ? ICE : WATER;
+    if (land === 'swamp') return this.beds(x / 7 + 40, z / 7, 1) > 0.12 ? MUD : GRASS;
+    if (land === 'canyon') return RED_SAND;
+    if (h <= SEA_LEVEL + 1 || biome === 'desert') return SAND;
+    return h >= SNOW_LINE ? SNOW : biome === 'tundra' ? SNOW_GRASS : land === 'steppe' ? DRY_GRASS : GRASS;
+  }
+
   // Surface height of a column.
   height(x, z) {
     // "continent" noise decides land vs. lakes/sea; hills and mountains only rise on land
@@ -197,6 +267,7 @@ export class Generator {
     let h = Math.round(SEA_LEVEL + 4 + land + detail + mountain);
     // (v44) in tall worlds the open sea, far from land, falls away into deep ocean
     if (TALL && cont < -0.17) h -= Math.round(smoothstep((-0.17 - cont) / 0.16) * 30);
+    if (this.biomeLayout === 2) h = this.landShape(x, z, h);
     // rivers carve a valley down to just below sea level, with sloping banks
     if (h > SEA_LEVEL - 3) {
       const r = this.riverAt(x, z);
@@ -266,12 +337,15 @@ export class Generator {
   // Trunk height of a tree rooted at column (x, z), or 0 for no tree.
   treeAt(x, z, hAt) {
     if (x < 3 || z < 3 || x >= WORLD_SIZE - 3 || z >= WORLD_SIZE - 3) return 0;
-    if (hash3(this.seed, x, 1001, z) >= TREE_CHANCE) return 0;
-    const biome = this.biomeAt(x, z);
-    if (biome === 'desert' || (biome === 'tundra' && hash3(this.seed, x, 1003, z) < 0.6)) return 0;
+    const roll = hash3(this.seed, x, 1001, z);
+    if (roll >= TREE_CHANCE * 4) return 0;
+    const land = this.landAt(x, z);
+    if (roll >= TREE_CHANCE * (TREE_SHARE[land] ?? 1)) return 0;
+    if (land === 'desert' || land === 'canyon' || (land === 'tundra' && hash3(this.seed, x, 1003, z) < 0.6)) return 0;
     const h = hAt(x, z);
-    if (h <= SEA_LEVEL + 1) return 0; // sand, not grass
-    const trunk = 4 + Math.floor(hash3(this.seed, x, 1002, z) * 3);
+    if (h <= SEA_LEVEL + (land === 'swamp' ? 0 : 1)) return 0; // sand, not grass
+    const tr = hash3(this.seed, x, 1002, z);
+    const trunk = land === 'forest' ? 7 + Math.floor(tr * 4) : land === 'steppe' ? 3 + Math.floor(tr * 2) : land === 'swamp' ? 4 + Math.floor(tr * 2) : 4 + Math.floor(tr * 3);
     if (h + trunk + 2 >= H || this.caveAt(x, h, z, hAt)) return 0;
     return trunk;
   }
@@ -325,20 +399,26 @@ export class Generator {
     for (let lz = 0; lz < CHUNK; lz++) for (let lx = 0; lx < CHUNK; lx++) {
       const x = x0 + lx, z = z0 + lz, h = hAt(x, z);
       const sandy = h <= SEA_LEVEL + 1;
-      const biome = this.biomeAt(x, z);
+      const biome = this.biomeAt(x, z), land = this.surfaceLand(x, z, h);
       const lake = this.cavern(x / 90, z / 90, 2) > 0.3;
+      const mud = land === 'swamp' && this.beds(x / 7 + 40, z / 7, 1) > 0.12;
+      const band = land === 'canyon' ? Math.floor(this.mesa(x / 40 + 90, z / 40, 1) * 3) : 0; // (the bands wander up and down a little)
       for (let y = 0; y <= h; y++) {
         let id;
         if (y === 0) id = BEDROCK;
         else if (y < h - 3) {
           id = y < h - 5 && hash3(this.seed, x, y, z) < 0.012 ? COAL_ORE : STONE;
           if (id === STONE && y < h - 4) id = oreAt(x, y, z, lx, lz) || STONE;
-          if (biome === 'desert' && id === STONE && y >= h - 8) id = SANDSTONE;
+          if (biome === 'desert' && id === STONE && y >= h - 8) id = land === 'canyon' ? CANYON_BANDS[(y + band + 64) % CANYON_BANDS.length] : SANDSTONE;
+          if (land === 'canyon' && id === STONE && y >= h - 18 && y > SEA_LEVEL - 4) id = CANYON_BANDS[(y + band + 64) % CANYON_BANDS.length];
         }
-        else if (sandy) id = h < SEA_LEVEL ? this.bedAt(x, z, h) : SAND;
+        else if (land === 'swamp' && h >= SEA_LEVEL) id = y < h ? (mud ? MUD : DIRT) : mud ? MUD : GRASS;
+        else if (land === 'swamp' && y >= h - 1) id = MUD; // (a muddy bottom to its pools)
+        else if (sandy) id = h < SEA_LEVEL ? this.bedAt(x, z, h) : land === 'canyon' ? RED_SAND : SAND;
+        else if (land === 'canyon') id = y === h ? RED_SAND : CANYON_BANDS[(y + band + 64) % CANYON_BANDS.length];
         else if (biome === 'desert') id = y === h - 3 ? SANDSTONE : SAND;
         else if (y < h) id = DIRT;
-        else id = h >= SNOW_LINE ? SNOW : biome === 'tundra' ? SNOW_GRASS : GRASS;
+        else id = h >= SNOW_LINE ? SNOW : biome === 'tundra' ? SNOW_GRASS : land === 'steppe' ? DRY_GRASS : GRASS;
         if (y > 0 && this.caveAt(x, y, z, hAt)) id = lake && y <= CAVE_LAKE_LEVEL ? WATER : y <= LAVA_LEVEL ? LAVA : AIR;
         data[localIndex(lx, y, lz)] = id;
       }
@@ -361,9 +441,9 @@ export class Generator {
     const inside = (x, z) => x >= x0 && z >= z0 && x < x0 + CHUNK && z < z0 + CHUNK;
     const trees = [];
     const towns = this.villagesOver(cx, cz); // (v50) no trees in the streets and gardens of new villages
-    for (let z = z0 - 2; z < z0 + CHUNK + 2; z++) for (let x = x0 - 2; x < x0 + CHUNK + 2; x++) {
+    for (let z = z0 - 3; z < z0 + CHUNK + 3; z++) for (let x = x0 - 3; x < x0 + CHUNK + 3; x++) {
       const trunk = this.treeAt(x, z, hAt);
-      if (trunk && !(towns.length && towns.some((v) => villageCovers(v, x, z)))) trees.push([x, z, hAt(x, z), trunk]);
+      if (trunk && !(towns.length && towns.some((v) => villageCovers(v, x, z)))) trees.push([x, z, hAt(x, z), trunk, this.landAt(x, z)]);
     }
     // trunks first, then leaves (which only fill air), so overlapping trees agree in every chunk
     for (const [x, z, h, trunk] of trees) {
@@ -371,8 +451,20 @@ export class Generator {
       data[localIndex(x, h, z)] = DIRT;
       for (let y = 1; y <= trunk; y++) data[localIndex(x, h + y, z)] = LOG;
     }
-    for (const [x, z, h, trunk] of trees) {
+    const leafAt = (lx, y, lz, leaf) => { if (inside(lx, lz) && y < H) { const i = localIndex(lx, y, lz); if (data[i] === AIR) data[i] = leaf; } };
+    for (const [x, z, h, trunk, land] of trees) {
       const top = h + trunk;
+      // (gaps A) the new lands' trees: tall old forest trees, wide swamp trees, flat-topped thorn trees on the steppe
+      if (land === 'forest' || land === 'swamp' || land === 'steppe') {
+        const shape = TREE_SHAPES[land];
+        for (const [dy, r, round] of shape) for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
+          const y = top + dy, d2 = dx * dx + dz * dz;
+          if (d2 > round) continue;
+          if (d2 === round && hash3(this.seed, x + dx, y + 2000, z + dz) < 0.5) continue;
+          leafAt(x + dx, y, z + dz, LEAVES);
+        }
+        continue;
+      }
       // a few temperate trees are fruit trees: apple, cherry or orange
       const fk = this.biomeAt(x, z) === 'temperate' && hash3(this.seed ^ 0x51f7a3c9, x, 3, z) < FRUIT_TREE_CHANCE ? Math.floor(hash3(this.seed ^ 0x51f7a3c9, x, 4, z) * FRUITS.length) : -1;
       // (v33) in the warmest green land, by the deserts, some trees are cocoa trees
@@ -387,6 +479,21 @@ export class Generator {
           if (corner && (y === top + 1 || hash3(this.seed, lx, y + 2000, lz) < 0.5)) continue;
           const i = localIndex(lx, y, lz);
           if (data[i] === AIR) data[i] = leaf;
+        }
+      }
+    }
+
+    // (gaps A) moss hanging in strands from the edges of swamp trees
+    for (const [x, z, h, trunk, land] of trees) {
+      if (land !== 'swamp') continue;
+      for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) {
+        const mx = x + dx, mz = z + dz, d2 = dx * dx + dz * dz;
+        if (d2 < 4 || d2 > 9 || !inside(mx, mz) || hash3(this.seed ^ 0x3a5f, mx, 7, mz) >= 0.35) continue;
+        const len = 1 + Math.floor(hash3(this.seed ^ 0x3a5f, mx, 8, mz) * 3);
+        for (let k = 1; k <= len; k++) {
+          const i = localIndex(mx - x0, h + trunk - 1 - k, mz - z0);
+          if (data[i] !== AIR || data[localIndex(mx - x0, h + trunk - k, mz - z0)] === AIR) break;
+          data[i] = HANGING_MOSS;
         }
       }
     }
@@ -406,8 +513,33 @@ export class Generator {
     // wild plants: patches of ripe wheat on lowland grass, sugar cane on shores right next to water
     for (let lz = 0; lz < CHUNK; lz++) for (let lx = 0; lx < CHUNK; lx++) {
       const x = x0 + lx, z = z0 + lz, h = hAt(x, z);
-      if (h + 1 >= H || data[localIndex(lx, h + 1, lz)] !== AIR) continue;
+      if (h + 1 >= H) continue;
+      // (gaps A) the new lands' plants
+      const land = this.biomeLayout ? this.surfaceLand(x, z, h) : '', roll = hash3(this.seed ^ 0x6c1f, x, 51, z);
+      if (land === 'swamp' && h < SEA_LEVEL && h >= SEA_LEVEL - 3 && data[localIndex(lx, SEA_LEVEL, lz)] === WATER && data[localIndex(lx, SEA_LEVEL + 1, lz)] === AIR) {
+        if (roll < 0.1) data[localIndex(lx, SEA_LEVEL + 1, lz)] = LILY_PAD; // (on the still pools)
+        continue;
+      }
+      if (data[localIndex(lx, h + 1, lz)] !== AIR) continue;
       const top = data[localIndex(lx, h, lz)];
+      const plant = (id) => { data[localIndex(lx, h + 1, lz)] = id; };
+      if (land === 'swamp' && (top === GRASS || top === MUD) && h <= SEA_LEVEL + 1 &&
+        (hAt(x + 1, z) < SEA_LEVEL || hAt(x - 1, z) < SEA_LEVEL || hAt(x, z + 1) < SEA_LEVEL || hAt(x, z - 1) < SEA_LEVEL)) {
+        if (roll < 0.45) plant(CATTAIL); // (reeds along the water's edge)
+        continue;
+      }
+      if (land === 'forest' && top === GRASS) {
+        if (roll < 0.12 && this.plants(x / 11 + 800, z / 11, 1) > -0.1) { plant(FERN); continue; }
+        if (roll > 0.988) { plant(TOADSTOOL); continue; }
+      } else if (land === 'swamp' && top === GRASS && roll < 0.04) { plant(FERN); continue; }
+      else if (land === 'swamp' && top === MUD && roll > 0.99) { plant(TOADSTOOL); continue; }
+      else if (land === 'steppe' && top === DRY_GRASS) {
+        if (roll < 0.14) { plant(DRY_TUFT); continue; }
+        if (roll > 0.994) { plant(DRY_BUSH); continue; }
+      } else if (land === 'canyon' && top === RED_SAND && h >= SEA_LEVEL + 2) {
+        if (roll < 0.012) { plant(DRY_BUSH); continue; }
+        if (roll > 0.996) { for (let k = 1; k <= 2 && h + k < H; k++) data[localIndex(lx, h + k, lz)] = CACTUS; continue; }
+      }
       if (top === SAND && h >= SEA_LEVEL + 2 && hash3(this.seed, x, 3004, z) < 0.006 && this.biomeAt(x, z) === 'desert') {
         const tall = 1 + Math.floor(hash3(this.seed, x, 3005, z) * 3);
         for (let k = 1; k <= tall && h + k < H; k++) data[localIndex(lx, h + k, lz)] = CACTUS;

@@ -53,6 +53,7 @@ export const ACHIEVEMENTS = [
   { id: 'butcher', icon: '🍖', name: 'Farm to Table', about: 'Butcher a pig or a chicken you raised.' },
   { id: 'chocolate', icon: '🍫', name: 'Chocolatier', about: 'Knock chocolate bars out of a mould.' },
   { id: 'demolition', icon: '💥', name: 'Controlled Demolition', about: 'Set off demolition charges with a detonator.' },
+  { id: 'lands', icon: '🧭', name: 'Wanderer', about: 'Set foot in a swamp, an old forest, the steppe and a red canyon.' },
 ];
 
 export const ACHIEVEMENT_IDS = new Set(ACHIEVEMENTS.map((a) => a.id));

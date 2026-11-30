@@ -64,6 +64,7 @@ import { ACHIEVEMENTS, ACHIEVEMENT_IDS } from './achievements.js';
 import { GUIDE, GOALS, chapterOpen, goalItem, goalShown } from './guidebook.js';
 import { SKILLS, SKILL, MAX_LEVEL, xpToNext, perk, gain, hungerSaving, loadSkills, STATION_SKILL, STATION_PERKS } from './skills.js';
 import { CRATED } from './blocks.js';
+import { LILY_PAD } from './blocks.js';
 import { SKILL_BOOK_OF, skillBookFor, PARCEL, HEIRLOOMS, SIGNPOST, WAGON, WAGON_FRONT, BIG_WAGON, BIG_WAGON_PARTS, VEG_STEW, PORK_PIE, TAVERN_COUNTER, BARREL, FENCE, isOre, COAL_ORE, SALTPETRE_ORE, CACTUS } from './blocks.js';
 import { questOffers, questTarget, loadQuest, periodOf, MAX_QUESTS, HUNT_KINDS, QUEST_DAYS, taleFor, taleStep, loadTale, bountyOffers } from './quests.js';
 import { MobManager, DIFFICULTY, DIFFICULTY_ORDER, SPECIES, JOB_NAMES, villageFolk, CHILD_TIME, creatureModel } from './mobs.js';
@@ -441,6 +442,7 @@ const difficulty = () => DIFFICULTY[settings.difficulty] ?? DIFFICULTY.worrying;
 // How hard each thing in your hand hits a creature (bare hand: 2). Creatures have 10-30 health.
 const WEAPON_DAMAGE = { [WOOD_SHOVEL]: 3, [STONE_SHOVEL]: 4, [WOOD_PICK]: 3, [STONE_PICK]: 4, [WOOD_AXE]: 4, [STONE_AXE]: 6 };
 let lastSwing = 0; // time of the last swing at a creature (a short pause between swings, in real time)
+let miredUntil = 0; // (gaps A) slowed by a bog lurker's mud until then (performance.now())
 
 // A creature's hit knocks you back away from it.
 mobs.onHurtPlayer = (amount, cause, from, kind) => {
@@ -450,6 +452,7 @@ mobs.onHurtPlayer = (amount, cause, from, kind) => {
     toast('The spider\'s bite poisoned you!', 1800);
     renderHealth();
   }
+  if (SPECIES[kind]?.mires && !shieldBlocks(from, 0)) { miredUntil = performance.now() + SPECIES[kind].mires * 1000; toast('The bog lurker\'s mud clings to your legs!', 1600); } // (gaps A)
   const dx = player.pos.x - from.x, dz = player.pos.z - from.z, len = Math.hypot(dx, dz) || 1;
   player.kx = (dx / len) * 7; player.kz = (dz / len) * 7;
   if (player.onGround) player.vel.y = 4.5;
@@ -779,6 +782,7 @@ async function startWorld(save, opts = {}) {
   const seed = save?.seed ?? newSeed();
   world = new World(seed, store, save ? !!save.tall : true); // (v43: new worlds are tall; older saves stay classic)
   world.generator.setVillageLayout(...villageLayoutFor(save));
+  world.generator.setBiomeLayout(...biomeLayoutFor(save));
   farLand.setGenerator(world.generator);
   world.onError = reportError;
   // leaves falling from a tree you just cut drop their saplings and sticks to you, if you're nearby
@@ -891,6 +895,7 @@ async function startWorld(save, opts = {}) {
   creative = !!(save ? save.creative : opts.creative);
   player.flying = creative && !!save?.flying;
   achieved = new Set((Array.isArray(save?.achievements) ? save.achievements : []).filter((a) => ACHIEVEMENT_IDS.has(a)));
+  landsSeen = new Set((Array.isArray(save?.lands) ? save.lands : []).filter((l) => LAND_NOTES[l]));
   guideDone = new Set((Array.isArray(save?.guidebook?.done) ? save.guidebook.done : []).filter((g) => GOAL_IDS.has(g)));
   guideClaimed = new Set((Array.isArray(save?.guidebook?.claimed) ? save.guidebook.claimed : []).filter((g) => guideDone.has(g)));
   skills = loadSkills(save?.skills);
@@ -973,13 +978,28 @@ function villageLayoutFor(save) {
   if (save.mpWorld !== undefined) return [save.villages === 2 ? 2 : 1, []];
   if (save.villages === 2) return [2, Array.isArray(save.oldRegions) ? save.oldRegions.filter(Number.isFinite) : []];
   if (save.villages === 1 || !Array.isArray(save.explored) || save.explored.length >= 39000) return [1, []];
+  return [2, exploredRegions(save)];
+}
+// Every 64-block region (4 x 4 chunks) with a chunk the map has seen, or a chunk that's been changed.
+function exploredRegions(save) {
   const old = new Set();
   for (const k of [...save.explored, ...store.keys]) {
     if (!Number.isFinite(k)) continue;
     const cx = Math.floor(k / WORLD_CHUNKS), cz = k % WORLD_CHUNKS;
-    old.add((cx >> 2) * 4096 + (cz >> 2)); // (a village region is 4 x 4 chunks)
+    old.add((cx >> 2) * 4096 + (cz >> 2));
   }
-  return [2, [...old]];
+  return [...old];
+}
+// (gaps A) Which of the new lands a world has: [layout, old regions] for Generator.setBiomeLayout. New worlds have
+// them all. A world made before them gets their ground, plants and trees (but not their new hills and hollows)
+// in land nobody has been to; one played on an older server, none of it.
+function biomeLayoutFor(save) {
+  if (!save) return [2, []];
+  if (save.mpWorld !== undefined) return [save.biomes === 2 ? 2 : 0, []];
+  if (save.biomes === 2) return [2, []];
+  if (save.biomes === 1) return [1, Array.isArray(save.biomeOld) ? save.biomeOld.filter(Number.isFinite) : []];
+  if (save.biomes === 0 || !Array.isArray(save.explored) || save.explored.length >= 39000) return [0, []];
+  return [1, exploredRegions(save)];
 }
 
 function saveGame() {
@@ -990,6 +1010,7 @@ function saveGame() {
     seed: world.seed,
     ...(world.tall ? { tall: true } : {}),
     villages: g.villageLayout, ...(g.villageLayout === 2 && g.oldRegions.size ? { oldRegions: [...g.oldRegions] } : {}),
+    biomes: g.biomeLayout, ...(g.biomeLayout === 1 && g.biomeOld.size ? { biomeOld: [...g.biomeOld] } : {}),
     ...(activeSlot === MP_SLOT ? { mpWorld: net.worldId } : {}),
     inv: inventory.serialize(),
     player: { x: player.pos.x, y: player.pos.y, z: player.pos.z, yaw: player.yaw, pitch: player.pitch },
@@ -1025,7 +1046,7 @@ function saveGame() {
     time: sky.time,
     creative,
     flying: player.flying,
-    achievements: [...achieved],
+    achievements: [...achieved], lands: [...landsSeen],
     guidebook: { done: [...guideDone], claimed: [...guideClaimed] },
     skills,
     explored: worldMap.serialize(),
@@ -1193,7 +1214,7 @@ function updateHunger(dt) {
     (effects.fed > 0 ? 0.5 : 1) * (ailments.heat >= 1 ? 2 : 1) * (1 - skillHunger); // (v49: you tire less as your skills grow)
   hunger = Math.max(0, hunger - rate * dt);
   // starving: you can only stagger along until you eat something; the cold slows you too
-  player.speedMul = (hunger <= 0 ? 0.45 : 1) * (ailments.chill >= 1 ? 0.7 : 1) * (effects.swift > 0 ? 1.3 : 1);
+  player.speedMul = (hunger <= 0 ? 0.45 : 1) * (ailments.chill >= 1 ? 0.7 : 1) * (effects.swift > 0 ? 1.3 : 1) * (performance.now() < miredUntil ? 0.55 : 1);
   if (hunger <= 0 && !starvingWarned) { starvingWarned = true; toast('You\'re starving! Eat something to get your strength back.', 4000); }
   if (hunger > 2) starvingWarned = false;
   renderHunger();
@@ -4181,6 +4202,17 @@ function putVehicle(kind, chest = false, fast = false) {
   sound.place('wood');
   return true;
 }
+// (gaps A) a lily pad floats on the water you look at
+function floatLily() {
+  const w = waterInSight();
+  if (!w) { toast('Float a lily pad on still water', 1500); return; }
+  let y = w[1];
+  while (world.isWater(w[0], y + 1, w[2])) y++;
+  if (world.get(w[0], y + 1, w[2]) !== AIR) return;
+  world.setBlock(w[0], y + 1, w[2], LILY_PAD);
+  inventory.consumeHeld();
+  sound.place('grass');
+}
 function boardVehicle(v) {
   if (vehicles.list.some((o) => o !== v && o === boarded)) return;
   boarded = v;
@@ -4388,6 +4420,7 @@ function placeInner() {
   }
   if (targetVehicle) { if (targetVehicle.v.store && controls.down) openBoatChest(targetVehicle.v); else boardVehicle(targetVehicle.v); return; }
   if (held && ITEMS[held.id]?.vehicle && putVehicle(ITEMS[held.id].vehicle, ITEMS[held.id].chest, ITEMS[held.id].fast)) { inventory.consumeHeld(); return; }
+  if (held?.id === LILY_PAD) { floatLily(); return; }
   if (held?.id === ZIP_LINE && target?.id === ZIP_POST) { linkZip(target.x, target.y, target.z); return; }
   if (held?.id === GRAPPLE && target?.id === ZIP_POST) { startZip(target.x, target.y, target.z); return; }
   if (held?.id === CABLE_CAR && target?.id === ZIP_POST) { startZip(target.x, target.y, target.z, true); return; }
@@ -5370,11 +5403,13 @@ function dropUnsupported(x, y, z) {
   }
   for (let ty = y + 1; ty < H; ty++) {
     const id = world.get(x, ty, z);
-    if (!isWheat(id) && id !== SUGAR_CANE && id !== SAPLING && !isFlower(id) && id !== BERRY_BUSH && id !== BERRY_BUSH + 1) break;
+    if (!isWheat(id) && id !== SUGAR_CANE && id !== SAPLING && !isFlower(id) && id !== BERRY_BUSH && id !== BERRY_BUSH + 1 && !BLOCKS[id]?.wildPlant) break;
     for (const [d, n] of dropsFor(id, 0)) inventory.add(d, n);
     world.setBlock(x, ty, z, AIR);
     if (id !== SUGAR_CANE) break;
   }
+  // (gaps A) a strand of moss hanging from it comes down with it
+  for (let ty = y - 1; ty > 0 && BLOCKS[world.get(x, ty, z)]?.hung === 'ceiling'; ty--) world.setBlock(x, ty, z, AIR);
 }
 
 // ---------- multiplayer (v38) ----------
@@ -5456,6 +5491,7 @@ async function mpWelcome(m) {
     save = { seed: m.seed, mpWorld: m.world, ...(m.tall ? { tall: true } : {}) };
   }
   save.villages = m.villages === 2 ? 2 : 1; // (v50: new villages, if the server's world was made for them)
+  save.biomes = m.biomes === 2 ? 2 : 0; // (gaps A: the new lands, likewise)
   worldReady = false;
   activeSlot = MP_SLOT; store.setSlot(MP_SLOT);
   pendingEdits.clear();
@@ -6115,7 +6151,25 @@ function tickProgress(dt) {
   if (player.pos.y > SNOW_LINE) achieve('peak'); // (v43: where the snow starts, in either kind of world)
   if (startPos && Math.hypot(player.pos.x - startPos.x, player.pos.z - startPos.z) > 1000) achieve('far');
   if (day >= 7) achieve('week');
+  tickLands();
   tickGuidebook();
+}
+
+// (gaps A) The first time you come into each of the new lands, a word about it; all four for "Wanderer".
+const LAND_NOTES = {
+  swamp: '🌿 A swamp: still pools, reeds and mud, and moss hanging from the trees. Bog lurkers wade out of it at night.',
+  forest: '🌲 An old forest: great dark trees, with ferns and toadstools underneath. Deer like it here.',
+  steppe: '🌾 The steppe: dry golden grass and flat-topped thorn trees, where horses and buffalo run in herds.',
+  canyon: '🏜 A red canyon: mesas of banded terracotta. Mind the rocks, as some of them are scuttlers.',
+};
+let landsSeen = new Set();
+function tickLands() {
+  const x = Math.floor(player.pos.x), z = Math.floor(player.pos.z), g = world.generator;
+  const land = g.surfaceLand(x, z, g.height(x, z));
+  if (!LAND_NOTES[land] || landsSeen.has(land)) return;
+  landsSeen.add(land);
+  toast(LAND_NOTES[land], 5000);
+  if (Object.keys(LAND_NOTES).every((l) => landsSeen.has(l))) achieve('lands');
 }
 
 // ---------- guide ----------

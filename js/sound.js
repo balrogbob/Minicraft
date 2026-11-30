@@ -450,6 +450,18 @@ export class Sound {
     } else if (kind === 'beetle') {
       // a dry clicking
       for (const delay of [0, 0.06, 0.12]) setTimeout(() => this.noiseBurst({ type: 'bandpass', freq: 3200, q: 4, dur: 0.025, vol: 0.12 * gain }, 1, 1), delay * 1000);
+    } else if (kind === 'boglurker') {
+      // (gaps A) a deep wet croak, and a gurgle
+      const f = hurt ? p(120, 140) : p(70, 85);
+      this.voice({ type: 'square', from: f, to: f * 0.6, dur: hurt ? 0.25 : 0.55, vol: 0.3 * gain, freq: 380, q: 4, attack: 0.03, vibrato: 30 });
+      this.noiseBurst({ type: 'lowpass', freq: 500, q: 2, dur: 0.35, vol: 0.3 * gain }, 1, 1);
+    } else if (kind === 'moth') {
+      // a soft dusty flutter
+      for (let i = 0; i < (hurt ? 2 : 5); i++) setTimeout(() => this.ready && this.noiseBurst({ type: 'bandpass', freq: 900, q: 1.5, dur: 0.04, vol: 0.12 * gain }, 1, 1), i * 35);
+    } else if (kind === 'scuttler') {
+      // stone grating on stone, and the tick of many feet
+      this.noiseBurst({ type: 'bandpass', freq: 600, q: 1.2, dur: hurt ? 0.2 : 0.4, vol: 0.35 * gain }, 1, 1);
+      for (let i = 0; i < 4; i++) setTimeout(() => this.ready && this.noiseBurst({ type: 'highpass', freq: 3000, q: 2, dur: 0.02, vol: 0.2 * gain }, 1, 1), 120 + i * 50);
     }
   }
 

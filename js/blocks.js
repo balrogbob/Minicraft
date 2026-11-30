@@ -263,6 +263,7 @@ function block(id, o) {
     screen: o.screen ?? null, // v46: 'mirror' | 'camera' | 'monitor' (see screens.js)
     hung: o.hung ?? null, // v46: 'wall': falls off when the block behind it goes; 'floor': ...the block under it
     tilt: o.tilt ?? 0, // v46: how far a camera looks down (0..2)
+    wildPlant: !!o.wildPlant, onWater: !!o.onWater, // (gaps A) wild plants of the new lands; a plant that floats on water
   };
 }
 
@@ -3645,3 +3646,31 @@ for (let f = 0; f < 4; f++) {
     model: rotateModel(COUNTER_MODEL, f), boxes: [[0, 0, 0, 16, 14, 16]], facing: f, variantOf: f ? TAVERN_COUNTER : 0,
   });
 }
+
+// ---------- (gaps A) the new lands: swamps, old forests, the steppe and red canyons ----------
+// Swamps are low, wet and muddy, with reeds and lily pads on their pools and moss hanging from their trees. Old
+// forests are dark under great trees, with ferns and toadstools on the floor. The steppe is dry golden grass with
+// flat-topped thorn trees. Red canyons are mesas of banded terracotta over red sand.
+Object.assign(T, {
+  MUD: 513, DRY_GRASS_TOP: 514, DRY_GRASS_SIDE: 515, RED_SAND: 516, CATTAIL: 517, FERN: 518, TOADSTOOL: 519,
+  DRY_BUSH: 520, DRY_TUFT: 521, MOSS_HANG: 522, LILY: 523, MUD_BRICKS: 524,
+});
+export const MUD = 1668, DRY_GRASS = 1669, RED_SAND = 1670, CATTAIL = 1671, FERN = 1672, TOADSTOOL = 1673,
+  DRY_BUSH = 1674, DRY_TUFT = 1675, HANGING_MOSS = 1676, LILY_PAD = 1677, MUD_BRICKS = 1678;
+block(MUD, { name: 'Mud', sound: 'gravel', tex: T.MUD, hardness: 0.6, tool: 'shovel' });
+block(DRY_GRASS, { name: 'Dry Grass', sound: 'grass', top: T.DRY_GRASS_TOP, bottom: T.DIRT, side: T.DRY_GRASS_SIDE, hardness: 0.9, tool: 'shovel', drop: DIRT });
+block(RED_SAND, { name: 'Red Sand', sound: 'sand', tex: T.RED_SAND, hardness: 0.75, tool: 'shovel' });
+block(MUD_BRICKS, { name: 'Mud Bricks', sound: 'stone', tex: T.MUD_BRICKS, hardness: 1.5, tool: 'pick' });
+// (wild plants: they come away with the ground under them, like flowers)
+const wild = { ...plant, wildPlant: true };
+block(CATTAIL, { ...wild, name: 'Cattails', tex: T.CATTAIL });
+block(FERN, { ...wild, name: 'Fern', tex: T.FERN });
+block(TOADSTOOL, { ...wild, name: 'Toadstool', tex: T.TOADSTOOL });
+block(DRY_BUSH, { ...wild, name: 'Dry Bush', tex: T.DRY_BUSH, drop: () => [[STICK, 1 + (Math.random() < 0.5 ? 1 : 0)]] });
+block(DRY_TUFT, { ...wild, name: 'Dry Grass Tuft', tex: T.DRY_TUFT, drop: () => (Math.random() < 0.2 ? [[SEEDS, 1]] : []) });
+block(HANGING_MOSS, { ...plant, name: 'Hanging Moss', tex: T.MOSS_HANG, hung: 'ceiling' });
+block(LILY_PAD, { ...plant, shape: undefined, name: 'Lily Pad', model: [[1, 0, 1, 15, 0.5, 15, T.LILY]], onWater: true });
+RECIPES.push(
+  { out: [MUD_BRICKS, 4], in: [[MUD, 4], [WHEAT, 1]] },
+  { out: [STRING, 1], in: [[CATTAIL, 3]] }, // (the fluff, twisted)
+);
