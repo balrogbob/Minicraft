@@ -381,7 +381,7 @@ const net = new Net({ scene, atlas, icons: icons.canvases, ITEMS, on: {
   drop: (m) => netDrop(m), got: (u) => netGot(u), gone: (u) => netGone(u), beds: (n, of, go) => netBeds(n, of, go),
   join: (name) => addChat(null, `${name} joined`), leave: (name) => addChat(null, `${name} left`), status: (st, why) => mpStatus(st, why),
   pvp: (on, by) => { addChat(null, on ? `${by ?? 'The host'} turned PvP on: players can hurt each other` : `${by ?? 'The host'} turned PvP off`); renderMp(); },
-  hit: (m, r) => netHit(m, r),
+  hit: (m, r) => netHit(m, r), finale: (m) => netFinale(m),
 } });
 let viewMode = 0; // 0 first person, 1 behind you, 2 facing you
 const VIEW_NAMES = ['First person', 'Third person (behind)', 'Third person (front)'];
@@ -3640,7 +3640,11 @@ function starfallSpot() {
   }
   return { x: c + 600, y: g.height(c + 600, c) + 1, z: c };
 }
-const starfallLoaded = (s) => [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 0]].every(([a, b]) => world.chunkAt(s.x + a * (STARFALL_R + 2), s.z + b * (STARFALL_R + 2)));
+// (loaded, and playing together, with every change others made there already applied: no building it twice)
+const starfallLoaded = (s) => [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 0]].every(([a, b]) => {
+  const x = s.x + a * (STARFALL_R + 2), z = s.z + b * (STARFALL_R + 2);
+  return world.chunkAt(x, z) && !pendingEdits.has(chunkKey(Math.floor(x / CHUNK), Math.floor(z / CHUNK)));
+});
 // The crater: a bowl of fused starfall stone with glints of star glass, the altar in the middle.
 function buildStarfall(s) {
   net.capture++;
@@ -3670,11 +3674,13 @@ function buildStarfall(s) {
   } finally { net.capture--; }
 }
 const gloamMob = () => mobs.mobs.find((m) => m.spec.finale && !m.dying && !m.puppet);
-function summonGloam() {
-  const s = finale.spot;
+const gloamAnywhere = () => mobs.mobs.some((m) => m.spec.finale && !m.dying); // (playing together: someone else's game may run it)
+function summonGloam(at) {
+  const s = at ?? finale.spot;
   const m = mobs.spawn('gloam', s.x + 0.5, s.y + 0.2, s.z + 6.5);
   if (!m) return null;
   m.angry = 1e6;
+  m.altar = { x: s.x, y: s.y, z: s.z };
   Object.assign(m, { volley: 4, blink: 7, wave: 8, brood: 5 });
   sound.boom(0.6);
   toast('The stars go out, one by one. Something vast unfolds from the dark: the Gloam!', 4000);
@@ -3682,19 +3688,21 @@ function summonGloam() {
 }
 function useStarAltar(x, y, z, tid, held) {
   if (tid === STAR_ALTAR + 2) { toast('The star burns quietly, warm to the touch.', 2200); return; }
-  if (!finale || finale.step < 3) { toast('An altar of fused stone, cold and dark. There\'s a hollow in the top, the size of a key.', 2600); return; }
+  if (tid === STAR_ALTAR && held?.id !== STAR_KEY) { toast('An altar of fused stone, cold and dark. There\'s a hollow in the top, the size of a key: the Star Key.', 2600); return; }
   if (!sky.isNight) { toast('The altar is cold. Whatever waits here only wakes after dark.', 2400); return; }
+  if (gloamAnywhere()) return;
   if (tid === STAR_ALTAR) {
-    if (held?.id !== STAR_KEY) { toast('The hollow in the altar waits for the Star Key.', 2200); return; }
     inventory.consumeHeld();
     net.capture++; try { world.setBlock(x, y, z, STAR_ALTAR + 1); } finally { net.capture--; }
-  } else if (gloamMob()) return;
-  finale.spot = { x, y, z };
-  finale.step = 4;
-  summonGloam();
+  }
+  // (playing together, anyone can wake it: a friend who hasn't followed the trail fights alongside you)
+  if (finale && finale.step < 5) { finale.spot = { x, y, z }; finale.built = true; finale.step = 4; }
+  summonGloam({ x, y, z });
 }
 let finaleTimer = 0;
 function tickFinale(dt) {
+  const g = gloamMob();
+  if (g) tickGloam(g, dt); // (whoever's game runs it, quest or no quest)
   if (!finale || dead) return;
   if ((finaleTimer -= dt) <= 0) {
     finaleTimer = 1;
@@ -3714,25 +3722,43 @@ function tickFinale(dt) {
     if (finale.step === 2) {
       const s = finale.spot;
       if (Math.hypot(s.x - player.pos.x, s.z - player.pos.z) < 48 && starfallLoaded(s)) {
-        if (!finale.built) { buildStarfall(s); finale.built = true; }
+        const y = altarAt(s);
+        if (y !== null) s.y = y; // (someone else got here first: playing together, it's the same crater)
+        else if (!finale.built) buildStarfall(s);
+        finale.built = true;
         finale.step = 3;
         toast('The Starfall: a crater of fused stone and star glass. Set the Star Key in the altar in the middle, after dark.', 5000);
       }
     }
-    // the fight lost (or walked away from): the Gloam sinks back, and waits for the next night
-    const g = gloamMob();
-    if (finale.step === 4 && g && Math.hypot(g.pos.x - player.pos.x, g.pos.z - player.pos.z) > 48) {
-      g.dying = 0.01;
-      toast('The Gloam sinks back into the dark. It will wait for you at the altar.', 3000);
-    }
+    if (finale.step === 4 && !gloamAnywhere()) finale.step = 3; // (it sank back: wake it again)
   }
-  const g = gloamMob();
-  if (g) tickGloam(g, dt);
+}
+// The star altar's height at the Starfall's column, if it's there (and loaded).
+function altarAt(s) {
+  if (!world.chunkAt(s.x, s.z)) return null;
+  for (let y = s.y + 16; y >= s.y - 16; y--) { const t = world.get(s.x, y, s.z); if (t >= STAR_ALTAR && t <= STAR_ALTAR + 2) return y; }
+  return null;
+}
+// Anyone (this player, or another playing together) within reach of the crater.
+function nearCrater(s, r) {
+  if (!dead && Math.hypot(player.pos.x - s.x, player.pos.z - s.z) < r) return true;
+  if (mpOn()) for (const o of net.remotes.values()) if (o.pos && Math.hypot(o.target.x - s.x, o.target.z - s.z) < r) return true;
+  return false;
 }
 // The fight, in three phases: volleys of shadow thorns throughout; from 60% it calls gloomlings out of the dark and
 // blinks about the crater; from 25% it beats the ground, and anyone standing close is thrown back.
 function tickGloam(g, dt) {
-  const s = finale.spot, frac = g.hp / g.spec.hp, phase = frac < 0.25 ? 3 : frac < 0.6 ? 2 : 1;
+  const s = g.altar ?? finale?.spot;
+  if (!s) return;
+  g.altar = s;
+  // the fight lost (or walked away from): the Gloam sinks back, and waits at the altar for the next night
+  if (!nearCrater(s, 48)) {
+    g.dying = 0.01;
+    if (Math.hypot(player.pos.x - s.x, player.pos.z - s.z) < 200) toast('The Gloam sinks back into the dark. It will wait at the altar.', 3000);
+    return;
+  }
+  g.volley ??= 4; g.blink ??= 7; g.wave ??= 8; g.brood ??= 5; // (taken over from another game)
+  const frac = g.hp / g.spec.hp, phase = frac < 0.25 ? 3 : frac < 0.6 ? 2 : 1;
   g.angry = 1e6; // (it fights, even in a peaceful world)
   if (Math.hypot(g.pos.x - s.x - 0.5, g.pos.z - s.z - 0.5) > STARFALL_R + 4) { g.pos.set(s.x + 0.5, s.y + 0.2, s.z + 3.5); } // (kept to its crater)
   const chest = g.pos.clone().add(new THREE.Vector3(0, 3, 0)), to = player.pos.clone().add(new THREE.Vector3(0, 1, 0)).sub(chest);
@@ -3773,18 +3799,34 @@ function tickGloam(g, dt) {
     }
   }
 }
+// The Gloam beaten (in this game): the star is lit, and everyone else near the crater shares the win.
 function winFinale(m) {
-  if (!finale) finale = { step: 4, spot: null, built: true };
-  const s = finale.spot;
+  const s = m.altar ?? finale?.spot;
   if (s && world.chunkAt(s.x, s.z) && (world.get(s.x, s.y, s.z) === STAR_ALTAR + 1 || world.get(s.x, s.y, s.z) === STAR_ALTAR)) {
     net.capture++; try { world.setBlock(s.x, s.y, s.z, STAR_ALTAR + 2); } finally { net.capture--; }
   }
+  if (s && mpOn()) net.send({ t: 'finale', x: s.x, y: s.y, z: s.z });
+  starRekindled(s, m.pos);
+}
+function netFinale(m) {
+  if (activeSlot !== MP_SLOT || !worldReady) return;
+  const s = { x: m.x, y: m.y, z: m.z };
+  for (const k of mobs.mobs) if (k.spec.finale && !k.dying && Math.hypot(k.pos.x - s.x, k.pos.z - s.z) < 40) k.dying = 0.4;
+  if (net.isHost) { sky.time = Math.max(sky.time, 0.97); sendClock('finale'); }
+  if (dead || Math.hypot(player.pos.x - s.x, player.pos.z - s.z) > 64) return; // (only those who were there)
+  toast(`${m.name ?? 'A friend'} strikes the last blow!`, 2500);
+  starRekindled(s, new THREE.Vector3(s.x + 0.5, s.y + 1, s.z + 0.5));
+}
+function starRekindled(s, at) {
+  if (finale?.step === 5) { giveDrops([[COIN, 100]]); return; } // (beaten again, with friends: the coins, not the ending)
+  finale = { step: 4, built: true, ...(finale ?? {}), spot: s ?? finale?.spot ?? null };
+  if (s && !places.some((p) => p.kind === 'starfall')) places.push({ kind: 'starfall', x: s.x, z: s.z, name: 'The Starfall' });
   for (const k of mobs.mobs) if (k.spec.hostile && !k.spec.boss && !k.dying && !k.puppet && k.pos.distanceTo(player.pos) < 40) k.dying = 0.4; // (the dark lifts)
   finale.step = 5;
   mobs.calmer = true;
-  if (!mpOn() || net.isHost) sky.time = Math.max(sky.time, 0.97); // (dawn, now)
+  if (!mpOn() || net.isHost) { sky.time = Math.max(sky.time, 0.97); if (mpOn()) sendClock('finale'); } // (dawn, now)
   giveDrops([[STARLIGHT_BLADE, 1], [COIN, 100]]);
-  for (let i = 0; i < 5; i++) setTimeout(() => fireworks.launch(m.pos.x + (Math.random() - 0.5) * 10, m.pos.y + 1, m.pos.z + (Math.random() - 0.5) * 10), i * 450);
+  for (let i = 0; i < 5; i++) setTimeout(() => fireworks.launch(at.x + (Math.random() - 0.5) * 10, at.y + 1, at.z + (Math.random() - 0.5) * 10), i * 450);
   sound.levelUp?.() ?? sound.ding(1);
   achieve('finale');
   saveGame();
@@ -5873,7 +5915,7 @@ mobs.owns = (x, z) => ownsSpot(x, z);
 // where those are (when they're anywhere near one of them); the others draw them as puppets.
 let mobsTimer = 0;
 function tickMobsNet() {
-  mobs.netTakeOver();
+  mobs.netTakeOver(dead ? null : player.pos);
   const now = performance.now();
   if (now < mobsTimer || !mpOn() || !net.remotes.size) return;
   mobsTimer = now + 100;
@@ -6762,7 +6804,13 @@ function musicMood(dt) {
 // Chapters of goals (see guidebook.js), ticked off as you reach them, each with a reward to claim.
 let guideDone = new Set(), guideClaimed = new Set(), gbChapter = 0;
 const GOAL_IDS = new Set(GOALS.map((g) => g.id));
-const GOAL_TESTS = { armour: () => armourShare() > 0 };
+const GOAL_TESTS = {
+  armour: () => armourShare() > 0,
+  lairKnown: () => places.some((p) => p.kind === 'lair') || !!tale || !!finale || quests.some((q) => q.kind === 'lair'),
+  lairBeaten: () => !!finale || FINALE_RELICS.some((id) => inventory.count(id) > 0),
+  relics: () => (finale?.step ?? 0) >= 1 || FINALE_RELICS.every((id) => inventory.count(id) > 0),
+  starfall: () => (finale?.step ?? 0) >= 3,
+};
 function goalMet(g) {
   const c = g.check;
   if (c.has != null) return [].concat(c.has).some((id) => inventory.count(id) > 0);

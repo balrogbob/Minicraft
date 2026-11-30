@@ -2154,6 +2154,7 @@ export class MobManager {
     if (m.bags) o.bags = m.bags;
     if (m.armoured) o.arm = 1;
     if (m.spec.hostile) o.hp = m.hp;
+    if (m.altar) o.alt = [m.altar.x, m.altar.y, m.altar.z]; // (the Gloam's crater)
     if (m.angry > 0) o.ang = n(m.angry);
     if (m.indoors) o.ind = 1;
     if (m.ridden) o.rid = 1;
@@ -2179,6 +2180,7 @@ export class MobManager {
     if (!!o.bags !== !!m.bags || !!o.arm !== !!m.armoured) { m.bags = o.bags ?? null; m.armoured = !!o.arm; m.parts.gear?.(m.bags, m.armoured); }
     else if (o.bags) m.bags = o.bags;
     if (o.hp != null) m.hp = o.hp;
+    if (Array.isArray(o.alt) && o.alt.length === 3 && o.alt.every(Number.isFinite)) m.altar = { x: o.alt[0], y: o.alt[1], z: o.alt[2] };
     m.angry = o.ang ?? 0;
     if (!!o.ind !== !!m.indoors) { m.indoors = !!o.ind; m.root.visible = !m.indoors; }
     m.ridden = !!o.rid; m.shed = !!o.shed;
@@ -2250,11 +2252,15 @@ export class MobManager {
 
   // Each frame: take over puppets that have wandered into the part of the world this game runs (unless
   // someone's pet or busy with them), or whose game has gone quiet while they're here.
-  netTakeOver() {
+  netTakeOver(near) {
     if (!this.owns) return;
+    const now = performance.now();
     for (const m of this.mobs) {
-      if (!m.puppet || m.dying || m.claimed || !m.target) continue;
-      if (!this.owns(m.target.x, m.target.z)) continue;
+      if (!m.puppet || m.dying || !m.target) continue;
+      // (a night creature near you whose game has stopped sending it, say because that player has died and is
+      // looking at the death screen: yours to run now, so a fight isn't left frozen)
+      const quiet = m.spec.hostile && now - (m.seen ?? now) > 1200 && near && Math.hypot(m.target.x - near.x, m.target.z - near.z) < 64;
+      if (!quiet && (m.claimed || !this.owns(m.target.x, m.target.z))) continue;
       m.puppet = false; m.pos.copy(m.target); m.vel.set(0, 0, 0); m.state = 'idle'; m.timer = rand(0.5, 2);
     }
   }

@@ -99,6 +99,7 @@ export class Net {
       case 'pvp': this.pvp = !!m.on; this.d.on.pvp?.(this.pvp, m.by); break;
       case 'hit': if (this.pvp) this.d.on.hit?.(m, this.remotes.get(m.id)); break;
       case 'note': this.d.on.chat?.(null, m.text, false); break;
+      case 'finale': this.d.on.finale?.(m); break;
       default: break;
     }
   }
