@@ -434,6 +434,44 @@ oven for mushroom stew) and **geodes** lined with **crystal**: break it for crys
   the deep ocean and leap clear of the water; and **jellyfish** drift in open water, glowing at night. Don't
   touch a jellyfish: it stings.
 
+### Isles and sea voyages
+
+- Every new world has a **great sea** along one side (which side depends on the seed): the last 2000 or so blocks
+  before that edge of the world are open water, behind a ragged coast of bays and headlands. Out past the empty
+  water near the coast lie **large islands**, some hundreds of blocks across, with **villages** of their own. The
+  great sea is a land of its own: its islands are warm and green, with wide sandy beaches, gentle hills and
+  **palm trees** (no snow, desert or mountains), and its water never freezes.
+- Out in the open sea, well away from the coast and never in cold waters, lie small **isles**: sandy humps with
+  **palm trees** and shoals round them. Each has a name, and goes on your map when you come within sight of it
+  (about 64 blocks). Setting foot on one earns **Landfall**.
+- Three kinds:
+  - a **harbour isle**, with a plank hut and a jetty out to sea. By day the **harbourmaster** is at home: they buy
+    pearls, pearl necklaces, serpent scales and oysters, and sell sea charts, sailcloth, coconuts, palm saplings,
+    grilled oysters, diving gear and now and then a sailing ship;
+  - a **castaway's camp**, a lean-to of fronds over a chest of coconuts, oysters, string, sailcloth and fishing
+    gear;
+  - a **treasure isle**, with an **X of red sand** on it and a chest of gold, pearls and coins buried three
+    deep under the middle (**X Marks the Spot**).
+- **Palm trees** grow on sand, grass or dirt from a **palm sapling** (from their fronds). Their fronds sometimes
+  carry **coconuts**: eat one for a little food and a minute of speed.
+- **Oyster beds** grow on the shoals round an isle. Break one for **oysters** (grill them in an oven) and, now and
+  then, a **pearl**. Six pearls, string and a gold ingot make a **pearl necklace**, which a harbourmaster pays well
+  for.
+- A **sea chart** (3 paper and a pearl, or from a harbourmaster) marks the three nearest isles you don't know yet,
+  within 700 blocks, and is used up.
+- Taverns' rumours now tell of isles too.
+- A **sailing ship** (a chest boat, 3 sailcloth, 3 logs and 4 string; sailcloth is 3 wool and 2 string) is a
+  long boat with a hold, a mast and a square sail. It goes with the **wind**: up to twice as fast as a rowing boat
+  with the wind behind you, and slower than one heading into it. The wind blows from a new quarter each day and
+  veers a little through it (stormier in a storm); while you sail, the top of the screen shows where it's from.
+  Sneak and tap the ship to open its hold; break it to get it back with what's in the hold.
+- At night, or in a storm, a **sea serpent** may rise from deep water: a long scaly creature that comes for
+  anyone out on the sea, from its depth or from a boat. It never leaves the water, so getting ashore is the way
+  out. It drops **serpent scales**, sometimes a pearl. Four scales, two pearls and a silver ingot make a **tide
+  charm**: carry it and you swim half as fast again and hold your breath three times as long.
+- Worlds from before this version get isles only in seas nobody has been to yet.
+- The guidebook's **Sea Voyages** chapter leads through it all.
+
 ### Caves
 
 - Big caverns now have **stalactites** hanging from the roof and **stalagmites** rising from the floor. Watch
@@ -2197,6 +2235,11 @@ guide to how everything works.
 
 ## Version history
 
+- **Sea voyages**: a **great sea** along one side of every new world, with large islands and their villages;
+  **isles** out at sea (harbours with a harbourmaster, castaways' camps, and treasure isles
+  with a chest buried under an X), **palm trees** and coconuts, **oyster beds** and pearls, **sea charts**, a
+  **sailing ship** that runs before a daily wind, the **sea serpent** and its scales, and the **tide charm**.
+  See [Isles and sea voyages](#isles-and-sea-voyages).
 - **Settlements and risen guardians**: found a **settlement** of your own with a founding stone: build homes (a
   bed under a roof) and settlers move in, work, trade, and bring what they make to the stone each morning. Beaten
   guardians, the Mossback King, the lair guardians and the Gloam, **rise again** a year later, stronger each time,
@@ -2368,7 +2411,7 @@ guide to how everything works.
 | `js/logic.js` | Copper wire and the logic blocks: inverters, delay blocks and latches |
 | `js/electric.js` | Electricity: generators, solar panels, wind turbines, wire and cable, grid batteries, and what runs on it (lamps, pulverizers, smelters, chargers, motors, teleport pads, quarries) |
 | `js/carts.js` | Minecarts and storage carts: rolling along rails, slopes, powered and loader rails, rail stations, riding |
-| `js/vehicles.js` | Boats and hot-air balloons: floating, rowing, rising on coal, and riding |
+| `js/vehicles.js` | Boats, sailing ships and hot-air balloons: floating, rowing, sailing with the wind, rising on coal, and riding |
 | `js/signs.js` | Sign text (and its colour) and the panels that show it |
 | `js/frames.js` | Item frames: what each holds, the pictures in them, and hopper filters |
 | `js/weather.js` | Rain, snow and sandstorms: when they come, and the falling particles |

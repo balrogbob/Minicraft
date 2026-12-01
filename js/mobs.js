@@ -6,7 +6,7 @@
 // physics as the player (gravity, block collisions, stepping up one block) and float in water.
 // They aren't saved: they're spawned fresh around wherever you are.
 import * as THREE from 'three';
-import { CRYSTAL_SHARD } from './blocks.js';
+import { CRYSTAL_SHARD, SERPENT_SCALE, PEARL } from './blocks.js';
 import { AIR, WATER, LEAVES, isLeaves, LOG, GRASS, SAND, DIRT, WOOL, BUCKET, MILK_BUCKET, SLIME_BUCKET, FEATHER, COAL, COBBLE, ARROW, HIDE, SNOW_GRASS, SNOW, KING_CROWN, GOLD_INGOT, MOSSY_BRICKS, RAW_FISH, BAKED_FISH, WHEAT, SALMON, BAKED_SALMON, ICEFISH, BAKED_ICEFISH,
   SUN_SCARAB, FROST_HEART, EMBER_CORE, SUN_MASK, FROST_CIRCLET, EMBER_CROWN, SILVER_INGOT, OBSIDIAN, STRING, BLOCKS, LAVA, SEEDS, BERRIES, EGG, TRUFFLE, SADDLE, APPLE, CARROT, SUGAR, STONE, GRAVEL, GLOW_SHELL, SADDLEBAGS, HORSE_ARMOUR, RAW_PORK, RAW_CHICKEN } from './blocks.js';
 import { SEA_LEVEL, H } from './terrain.js';
@@ -73,6 +73,7 @@ const VILLAGER_LOOKS = {
   mechanic: { robe: 0x3a5068, apron: 0x3a5068, legs: 0x2a3a4c, hat: 'goggles' },
   cook: { robe: 0xe4e0d4, apron: 0xf4f0e8, legs: 0x5a4a3a, hat: 'chef' },
   innkeeper: { robe: 0x6a2a2e, apron: 0xece4d4, legs: 0x3a2a22 }, // (v50 polish: behind the tavern's bar)
+  harbourmaster: { robe: 0x24345a, apron: 0xe8e4da, legs: 0x2a2a36, hat: 'cap' }, // (next Ca: a navy coat, on a harbour isle)
   guard: { robe: 0x8a8a92, apron: 0x9a2a2a, legs: 0x3a3a40, hat: 'helm' },
   child: { robe: 0x6a8a4a, apron: 0x6a8a4a, legs: 0x4a3a2a },
   sellsword: { robe: 0x4a5a3a, apron: 0x6a4a2a, legs: 0x3a3028, hat: 'hood' }, // (gaps B) a companion for hire: a travelling cloak
@@ -879,6 +880,35 @@ const SPECIES = {
     build(b, root, opts = {}) { return SPECIES.villager.build(b, root, { ...opts, role: 'adult', profession: 'sellsword', sword: true }); },
   },
 
+  // (next Ca) A sea serpent rises out of deep water at night, and in storms, and comes for anyone out on the sea.
+  // It never leaves the water: get ashore, or fight it from a boat.
+  serpent: {
+    w: 1.1, h: 0.9, speed: 2.2, chaseSpeed: 4.6, fleeSpeed: 4.6, sink: 0.5, stride: 5, legSwing: 0,
+    hostile: true, swims: true, noBurn: true, name: 'Sea Serpent', hp: 40, damage: 5, reach: 2.3, attackEvery: 1.5, weight: 0, cap: 1, heavy: true,
+    cause: 'A sea serpent dragged you under.',
+    drops: () => [[SERPENT_SCALE, 2 + Math.floor(Math.random() * 3)], ...(Math.random() < 0.35 ? [[PEARL, 1]] : [])],
+    build(b, root) {
+      // a long scaly body in a chain of segments (each hung from the one before, to wave), a finned crest and a
+      // wide jaw with pale eyes
+      const scale = 0x2f7f80, dark = 0x1c4e56, belly = 0x9ad0b8, fin = 0x5ab4a8, eye = 0xe8f0c8;
+      const parts = { legs: [], serpent: [] };
+      const head = parts.head = b.pivot(root, [0, 0.5, 0.7]);
+      b.box(head, [0.62, 0.5, 0.8], scale, [0, 0, 0.3]);
+      b.box(head, [0.56, 0.16, 0.7], belly, [0, -0.28, 0.34]); // the lower jaw
+      for (const sx of [-1, 1]) { b.box(head, [0.08, 0.1, 0.1], eye, [sx * 0.3, 0.12, 0.5], true); b.box(head, [0.06, 0.3, 0.2], fin, [sx * 0.28, 0.3, 0.05]); }
+      b.box(head, [0.06, 0.24, 0.5], fin, [0, 0.34, 0.1]);
+      let prev = root, z = 0.3;
+      for (let i = 0; i < 6; i++) {
+        const k = 1 - i * 0.11, seg = b.pivot(prev, [0, i ? 0 : 0.5, i ? -0.62 : z]);
+        b.box(seg, [0.6 * k, 0.5 * k, 0.66], i % 2 ? dark : scale, [0, 0, -0.33]);
+        b.box(seg, [0.06, 0.22 * k, 0.4], fin, [0, 0.3 * k, -0.33]);
+        parts.serpent.push(seg);
+        prev = seg;
+      }
+      return parts;
+    },
+  },
+
   newt: {
     w: 0.3, h: 0.15, speed: 0.9, fleeSpeed: 2.6, sink: 0.08, stride: 16, legSwing: 0.6,
     group: [1, 2], cap: 5, avoidWater: false, grazes: false,
@@ -997,7 +1027,7 @@ export { SPECIES };
 export const PROFESSIONS = ['farmer', 'smith', 'fisher', 'cleric']; // (the trades in the old villages)
 // v50 (villages stage 3): in the new villages each grown-up has a job, most of them at one of its buildings:
 export const WORK_JOBS = { church: 'cleric', smithy: 'blacksmith', railsmith: 'railsmith', machine: 'mechanic' };
-export const JOB_NAMES = { farmer: 'Farmer', smith: 'Smith', fisher: 'Fisher', cleric: 'Cleric', blacksmith: 'Blacksmith', railsmith: 'Railsmith', mechanic: 'Mechanic', cook: 'Cook', innkeeper: 'Innkeeper' };
+export const JOB_NAMES = { farmer: 'Farmer', smith: 'Smith', fisher: 'Fisher', cleric: 'Cleric', blacksmith: 'Blacksmith', railsmith: 'Railsmith', mechanic: 'Mechanic', cook: 'Cook', innkeeper: 'Innkeeper', harbourmaster: 'Harbourmaster' };
 const GUARDS = { hamlet: 0, village: 1, town: 2, city: 4 };
 export const CHILD_TIME = 2 * 12 * 60; // seconds (two days) a child spends about the village before it's grown up
 // (v50 stage 4) night raids: how many waves come at a village of each size, and how many creatures in the first
@@ -1598,6 +1628,12 @@ export class MobManager {
     const x = Math.floor(player.pos.x + Math.cos(a) * d), z = Math.floor(player.pos.z + Math.sin(a) * d);
     if (!w.chunkAt(x, z) || (this.owns && !this.owns(x, z))) return;
     const s = this.surface(x, z);
+    // (next Ca) out over deep water at night, or in a storm, a sea serpent may rise
+    if (s && s.id === WATER && ((ctx.daylight ?? 1) < 0.5 || ctx.storm) && Math.random() < 0.3 && w.isWater(x, s.y - 8, z)
+      && this.mobs.filter((o) => o.kind === 'serpent' && !o.dying).length < SPECIES.serpent.cap) {
+      this.spawn('serpent', x + 0.5, s.y - 3, z + 0.5);
+      return;
+    }
     let y = -1, surface = false;
     if (s && s.id !== WATER && Math.random() < 0.5) {
       y = s.y + 1; surface = true;
@@ -1750,8 +1786,8 @@ export class MobManager {
       this.sound?.mob(m.kind, 0.6);
     }
     // villagers wander back toward the well (or their work) if they stray too far, and go straight there from afar
-    if (m.home) {
-      const a = this.anchorOf(m), d = Math.hypot(m.pos.x - a.x, m.pos.z - a.z);
+    if (m.home || m.stay) { // (next Ca: or the spot it keeps to, a harbourmaster in the hut)
+      const a = m.stay ?? this.anchorOf(m), d = Math.hypot(m.pos.x - a.x, m.pos.z - a.z);
       if (d > a.r + 4 && m.state !== 'flee') { m.state = 'walk'; m.timer = Math.max(m.timer, 0.5); }
       m.brisk = d > a.r + 8; // (a long way to go: it steps out)
       if (m.state === 'walk' && d > a.r) m.heading = Math.atan2(a.x - m.pos.x, a.z - m.pos.z);
@@ -1858,6 +1894,7 @@ export class MobManager {
     }
     m.lostFor = 0;
     if (spec.flies) m.flyTo = player.pos.y + 0.9;
+    if (spec.swims) m.flyTo = player.pos.y + 0.1;
     if (!m.hunting) { m.hunting = true; this.sound?.mob(m.kind, Math.max(0.3, 1 - d / 30)); } // a warning noise
     const toward = Math.atan2(ex, ez);
     if (spec.ranged) {
@@ -1956,7 +1993,12 @@ export class MobManager {
     let speed = this.speedOf(m);
     let dx = Math.sin(m.heading), dz = Math.cos(m.heading);
     const hunting = m.state === 'chase' || m.state === 'retreat' || m.state === 'aim' || m.state === 'follow';
-    if (m.state === 'ride' || spec.flies) { /* the rider decides; fliers go over edges and water */ } else if (speed && hunting && (m.onGround || m.inWater) && this.badAhead(m, dx, dz)) {
+    if (spec.swims) { // (a serpent turns back at the edge of the water)
+      const ax = Math.floor(m.pos.x + dx * (spec.w / 2 + 0.6)), az = Math.floor(m.pos.z + dz * (spec.w / 2 + 0.6)), fy = Math.floor(m.pos.y + 0.3);
+      if (speed && !w.isWater(ax, fy, az) && !w.isWater(ax, fy - 1, az)) {
+        if (hunting) speed = 0; else { m.heading += rand(Math.PI * 0.6, Math.PI * 1.4); dx = Math.sin(m.heading); dz = Math.cos(m.heading); speed *= 0.3; }
+      }
+    } else if (m.state === 'ride' || spec.flies) { /* the rider decides; fliers go over edges and water */ } else if (speed && hunting && (m.onGround || m.inWater) && this.badAhead(m, dx, dz)) {
       speed = 0; // a hunter waits at the edge rather than wandering off
     } else if (speed && (m.onGround || m.inWater) && this.badAhead(m, dx, dz)) {
       m.heading += m.state === 'flee' ? Math.PI / 2 : rand(Math.PI * 0.6, Math.PI * 1.4);
@@ -1980,6 +2022,16 @@ export class MobManager {
       m.vel.y += ((want - m.pos.y) * 6 - m.vel.y * 2.5) * dt;
       m.vel.y = Math.max(-5, Math.min(5, m.vel.y));
       m.inWater = false;
+    } else if (spec.swims && m.inWater) {
+      // under the surface, its crest just showing; or at your depth when it hunts you (never out of the water)
+      let wy = Math.floor(m.pos.y + spec.h * 0.5);
+      if (!w.isWater(fx, wy, fz)) wy = Math.floor(m.pos.y + 0.05);
+      while (wy < H - 1 && w.isWater(fx, wy + 1, fz)) wy++;
+      let floor = Math.floor(m.pos.y);
+      while (floor > 1 && w.isWater(fx, floor - 1, fz)) floor--;
+      const want = Math.max(floor + 0.1, Math.min(wy + 0.95 - spec.h * 0.8, m.flyTo ?? wy + 0.9 - spec.h * 0.75));
+      m.vel.y += ((want - m.pos.y) * 5 - m.vel.y * 2.5) * dt;
+      m.vel.y = Math.max(-4, Math.min(4, m.vel.y));
     } else if (m.inWater) {
       let wy = Math.floor(m.pos.y + 0.05);
       if (!w.isWater(fx, wy, fz)) wy = Math.floor(m.pos.y + spec.h * 0.5);
@@ -2037,7 +2089,10 @@ export class MobManager {
     m.swing += ((m.moving ? 1 : 0) - m.swing) * Math.min(1, dt * 8);
     m.phase += dt * spec.stride * (m.state === 'flee' ? 1.6 : 1);
     const s = Math.sin(m.phase) * spec.legSwing * m.swing;
-    if (p.newt) {
+    if (p.serpent) { // the body waves as it swims, and the jaw gapes when it strikes
+      p.serpent.forEach((seg, i) => { seg.rotation.y = Math.sin(m.phase - i * 0.9) * (i ? 0.35 : 0.2) * (0.4 + m.swing); seg.rotation.x = Math.sin(m.phase * 0.5 - i) * 0.08; });
+      p.head.rotation.y = -Math.sin(m.phase) * 0.15 * (0.4 + m.swing);
+    } else if (p.newt) {
       // newts scurry: legs paddle sideways and the body and tail wiggle
       p.legs.forEach((leg, i) => { leg.rotation.y = (i === 0 || i === 3 ? s : -s); });
       p.torso.rotation.y = Math.sin(m.phase * 0.5) * 0.25 * m.swing;

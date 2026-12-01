@@ -6,6 +6,7 @@ import {
   PUMPKIN, isWheat, WATER_FLOW, WATER_FALL, WATER_WHEEL, isWaterId, isFlowing, waterLevel, LAVA, OBSIDIAN, COBBLE, FLOWERS, isFlower, isWetId,
   COLORS, STAINED_GLASS, STAINED_PANE,
 } from './blocks.js';
+import { PALM_SAPLING, PALM_FRONDS, PALM_CROWN, SAND } from './blocks.js';
 
 // Water wheels let water run through their cell (and over them); see waterAt().
 const isWheel = (id) => id === WATER_WHEEL || id === WATER_WHEEL + 1;
@@ -519,6 +520,7 @@ export class World {
   // A sapling at (x, y, z) grows into a tree, if there's room for the trunk and it's on grass or dirt.
   // Returns true if it grew. Same shape as the trees in the generated world.
   growTree(x, y, z, trunk = 4 + Math.floor(Math.random() * 3), leaf = LEAVES) {
+    if (this.get(x, y, z) === PALM_SAPLING) return this.growPalm(x, y, z); // (next Ca)
     const ground = this.get(x, y - 1, z);
     if (ground !== GRASS && ground !== DIRT) return false;
     const top = y + trunk - 1;
@@ -534,6 +536,19 @@ export class World {
         if (this.get(x + dx, ly, z + dz) === AIR && this.chunkAt(x + dx, z + dz)) this.setBlock(x + dx, ly, z + dz, leaf);
       }
     }
+    return true;
+  }
+
+  // (next Ca) A palm: a tall bare trunk with a crown of fronds. Grows on sand as well as grass.
+  growPalm(x, y, z, trunk = 5 + Math.floor(Math.random() * 3)) {
+    const ground = this.get(x, y - 1, z);
+    if (ground !== GRASS && ground !== DIRT && ground !== SAND) return false;
+    const top = y + trunk - 1;
+    if (top + 2 >= H) return false;
+    for (let ty = y + 1; ty <= top + 1; ty++) if (this.get(x, ty, z) !== AIR) return false;
+    if (ground === GRASS) this.setBlock(x, y - 1, z, DIRT);
+    for (let ty = y; ty <= top; ty++) this.setBlock(x, ty, z, LOG);
+    for (const [dx, dy, dz] of PALM_CROWN) if (this.get(x + dx, top + dy, z + dz) === AIR && this.chunkAt(x + dx, z + dz)) this.setBlock(x + dx, top + dy, z + dz, PALM_FRONDS);
     return true;
   }
 

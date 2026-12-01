@@ -679,3 +679,7 @@ FUEL_LEAVES[BIOFUEL_BUCKET] = BUCKET;
 // (v34) The oven and the pot make the first recipe whose ingredients are all there, so the dishes that use
 // more ingredients go first: otherwise an egg in with the flour, carrots and sugar would just be fried.
 for (const kind of ['oven', 'cookpot']) STATION_KINDS[kind].recipes.sort((a, b) => b.in.length - a.in.length);
+
+// (next Ca) oysters off the isles' shoals
+import { OYSTER, GRILLED_OYSTER } from './blocks.js';
+STATION_KINDS.oven.recipes.push({ out: [GRILLED_OYSTER, 1], in: [[OYSTER, 1]], time: 4 });

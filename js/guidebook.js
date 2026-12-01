@@ -157,6 +157,17 @@ const CHAPTERS = [
     ['treasure', 'X Marks the Spot', ach('treasure'), 'Follow a treasure map and dig where the X is.', [B.PEARL, 2]],
     ['jetpack', 'Lift-off', has(B.JETPACK), 'A battery-powered jetpack. Hold jump to fly.', [B.GOLD_INGOT, 4]],
   ]],
+  // (next Ca) out to sea
+  ['sea', 'Sea Voyages', 2, [
+    ['landfall', 'Landfall', ach('landfall'), 'Isles lie out in the open sea: take a boat out past the coast, and set foot on one. They go on your map when you sight them.', [B.COCONUT, 3]],
+    ['oyster', 'Shell Seeker', has(B.OYSTER), 'Oyster beds grow on the shoals round an isle. Break one for oysters (grill them in an oven), and now and then a pearl.', [B.OYSTER, 4]],
+    ['chart', 'Charted Waters', fn('seaChart'), 'Know of five isles. A harbourmaster on a harbour isle sells sea charts (or make one from paper and a pearl): read one to mark the isles nearby.', [B.PAPER, 6]],
+    ['ship', 'Under Sail', has(B.SAILING_SHIP), 'A chest boat, sailcloth, logs and string make a sailing ship. It goes with the wind: fastest with it behind you.', [B.SAILCLOTH, 2], [B.SAILCLOTH]],
+    ['sailor', 'Before the Wind', ach('sailor'), 'Sail a ship at full speed with the wind behind you. The wind changes every day: it shows while you sail.', [B.COIN, 6]],
+    ['dig', 'Buried on an Isle', ach('isletreasure'), 'A treasure isle has an X of red sand on it. Dig under the middle.', [B.SEA_CHART, 1]],
+    ['serpent', 'Serpent Slayer', ach('serpent'), 'At night, or in a storm, a sea serpent may rise out of deep water. It never leaves the sea.', [B.PEARL, 2]],
+    ['charm', 'Tide Charm', has(B.TIDE_CHARM), 'Serpent scales, pearls and silver make a tide charm: carry it to swim faster and hold your breath longer.', [B.PEARL, 2]],
+  ]],
   // (the long road: from finding a lair to the end of the Fallen Star; opens early, so there's always a goal ahead)
   ['star', 'The Fallen Star', 1, [
     ['lair', 'Something Down There', fn('lairKnown'), 'Old tombs under the desert, crypts under the snow, fortresses down by the lava: each has a guardian. An explorer\'s map marks them, and tavern tales lead to them.', [B.TORCH, 16]],
