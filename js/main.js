@@ -1356,7 +1356,7 @@ function dropGrave() {
 // Put a grave's stone near `at`: on open ground (air, water or a plant, with something solid under it), as close as can
 // be. If there's nowhere (a fall into the void, or deep in lava) it waits, and goes where you wake up.
 function placeGrave(g, at) {
-  const x0 = Math.floor(at.x), z0 = Math.floor(at.z), y0 = Math.max(2, Math.min(H - 3, Math.floor(at.y)));
+  const x0 = Math.floor(at.x), z0 = Math.floor(at.z), y0 = Math.max(world.minY + 2, Math.min(H - 3, Math.floor(at.y)));
   const open = (x, y, z) => {
     const id = world.get(x, y, z), b = BLOCKS[id];
     return id === AIR || world.isWater(x, y, z) || (b && !b.solid && !b.liquid && b.hardness <= 0.3 && !stationKind(id) && id !== GRAVE);
