@@ -3702,3 +3702,13 @@ block(STAR_GLASS, { name: 'Star Glass', tex: T.STAR_GLASS, hardness: 3, tool: 'p
 ITEMS[STAR_KEY] = { name: 'Star Key', stack: 1, about: 'set it in the altar at the Starfall, after dark' };
 ITEMS[STARLIGHT_BLADE] = { name: 'Starlight Blade', stack: 1, mat: 'starlight', wearMax: 5000, repair: STARSTEEL_INGOT, tool: { type: 'sword', speed: 1, tier: 0, damage: 20 }, about: 'the light of a star, made a sword' };
 RECIPES.push({ out: [STAR_KEY, 1], in: [[SUN_SCARAB, 1], [FROST_HEART, 1], [EMBER_CORE, 1], [CRYSTAL_SHARD, 4], [GOLD_INGOT, 2]], table: true });
+
+// ---------- (next B) the founding stone: the heart of a settlement of your own ----------
+Object.assign(T, { FOUNDING_SIDE: 532, FOUNDING_TOP: 533 });
+export const FOUNDING_STONE = 1687;
+block(FOUNDING_STONE, {
+  name: 'Founding Stone', sound: 'stone', hardness: Infinity, blastproof: true, transparent: true, drop: 0,
+  model: [[1, 0, 1, 15, 3, 15, T.COBBLE], [4, 3, 4, 12, 15, 12, { top: T.FOUNDING_TOP, side: T.FOUNDING_SIDE, bottom: T.COBBLE }]],
+  boxes: [[1, 0, 1, 15, 3, 15], [4, 3, 4, 12, 15, 12]],
+});
+RECIPES.push({ out: [FOUNDING_STONE, 1], in: [[COBBLE, 6], [GOLD_INGOT, 1], [PLANKS, 2]], table: true });

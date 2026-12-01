@@ -1874,7 +1874,7 @@ export class MobManager {
         const drop = 0.5 * THORN_GRAVITY * flight * flight;
         const aim = new THREE.Vector3(player.pos.x, player.pos.y + 1.2 + drop, player.pos.z).sub(origin).normalize();
         this.sound?.spit();
-        this.onShoot?.(origin, aim, spec.damage * diff.dmg, m.kind);
+        this.onShoot?.(origin, aim, spec.damage * diff.dmg * (m.dmgMul ?? 1), m.kind);
       }
     } else {
       m.state = 'chase';
@@ -1882,7 +1882,7 @@ export class MobManager {
       if (d < spec.reach && Math.abs(ey) < 1.6 && m.attackCD <= 0) {
         m.attackCD = spec.attackEvery / diff.speed;
         m.swingT = 0.3;
-        this.onHurtPlayer?.(spec.damage * diff.dmg, spec.cause, m.pos.clone(), m.kind);
+        this.onHurtPlayer?.(spec.damage * diff.dmg * (m.dmgMul ?? 1), spec.cause, m.pos.clone(), m.kind);
       }
     }
     m.closeEnough = !spec.ranged && d < spec.reach * 0.6;
@@ -2154,6 +2154,7 @@ export class MobManager {
     if (m.bags) o.bags = m.bags;
     if (m.armoured) o.arm = 1;
     if (m.spec.hostile) o.hp = m.hp;
+    if (m.hpMax) { o.hpm = m.hpMax; o.lv = m.level ?? 0; if (m.bossName) o.bn = m.bossName; } // (a guardian risen again)
     if (m.altar) o.alt = [m.altar.x, m.altar.y, m.altar.z]; // (the Gloam's crater)
     if (m.angry > 0) o.ang = n(m.angry);
     if (m.indoors) o.ind = 1;
@@ -2180,6 +2181,7 @@ export class MobManager {
     if (!!o.bags !== !!m.bags || !!o.arm !== !!m.armoured) { m.bags = o.bags ?? null; m.armoured = !!o.arm; m.parts.gear?.(m.bags, m.armoured); }
     else if (o.bags) m.bags = o.bags;
     if (o.hp != null) m.hp = o.hp;
+    if (o.hpm) { m.hpMax = o.hpm; m.level = o.lv ?? 0; m.dmgMul = 1 + 0.25 * m.level; if (typeof o.bn === 'string') m.bossName = o.bn.slice(0, 60); }
     if (Array.isArray(o.alt) && o.alt.length === 3 && o.alt.every(Number.isFinite)) m.altar = { x: o.alt[0], y: o.alt[1], z: o.alt[2] };
     m.angry = o.ang ?? 0;
     if (!!o.ind !== !!m.indoors) { m.indoors = !!o.ind; m.root.visible = !m.indoors; }

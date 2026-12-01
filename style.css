@@ -569,3 +569,11 @@ body.photo.snapping #photo-bar { display: none; }
 #tavern-list .ticon { width: 22px; height: 22px; image-rendering: pixelated; vertical-align: middle; }
 #tavern-hint { font-style: italic; padding: 0 14px; }
 .qs-none { color: #444; font-size: 14px; line-height: 1.4; margin: 6px 2px; }
+
+/* (next B) your settlement's panel */
+#settle-name { font: inherit; width: 12em; max-width: 60vw; background: rgba(255, 255, 255, 0.5); border: 1px solid rgba(0, 0, 0, 0.2); border-radius: 4px; padding: 2px 6px; }
+.settle-sub { margin: 4px 0; opacity: 0.8; }
+#settle-folk { margin: 4px 0 8px; padding-left: 20px; }
+#settle h3 { margin: 10px 0 4px; font-size: 1em; }
+#settle-store { display: flex; flex-wrap: wrap; gap: 6px 12px; flex: 1; align-items: center; }
+#settle-store .ing { display: inline-flex; align-items: center; gap: 3px; }

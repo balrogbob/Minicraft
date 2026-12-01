@@ -1835,6 +1835,23 @@ old villages unless the server's world was made with Version 50 or later.
   one in hand to send it up.
 - **Snowmen** (3 snow, a carrot, a coal, 2 sticks) face you when you place them, and melt when spring comes.
 
+### A settlement of your own
+
+- Craft a **founding stone** (6 cobblestone, a gold ingot and 2 planks, at a crafting table) and set it down
+  somewhere at least 96 blocks from any village to found a settlement of your own. It gets a name and goes on your
+  map (**⚑**). You can only have one.
+- **Build homes** round it: any bed with a roof over it, within 32 blocks of the stone, is a home (not the bed you
+  sleep in, and not a house you bought). Each morning, while there's an empty home, someone new moves in, up to
+  twelve. A settlement grows from a **Homestead** to a **Hamlet**, a **Village** and a **Town**.
+- Settlers take up whatever work the place offers: an **anvil** brings a blacksmith, an **oven** a cook, a
+  **bookshelf** a cleric; otherwise they farm or fish. By day they come out, go to work and trade with you like any
+  villager, and at night they go home to bed.
+- Each morning they bring what they've made to the stone (bread, baked fish, iron, healing tea, fish), keeping up
+  to five days' worth. Tap the stone to see who lives there, **rename** the place and **collect** it all.
+- Take a roof off or break a bed and whoever lived there moves on the next morning. Once no one lives there you
+  can **pack up** the stone and found the settlement somewhere else.
+- New achievements: **Founder** (your first settler) and **Township** (ten living there).
+
 ## Survival, dungeons and exploration
 
 ### When you die
@@ -1877,6 +1894,9 @@ log (**J**) as **The Fallen Star**, one step at a time:
    damage, mended with starsteel) and 100 coins, and earn **Starlight**. From then on the nights are kinder (fewer
    creatures come out of the dark). A screen sums up your world so far, and you **keep playing**: there's no end to
    the world itself.
+6. **A year on** (24 days), the star flickers and dims: the Gloam has gathered itself again, and the key sits in the
+   altar waiting. Tap it after dark and the Gloam rises once more, stronger each year. Beat it again for 100 coins
+   and a risen guardian's spoils, and dawn breaks as before.
 
 Worlds where a lair guardian was already beaten pick the trail up when you load them. The guidebook's **The
 Fallen Star** chapter opens early on and points the way, from finding your first lair to the end. Playing
@@ -1906,7 +1926,16 @@ Rare rooms of mossy stone bricks lie deep underground (about one in forty chunks
 teas, sometimes a shield. Come near the shrine and its guardian, the **Mossback King**, rises to meet you.
 He's huge, slow and hits very hard, with a health bar at the top of the screen. Beat him for his
 **crown** (a helmet worth 5 armour points) and gold, and the shrine falls quiet. Leave and come back
-and he's waiting again.
+and he's waiting again... a year later (see below).
+
+### Risen guardians
+
+A beaten guardian doesn't stay beaten. A year (24 days) after you beat the Mossback King or a lair guardian, its
+shrine **stirs again** when you come near, and the guardian is waiting, **risen**: half as much health again and a
+quarter harder hitting each time it rises (*Risen*, *Twice Risen*, *Thrice Risen*... up to eight times). Its name
+on the health bar says how strong it has grown. Beat a risen guardian for its usual drops plus gold and crystal
+shards, and starsteel from the twice risen on, and it falls quiet for another year. Playing together, everyone
+sees the same guardian at the same strength. The guidebook's **Risen Again** goal asks you to beat one.
 
 ### Volcanoes, ruins, shipwrecks and meteorites
 
@@ -2168,6 +2197,11 @@ guide to how everything works.
 
 ## Version history
 
+- **Settlements and risen guardians**: found a **settlement** of your own with a founding stone: build homes (a
+  bed under a roof) and settlers move in, work, trade, and bring what they make to the stone each morning. Beaten
+  guardians, the Mossback King, the lair guardians and the Gloam, **rise again** a year later, stronger each time,
+  for richer spoils. See [A settlement of your own](#a-settlement-of-your-own) and
+  [Risen guardians](#risen-guardians).
 - **Shared star**: playing together, the Fallen Star is one quest for everyone: one crater, one Gloam, and
   everyone near it shares the win. A night creature whose player falls is taken on by the next player's game
   rather than frozen. A new guidebook chapter, **The Fallen Star**, opens early and leads from your first lair to

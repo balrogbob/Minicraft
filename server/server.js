@@ -256,7 +256,7 @@ function handle(id, me, m) {
     case 'swing': if (me.hello) others(id, { t: 'swing', id }); break;
     case 'finale': { // (the Gloam is beaten at the altar at x, y, z: everyone near it shares the win)
       if (!me.hello || ![m.x, m.y, m.z].every(Number.isFinite)) return;
-      others(id, { t: 'finale', id, name: me.name, x: Math.round(m.x), y: Math.round(m.y), z: Math.round(m.z) });
+      others(id, { t: 'finale', id, name: me.name, x: Math.round(m.x), y: Math.round(m.y), z: Math.round(m.z), lv: Math.min(8, Math.max(0, m.lv | 0)) });
       break;
     }
     // v41: players fighting each other, only while the host has PvP on. A hit goes to the one struck, from

@@ -3799,3 +3799,18 @@ ITEM_PAINTERS[STAR_KEY] = (ctx) => {
   rect(ctx, 9, 11, 3, 1, [200, 170, 70]); rect(ctx, 9, 13, 2, 1, [200, 170, 70]);
   px(ctx, 6, 3, [150, 200, 255]); px(ctx, 9, 5, [255, 120, 60]);
 };
+
+// ---------- (next B) the founding stone ----------
+P[T.FOUNDING_SIDE] = (t) => { // dressed stone with a carved hearth-and-roof mark, and a band of gold
+  P[T.STONE](t);
+  for (let x = 0; x < TILE; x++) { t.set(x, 0, [150, 150, 156]); t.set(x, 15, [96, 96, 100]); t.set(x, 2, [212, 172, 60]); }
+  for (const [x, y] of [[7, 5], [8, 5], [6, 6], [9, 6], [5, 7], [10, 7]]) t.set(x, y, [70, 70, 76]); // the roof
+  for (let y = 8; y <= 12; y++) { t.set(5, y, [70, 70, 76]); t.set(10, y, [70, 70, 76]); }
+  for (let x = 5; x <= 10; x++) t.set(x, 12, [70, 70, 76]);
+  t.set(7, 10, [230, 150, 60]); t.set(8, 10, [240, 190, 80]); t.set(7, 11, [200, 110, 40]); t.set(8, 11, [220, 130, 50]); // the hearth's fire
+};
+P[T.FOUNDING_TOP] = (t) => {
+  P[T.STONE](t);
+  for (let i = 0; i < TILE; i++) { t.set(i, 0, [212, 172, 60]); t.set(i, 15, [212, 172, 60]); t.set(0, i, [212, 172, 60]); t.set(15, i, [212, 172, 60]); }
+  for (let y = 5; y <= 10; y++) for (let x = 5; x <= 10; x++) t.set(x, y, t.vary([200, 160, 60], 0.08));
+};
