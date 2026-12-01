@@ -8,6 +8,8 @@ import * as THREE from 'three';
 import { skyBrightness, lightBrightness } from './world.js';
 
 const BOAT_SPEED = 7, BOAT_BACK = 2.5, POLYMER_BOAT_SPEED = 11; // (v32: a moulded polymer hull is lighter and slicker)
+// (next Ca) a sailing ship goes with the wind: slowest beating into it, fastest running before it
+const SAIL_MIN = 5, SAIL_MAX = 14;
 const BALLOON_SPEED = 4, BALLOON_RISE = 3.5, BALLOON_SINK = 1.5;
 export const BURN = 45; // seconds of flight from a piece of coal
 const GRAVITY = 20;
@@ -28,6 +30,21 @@ function box(group, material, [w, h, d], color, [x, y, z]) {
 // Models, pointing along +z, with the floor at y = 0.
 const MODELS = {
   boat(g, m, chest = false, fast = false) {
+    if (fast === 2) { // (next Ca) a sailing ship: a long hull, a hold aft, a mast and a square sail (turned to the wind)
+      box(g, m, [1.5, 0.14, 2.9], 0x7a4e2a, [0, 0.07, 0]);
+      box(g, m, [0.14, 0.55, 2.9], 0x9a6438, [0.75, 0.33, 0]); box(g, m, [0.14, 0.55, 2.9], 0x9a6438, [-0.75, 0.33, 0]);
+      box(g, m, [0.16, 0.08, 2.9], 0x5c3a1e, [0.75, 0.62, 0]); box(g, m, [0.16, 0.08, 2.9], 0x5c3a1e, [-0.75, 0.62, 0]);
+      box(g, m, [1.5, 0.55, 0.14], 0x9a6438, [0, 0.33, -1.45]); box(g, m, [1.0, 0.5, 0.3], 0x9a6438, [0, 0.36, 1.5]); box(g, m, [0.5, 0.42, 0.3], 0x9a6438, [0, 0.4, 1.75]);
+      box(g, m, [0.06, 0.06, 0.9], 0x5c3a1e, [0, 0.62, 2.2]); // the bowsprit
+      box(g, m, [0.8, 0.5, 0.5], 0x9a6a34, [0, 0.4, -1.05]); box(g, m, [0.82, 0.08, 0.52], 0x6e4622, [0, 0.64, -1.05]); // the hold
+      box(g, m, [0.14, 3.4, 0.14], 0x6a4426, [0, 1.8, 0.3]); // the mast
+      const sail = new THREE.Group(); sail.position.set(0, 0, 0.3); sail.userData.sail = true;
+      box(sail, m, [1.9, 0.08, 0.08], 0x6a4426, [0, 3.2, 0]); box(sail, m, [1.7, 0.06, 0.06], 0x6a4426, [0, 1.3, 0]);
+      box(sail, m, [1.8, 1.8, 0.04], 0xf0ead8, [0, 2.25, 0.1]); box(sail, m, [1.8, 0.2, 0.05], 0xc83c32, [0, 2.6, 0.1]);
+      box(sail, m, [0.3, 0.16, 0.03], 0xc83c32, [0.14, 3.6, 0]); // a pennant
+      g.add(sail);
+      return;
+    }
     if (fast) { // v32: a polymer hull: one smooth white moulding with a blue stripe
       box(g, m, [1.1, 0.12, 2.1], 0xd8dce0, [0, 0.06, 0]);
       box(g, m, [0.12, 0.4, 2.1], 0xeef0f2, [0.55, 0.26, 0]); box(g, m, [0.12, 0.4, 2.1], 0xeef0f2, [-0.55, 0.26, 0]);
@@ -62,12 +79,14 @@ export class Vehicles {
   }
 
   // store: a chest boat's contents ({ kind: 'chest', inputs }), or null
-  // fast: a polymer boat (v32)
+  // fast: a polymer boat (v32: true or 1), or a sailing ship (next Ca: 2)
   add(kind, x, y, z, yaw = 0, burn = 0, store = null, fast = false) {
     const material = new THREE.MeshBasicMaterial({ vertexColors: true });
     const group = new THREE.Group();
-    MODELS[kind](group, material, !!store, fast);
-    const v = { kind, pos: new THREE.Vector3(x, y, z), yaw, speed: 0, vy: 0, burn, group, material, store, fast };
+    const sail = fast === 2;
+    MODELS[kind](group, material, !!store, sail ? 2 : !!fast);
+    const v = { kind, pos: new THREE.Vector3(x, y, z), yaw, speed: 0, vy: 0, burn, group, material, store, fast: !sail && !!fast, sail };
+    if (sail) v.sailMesh = group.children.find((o) => o.userData.sail);
     group.position.copy(v.pos);
     group.rotation.y = yaw;
     this.scene.add(group);
@@ -107,7 +126,7 @@ export class Vehicles {
     for (const v of this.list) {
       if (!world.chunkAt(Math.floor(v.pos.x), Math.floor(v.pos.z))) continue;
       const r = rider?.v === v ? rider : null;
-      if (v.kind === 'boat') this.boat(v, dt, world, r);
+      if (v.kind === 'boat') this.boat(v, dt, world, r, hooks.wind?.() ?? 0);
       else this.balloon(v, dt, world, r, hooks);
       v.group.position.copy(v.pos);
       v.group.rotation.y = v.yaw;
@@ -115,7 +134,11 @@ export class Vehicles {
     }
   }
 
-  boat(v, dt, world, r) {
+  // How hard the wind fills a ship's sail heading along yaw (0 dead against it, 1 dead behind it), for wind
+  // blowing toward angle wind (in the same sense as a boat's yaw).
+  static sailing(yaw, wind) { return (1 + Math.cos(yaw - wind)) / 2; }
+
+  boat(v, dt, world, r, wind = 0) {
     const top = this.waterTop(world, v.pos.x, v.pos.y, v.pos.z);
     if (top !== null) { v.pos.y += (top - 0.12 - v.pos.y) * Math.min(1, dt * 6); v.vy = 0; } // bob at the surface
     else if (!this.blocked(world, v.pos.x, v.pos.y - 0.1, v.pos.z, 0.4, 0.05)) { v.vy -= GRAVITY * dt; v.pos.y += v.vy * dt; } // falling
@@ -123,14 +146,22 @@ export class Vehicles {
     if (r) {
       const want = r.yaw + Math.PI; // (a boat's yaw points along +z; yours looks along -z)
       v.yaw += Math.atan2(Math.sin(want - v.yaw), Math.cos(want - v.yaw)) * Math.min(1, dt * 3); // turns the way you look
-      if (r.moveZ > 0.3) v.speed = Math.min(v.fast ? POLYMER_BOAT_SPEED : BOAT_SPEED, v.speed + (v.fast ? 7 : 5) * dt);
+      if (v.sail) {
+        const top = SAIL_MIN + (SAIL_MAX - SAIL_MIN) * Vehicles.sailing(v.yaw, wind);
+        if (r.moveZ > 0.3) v.speed = v.speed > top ? Math.max(top, v.speed - 3 * dt) : Math.min(top, v.speed + 4 * dt);
+        else if (r.moveZ < -0.3) v.speed = Math.max(-BOAT_BACK * 0.6, v.speed - 4 * dt);
+      } else if (r.moveZ > 0.3) v.speed = Math.min(v.fast ? POLYMER_BOAT_SPEED : BOAT_SPEED, v.speed + (v.fast ? 7 : 5) * dt);
       else if (r.moveZ < -0.3) v.speed = Math.max(-BOAT_BACK, v.speed - 6 * dt);
     }
-    v.speed *= Math.exp(-0.7 * dt);
+    if (v.sailMesh) { // the yard swings round to catch the wind (never more than a right angle off the keel)
+      const a = Math.atan2(Math.sin(wind - v.yaw), Math.cos(wind - v.yaw)) / 2;
+      v.sailMesh.rotation.y += (Math.max(-1.2, Math.min(1.2, a)) - v.sailMesh.rotation.y) * Math.min(1, dt * 2);
+    }
+    if (!(v.sail && r && r.moveZ > 0.3)) v.speed *= Math.exp(-(v.sail ? 0.35 : 0.7) * dt); // (a full sail holds its speed)
     if (Math.abs(v.speed) < 0.01) return;
     const dx = Math.sin(v.yaw), dz = Math.cos(v.yaw);
     const nx = v.pos.x + dx * v.speed * dt, nz = v.pos.z + dz * v.speed * dt;
-    const ahead = 0.8 * Math.sign(v.speed);
+    const ahead = (v.sail ? 1.7 : 0.8) * Math.sign(v.speed);
     // it only goes where there's water, and nothing solid in the way
     if (top === null || this.waterTop(world, nx + dx * ahead, v.pos.y, nz + dz * ahead) === null || this.blocked(world, nx, v.pos.y + 0.2, nz, 0.45, 0.6)) { v.speed = 0; return; }
     v.pos.x = nx; v.pos.z = nz;
@@ -177,7 +208,7 @@ export class Vehicles {
   raycast(o, d, maxDist) {
     let best = null;
     for (const v of this.list) {
-      const hw = v.kind === 'boat' ? 0.7 : 0.6, h = v.kind === 'boat' ? 0.55 : 0.8;
+      const hw = v.sail ? 0.9 : v.kind === 'boat' ? 0.7 : 0.6, h = v.sail ? 0.7 : v.kind === 'boat' ? 0.55 : 0.8;
       const min = [v.pos.x - hw, v.pos.y, v.pos.z - hw], max = [v.pos.x + hw, v.pos.y + h, v.pos.z + hw];
       const oo = [o.x, o.y, o.z], dd = [d.x, d.y, d.z];
       let t0 = 0, t1 = maxDist, hit = true;
@@ -195,7 +226,7 @@ export class Vehicles {
 
   serialize() {
     return this.list.map((v) => [v.kind, +v.pos.x.toFixed(2), +v.pos.y.toFixed(2), +v.pos.z.toFixed(2), +v.yaw.toFixed(2), Math.round(v.burn),
-      ...(v.store || v.fast ? [v.store ? v.store.inputs.map((it) => (it ? [it.id, it.count] : 0)) : 0] : []), ...(v.fast ? [1] : [])]);
+      ...(v.store || v.fast || v.sail ? [v.store ? v.store.inputs.map((it) => (it ? [it.id, it.count] : 0)) : 0] : []), ...(v.fast ? [1] : v.sail ? [2] : [])]);
   }
 
   load(list) {
@@ -207,7 +238,7 @@ export class Vehicles {
         store = newBoatStore();
         a[6].slice(0, BOAT_SLOTS).forEach((it, i) => { if (Array.isArray(it) && it[0] > 0 && it[1] > 0) store.inputs[i] = { id: it[0], count: it[1] }; });
       }
-      this.add(a[0], a[1], a[2], a[3], a[4], Math.max(0, +a[5] || 0), store, a[7] === 1);
+      this.add(a[0], a[1], a[2], a[3], a[4], Math.max(0, +a[5] || 0), store, a[7] === 2 ? 2 : a[7] === 1);
     }
   }
 }

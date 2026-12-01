@@ -1432,12 +1432,13 @@ function updateHealth(dt, wasGround, prevY) {
     } else if (fall > 3.5 && hurt > 0 && !guarded('fall')) damage(hurt, 'You fell from a high place.'); // (padded boots: no fall damage)
   }
   // drowning
-  player.swimMul = guarded('swim') ? 1.9 : 1; // flippers
+  const charm = inventory.count(BK.TIDE_CHARM) > 0; // (next Ca: carried, it makes you half as quick again in water, and your breath last three times as long)
+  player.swimMul = (guarded('swim') ? 1.9 : 1) * (charm ? 1.5 : 1); // flippers
   sky.diving = guarded('water');
   if (player.eyeInWater) {
     // a diving helmet: breath lasts five times as long, and an air pump near you keeps it topped up
     if (sky.diving && airPumpNear(dt)) air = Math.min(MAX_AIR, air + dt * 2);
-    else air = Math.max(0, air - dt / (sky.diving ? 5 : 1));
+    else air = Math.max(0, air - dt / (sky.diving ? 5 : 1) / (charm ? 3 : 1));
     if (air <= 0 && (timers.drown += dt) >= 1) { timers.drown = 0; damage(2, 'You drowned.'); }
   } else {
     air = Math.min(MAX_AIR, air + dt * 5);
@@ -1619,7 +1620,7 @@ function lookName() {
     if (l) return `Locomotive${l.burn > 0 || l.coal > 0 ? ` (coal: ${l.coal}${l.burn > 0 ? ` + ${Math.ceil(l.burn)}s` : ''})` : ' (no coal)'}${c.towed?.length ? `, pulling ${c.towed.length}` : ''}`;
     return (c.store ? 'Storage Cart' : 'Minecart') + (c.tow ? ' (coupled)' : '');
   }
-  if (targetVehicle) return targetVehicle.v.kind === 'boat' ? (targetVehicle.v.store ? 'Chest Boat (sneak and tap to open)' : targetVehicle.v.fast ? 'Polymer Boat' : 'Boat') : 'Hot-Air Balloon';
+  if (targetVehicle) return targetVehicle.v.kind === 'boat' ? (targetVehicle.v.sail ? 'Sailing Ship (sneak and tap to open the hold)' : targetVehicle.v.store ? 'Chest Boat (sneak and tap to open)' : targetVehicle.v.fast ? 'Polymer Boat' : 'Boat') : 'Hot-Air Balloon';
   if (targetMob) {
     const m = targetMob.mob;
     const name = m.spec.name ?? (m.kind === 'villager' ? villagerLabel(m) : capital(m.kind));
@@ -3569,7 +3570,7 @@ function placeLoot(x, y, z) {
   const r = g.ruinAt?.(cx, cz), w = g.wreckAt?.(cx, cz);
   if (r && Math.abs(r.x - x) <= 6 && Math.abs(r.z - z) <= 6 && Math.abs(r.y - y) <= 2) return RUIN_LOOT;
   if (w && Math.abs(w.x - x) <= 8 && Math.abs(w.z - z) <= 6 && Math.abs(w.y - y) <= 2) return WRECK_LOOT;
-  return null;
+  return isleLoot(x, y, z); // (next Ca)
 }
 function rollLoot(x, y, z) {
   const out = [];
@@ -4134,12 +4135,16 @@ const VILLAGER_TRADES = {
     [[COIN, 4], [DRIVE_BELT, 4]], [[COIN, 5], [SPANNER, 1]], [[COIN, 10], [CRUSHER, 1]], [[COIN, 9], [SAW, 1]], [[COIN, 8], [MILLSTONE, 1]], [[COPPER_INGOT, 6], [kineticId('gear', 1), 2]]],
   cook: [[[COIN, 2], [BAKED_POTATO, 3]], [[COIN, 3], [PUMPKIN_PIE, 1]], [[COIN, 5], [APPLE_PIE, 1]], [[COIN, 4], [FISH_PIE, 1]], [[COIN, 3], [MUSHROOM_STEW, 1]],
     [[COIN, 3], [FISH_SOUP, 1]], [[COIN, 3], [CHEESE, 2]], [[WHEAT, 12], [BREAD, 4]], [[COIN, 3], [BERRY_JAM, 2]], [[POTATO, 8], [BAKED_POTATO, 6]]],
+  // (next Ca) on a harbour isle: buys what the sea gives up, sells what you need to sail it (the first two always)
+  harbourmaster: [[[PEARL, 1], [COIN, 4]], [[COIN, 6], [BK.SEA_CHART, 1]], [[BK.PEARL_NECKLACE, 1], [COIN, 32]], [[BK.SERPENT_SCALE, 2], [COIN, 7]],
+    [[COIN, 3], [BK.SAILCLOTH, 2]], [[COIN, 4], [BK.GRILLED_OYSTER, 4]], [[COIN, 2], [BK.COCONUT, 3]], [[COIN, 5], [BK.PALM_SAPLING, 2]], [[BK.OYSTER, 8], [COIN, 3]],
+    [[COIN, 28], [BK.SAILING_SHIP, 1]], [[COIN, 6], [DIVING_HELMET, 1]], [[COIN, 5], [FLIPPERS, 1]]],
 };
 const PROFESSION_NAMES = JOB_NAMES;
 // What a villager is called when you look at it: its job, or "Guard", or "Child".
 function villagerLabel(m) {
   const who = m.role === 'guard' ? 'Guard' : m.role === 'child' ? 'Child' : PROFESSION_NAMES[m.profession] ?? 'Farmer';
-  return m.home ? `${who} of ${m.home.name}` : `Villager (${who.toLowerCase()})`;
+  return m.home || m.isleName ? `${who} of ${m.home?.name ?? m.isleName}` : `Villager (${who.toLowerCase()})`;
 }
 // A village's children grow up (see mobs.tickChild): who has, is kept with the village.
 mobs.grownOf = (v) => { markHomes(v); return villageGrowth.get(villageKey(v))?.grown; };
@@ -4173,7 +4178,7 @@ mobs.onRaidEnd = (r, won) => {
 };
 mobs.onVillagerSpawn = (m) => {
   const pool = m.role === 'guard' || m.role === 'child' ? [] : [...VILLAGER_TRADES[m.profession] ?? []]; // (guards only train you; children don't trade)
-  m.trades = [];
+  m.trades = m.profession === 'harbourmaster' ? pool.splice(0, 2) : [];
   for (let i = 0; i < 3 && pool.length; i++) m.trades.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
 };
 // The way to the nearest village, as the trader tells it ("about 300 blocks north-east"), or ''.
@@ -4189,8 +4194,9 @@ let tradingWith = null;
 function openTrade(m) {
   if (!m.trades) (m.spec.villager ? mobs.onVillagerSpawn : mobs.onTraderSpawn)(m);
   if (m.spec.villager) {
-    $('trade-title').textContent = m.role === 'guard' ? `Guard of ${m.home?.name ?? 'the village'}` : `${PROFESSION_NAMES[m.profession] ?? 'Villager'} of ${m.home?.name ?? 'the village'}`;
-    $('trade-hint').textContent = m.role === 'guard' ? '"Want to learn to hold a blade, or a bow? I\'ll teach you, for a few coins."' : tradeGreeting(m.home);
+    $('trade-title').textContent = m.role === 'guard' ? `Guard of ${m.home?.name ?? 'the village'}` : `${PROFESSION_NAMES[m.profession] ?? 'Villager'} of ${m.home?.name ?? m.isleName ?? 'the village'}`;
+    $('trade-hint').textContent = m.role === 'guard' ? '"Want to learn to hold a blade, or a bow? I\'ll teach you, for a few coins."'
+      : m.profession === 'harbourmaster' ? '"Pearls, scales, anything the sea gives up: I\'ll buy it. And if you\'re sailing on, you\'ll want a chart."' : tradeGreeting(m.home);
   } else {
     $('trade-title').textContent = 'Wandering Trader';
     $('trade-hint').textContent = `"Rare things from far away! I'll take what you have plenty of.${villageHint()}" The trader moves on after a while.`;
@@ -4604,7 +4610,8 @@ function boardVehicle(v) {
   boarded = v;
   player.vel.set(0, 0, 0);
   sound.place('wood');
-  toast(v.kind === 'boat' ? `Hold forward to row the way you look, back to slow down. Tap to get out.${v.store ? ' Open the chest with 🎒.' : ''}`
+  toast(v.sail ? `Hold forward to sail the way you look: fastest with the wind behind you, slowest into it. The wind is from the ${windFrom()} today. Open the hold with 🎒. Tap to get out.`
+    : v.kind === 'boat' ? `Hold forward to row the way you look, back to slow down. Tap to get out.${v.store ? ' Open the chest with 🎒.' : ''}`
     : 'Jump to rise, sneak to sink, and move as you walk. The burner uses coal or charcoal from your inventory. Tap to get out.', 3500);
 }
 function leaveVehicle() {
@@ -4630,6 +4637,14 @@ function followVehicle() {
   player.updateWaterState();
   fallTop = null;
 }
+// (next Ca) The wind a sailing ship runs before: a new quarter each day, veering a little through it. (Taken from the
+// day and the time, so everyone in a shared world feels the same wind.) It blows toward this angle, in a boat's
+// sense of yaw (along +x at π/2, +z at 0).
+function windAngle() {
+  const h = Math.sin(day * 12.9898 + 4.1) * 43758.5453;
+  return (h - Math.floor(h)) * Math.PI * 2 + Math.sin(sky.time * Math.PI * 2) * 0.5 + (weather.storm ? Math.sin(sky.time * 90) * 0.3 : 0);
+}
+const windFrom = () => { const a = windAngle(); return pointName(-Math.sin(a), -Math.cos(a)); };
 // The balloon's burner: a piece of coal or charcoal from your inventory.
 function burnCoal() {
   if (creative) return true;
@@ -4811,7 +4826,7 @@ function placeInner() {
     return;
   }
   if (targetVehicle) { if (targetVehicle.v.store && controls.down) openBoatChest(targetVehicle.v); else boardVehicle(targetVehicle.v); return; }
-  if (held && ITEMS[held.id]?.vehicle && putVehicle(ITEMS[held.id].vehicle, ITEMS[held.id].chest, ITEMS[held.id].fast)) { inventory.consumeHeld(); return; }
+  if (held && ITEMS[held.id]?.vehicle && putVehicle(ITEMS[held.id].vehicle, ITEMS[held.id].chest, ITEMS[held.id].sail ? 2 : ITEMS[held.id].fast)) { inventory.consumeHeld(); return; }
   if (held?.id === LILY_PAD) { floatLily(); return; }
   if (held?.id === ZIP_LINE && target?.id === ZIP_POST) { linkZip(target.x, target.y, target.z); return; }
   if (held?.id === GRAPPLE && target?.id === ZIP_POST) { startZip(target.x, target.y, target.z); return; }
@@ -4838,6 +4853,7 @@ function placeInner() {
   if (held?.id === JOURNAL) { openJournal(held); return; }
   if (held?.id === REMOTE_ORDERER) { useOrderer(target); return; }
   if (held?.id === TREASURE_MAP) { readTreasureMap(held); return; }
+  if (held?.id === BK.SEA_CHART) { readSeaChart(); return; }
   if (held?.id === DETONATOR) { useDetonator(held, target); return; }
   if (held?.id === FIREWORK) { const l = player.lookDir(); fireworks.launch(player.pos.x + l.x * 1.2, player.pos.y + 1, player.pos.z + l.z * 1.2); sound.fuse(); inventory.consumeHeld(); return; }
   if (held?.id === FERTILISER && target && fertilise(target.x, target.y, target.z)) { inventory.consumeHeld(); return; }
@@ -5550,7 +5566,7 @@ function updateBreaking(dt) {
       targetVehicle = null;
       breakState.cart = 0;
       if (v.store && openStationAt?.cart?.store === v.store) closeStation();
-      giveDrops([[v.kind === 'boat' ? (v.store ? CHEST_BOAT : v.fast ? POLYMER_BOAT : BOAT) : BALLOON, 1], ...(v.store?.inputs ?? []).filter(Boolean).map((it) => [it.id, it.count])]);
+      giveDrops([[v.kind === 'boat' ? (v.sail ? BK.SAILING_SHIP : v.store ? CHEST_BOAT : v.fast ? POLYMER_BOAT : BOAT) : BALLOON, 1], ...(v.store?.inputs ?? []).filter(Boolean).map((it) => [it.id, it.count])]);
     }
     crack.visible = false;
     return;
@@ -6970,6 +6986,7 @@ function builtSkill(id, had, was, at) {
 }
 // Something crafted in the backpack. (Packing and unpacking crates teaches nothing.)
 function craftedSkill(r) {
+  if (r.out[0] === BK.PEARL_NECKLACE) achieve('pearls'); // (next Ca)
   if ([r.out[0], ...r.in.flatMap(([id]) => idsOf(id))].some((id) => CRATED[id])) return;
   train('forging', Math.min(8, 0.5 + r.in.reduce((t, [, n]) => t + n, 0) / 4));
   if (Math.random() < skillPerk('forging', 'keepIng') + skillPerk('forging', 'thrifty')) {
@@ -6983,6 +7000,7 @@ function craftedSkill(r) {
 // A hit on a creature, up close or with an arrow.
 function foughtSkill(id, m, dmg) {
   if (m.dying) questKill(m);
+  if (m.dying && m.kind === 'serpent') achieve('serpent'); // (next Ca)
   train(id, Math.min(dmg, 20) * 0.5 + (m.dying ? 6 : 0));
   if (id === 'melee' && m.dying && skillPerk('melee', 'heal')) { health = Math.min(MAX_HEALTH, health + skillPerk('melee', 'heal')); renderHealth(); }
 }
@@ -8949,6 +8967,7 @@ function rumourPlaces(v) {
     const il = g.islandAt?.(cx, cz); if (il) out.push({ kind: 'island', x: il.x, z: il.z });
     const L = g.lairAt?.(cx, cz); if (L) out.push({ kind: 'lair', x: L.x, z: L.z, lair: L.kind });
   }
+  for (const t of g.islesNear?.(v.x, v.z, RUMOUR_RANGE) ?? []) out.push({ kind: 'isle', x: t.x, z: t.z, name: t.name, isle: t.kind }); // (next Ca)
   for (const e of villagesAround(v.x, v.z, RUMOUR_RANGE)) if (e.v.name !== v.name) out.push({ kind: 'village', x: e.v.x, z: e.v.z, name: e.v.name, key: villageKey(e.v) });
   const list = out.map((p) => ({ ...p, d: Math.hypot(p.x - v.x, p.z - v.z) })).filter((p) => p.d > 24 && p.d <= RUMOUR_RANGE).sort((a, b) => a.d - b.d);
   rumourCache.set(key, list);
@@ -10166,7 +10185,7 @@ function stepGame(now, dt) {
     carts.update(dt, world, (x, y, z) => powerAt(x, y, z) || (signalAt(x, y, z) ? 1 : 0), riding && { cart: riding, push: controls.moveZ, look: player.lookDir() },
       { day: lightUniforms.uDay.value, flicker: lightUniforms.uFlicker.value, ambient: lightUniforms.uAmbient.value });
     vehicles.update(dt, world, boarded && { v: boarded, moveX: controls.moveX, moveZ: controls.moveZ, jump: controls.jump, down: controls.down, yaw: player.yaw },
-      { day: lightUniforms.uDay.value, flicker: lightUniforms.uFlicker.value, ambient: lightUniforms.uAmbient.value }, { fuel: burnCoal });
+      { day: lightUniforms.uDay.value, flicker: lightUniforms.uFlicker.value, ambient: lightUniforms.uAmbient.value }, { fuel: burnCoal, wind: windAngle });
     player.sprinting = false; // (until player.update says otherwise: not while riding, seated or carried)
     if (riding) followCart();
     else if (boarded) followVehicle();
@@ -10207,7 +10226,7 @@ function stepGame(now, dt) {
     tickEffects(dt);
     tickBoss(dt);
     tickFinale(dt);
-    tickSettlement(dt);
+    tickSettlement(dt); tickIsles(dt);
     tickMorning();
     tickHazards(dt);
     tickAilments(dt);
@@ -10244,7 +10263,7 @@ function stepGame(now, dt) {
     bees.update(dt, world, player, { day: lightUniforms.uDay.value, flicker: lightUniforms.uFlicker.value, ambient: lightUniforms.uAmbient.value }, sky.light);
     mobs.sneaking = controls.down && player.onGround; // (deer let you creep up on them)
     mobs.update(dt, player, { day: lightUniforms.uDay.value, flicker: lightUniforms.uFlicker.value, ambient: lightUniforms.uAmbient.value },
-      { difficulty: difficulty(), daylight: sky.light, playerDead: dead, day, ride: ridingMob && { moveX: controls.moveX, moveZ: controls.moveZ, yaw: player.yaw, jump: controls.jump } });
+      { difficulty: difficulty(), daylight: sky.light, storm: !!weather.storm, playerDead: dead, day, ride: ridingMob && { moveX: controls.moveX, moveZ: controls.moveZ, yaw: player.yaw, jump: controls.jump } });
     if (ridingMob) followMount();
   }
   // write edited chunks to storage shortly (1.5 s) after the player stops changing them
@@ -10275,7 +10294,7 @@ function stepGame(now, dt) {
     applySeason();
     $('coords').textContent = `Day ${day} · ${SEASONS[seasonOf(day)].name}   X ${Math.floor(player.pos.x)}  Y ${Math.floor(player.pos.y)}  Z ${Math.floor(player.pos.z)}` +
       (inventory.count(GOLD_CLOCK) ? `   🕰 ${clockTime()}` : '') + (inventory.count(COMPASS) ? `   🧭 ${compassText()}` : '') +
-      (effectsText() ? `   ${effectsText()}` : '');
+      (effectsText() ? `   ${effectsText()}` : '') + (boarded?.sail ? `   ⛵ wind from the ${windFrom()}` : '');
   }
 
   const eye = player.eye;
@@ -10711,3 +10730,68 @@ function eatCakeSlice(x, y, z, tid) {
 }
 window.minicraft.useMould = useMould;
 window.minicraft.eatCakeSlice = eatCakeSlice;
+
+// ---------- (next Ca) sea voyages: isles, their harbourmasters, sea charts ----------
+const ISLE_SAYS = { harbour: 'a harbour and a harbourmaster', camp: 'a castaway\'s camp', treasure: 'an X in the sand' };
+PLACE_NAMES.isle = 'Isle';
+RUMOUR_SAYS.isle = (w, p) => `Sailors talk of an isle called ${p.name} ${w}, with ${ISLE_SAYS[p.isle] ?? 'palms on it'}. You'd want a boat`;
+// the things left in a castaway's chest, and buried on a treasure isle
+const CAMP_LOOT = [
+  [BK.COCONUT, 2, 5, 0.8], [BK.OYSTER, 2, 6, 0.6], [PEARL, 1, 2, 0.5], [STRING, 2, 6, 0.6], [BK.SAILCLOTH, 1, 2, 0.4], [FISHING_ROD, 1, 1, 0.3], [COIN, 2, 8, 0.6],
+  [BK.SEA_CHART, 1, 1, 0.3], [BOOK, 1, 1, 0.2], [RAW_FISH, 2, 4, 0.5],
+];
+const ISLE_TREASURE_LOOT = [
+  [GOLD_INGOT, 4, 10, 1], [PEARL, 2, 5, 0.8], [COIN, 8, 20, 0.9], [BK.PEARL_NECKLACE, 1, 1, 0.2], [BK.SEA_CHART, 1, 2, 0.5], [SILVER_INGOT, 2, 6, 0.5], [COMPASS, 1, 1, 0.3],
+];
+function isleLoot(x, y, z) {
+  for (const t of world.generator.islesNear?.(x, z, 2) ?? []) {
+    if (!t.chest || t.chest[0] !== x || t.chest[1] !== z) continue;
+    if (t.kind === 'camp') return CAMP_LOOT;
+    if (t.kind === 'treasure' && y < world.generator.height(x, z)) { achieve('isletreasure'); return ISLE_TREASURE_LOOT; }
+  }
+  return null;
+}
+const isleKnown = (t) => places.some((q) => q.kind === 'isle' && Math.abs(q.x - t.x) < 8 && Math.abs(q.z - t.z) < 8);
+const markIsle = (t) => { if (!isleKnown(t)) places.push({ kind: 'isle', x: t.x, z: t.z, name: t.name }); };
+// Isles go on your map as you come within sight of them; a harbour has its harbourmaster at home by day.
+let isleTimer = 0;
+function tickIsles(dt) {
+  if ((isleTimer -= dt) > 0 || dead) return;
+  isleTimer = 1;
+  if (boarded?.sail && boarded.speed > 12.5) achieve('sailor');
+  const g = world.generator, p = player.pos;
+  for (const t of g.islesNear?.(p.x, p.z, 64) ?? []) {
+    const d = Math.hypot(t.x - p.x, t.z - p.z);
+    if (d < 64 && !isleKnown(t)) {
+      markIsle(t);
+      toast(`You sight an isle: ${t.name}. It's on your map`, 2500);
+      sound.pop();
+    }
+    if (d < t.R && p.y < SEA_LEVEL + 12 && p.y > SEA_LEVEL - 2) achieve('landfall');
+    if (t.kind !== 'harbour' || d > 72) continue;
+    const here = mobs.mobs.filter((m) => m.profession === 'harbourmaster' && !m.dying && Math.hypot(m.pos.x - t.x, m.pos.z - t.z) < 16);
+    for (const m of here) { m.isleName = t.name; if (!m.puppet) m.stay = { x: t.x + 0.5, z: t.z + 0.5, r: 1.5 }; }
+    if (here.length || mobs.villagerNight() || !world.chunkAt(t.x, t.z) || !ownsSpot(t.x, t.z)) continue;
+    const y = g.height(t.x, t.z) + 1;
+    if (world.get(t.x, y, t.z) !== AIR) continue; // (someone's built over the hut's floor)
+    const m = mobs.spawn('villager', t.x + 0.5, y + 0.1, t.z + 0.5, { profession: 'harbourmaster', role: 'adult', sex: hash01(t.key) < 0.5 ? 'm' : 'f' });
+    if (!m) continue;
+    Object.assign(m, { isleName: t.name, stay: { x: t.x + 0.5, z: t.z + 0.5, r: 1.5 } });
+    mobs.onVillagerSpawn?.(m);
+  }
+}
+function hash01(n) { const h = Math.sin(n * 91.7 + 3.3) * 43758.5453; return h - Math.floor(h); }
+// A sea chart: marks the three nearest isles you don't know yet (within 700 blocks), and is used up.
+function readSeaChart() {
+  const g = world.generator, p = player.pos;
+  const isles = (g.islesNear?.(p.x, p.z, 700) ?? []).filter((t) => !isleKnown(t)).map((t) => ({ t, d: Math.hypot(t.x - p.x, t.z - p.z) }))
+    .filter((e) => e.d <= 700).sort((a, b) => a.d - b.d).slice(0, 3);
+  if (!isles.length) { toast('The chart shows no isles you don\'t already know within sailing distance', 2500); return; }
+  for (const { t } of isles) markIsle(t);
+  inventory.consumeHeld();
+  sound.click();
+  const { t, d } = isles[0];
+  toast(`The chart shows ${isles.length === 1 ? 'an isle' : `${isles.length} isles`}, now on your map. The nearest is ${t.name}, ${Math.round(d / 10) * 10} blocks ${pointName(t.x - p.x, t.z - p.z)}`, 4000);
+}
+window.minicraft.isles = () => world.generator.islesNear(player.pos.x, player.pos.z, 400).map((t) => ({ ...t }));
+Object.assign(window.minicraft, { windAngle, windFrom, tickIsles, readSeaChart, isleLoot, putVehicle });

@@ -60,6 +60,11 @@ export const ACHIEVEMENTS = [
   { id: 'homeowner', icon: '🏡', name: 'A Place of Your Own', about: 'Buy a house in a village.' },
   { id: 'founder', icon: '⚑', name: 'Founder', about: 'Have someone move into a settlement of your own.' },
   { id: 'township', icon: '🏘', name: 'Town Charter', about: 'Have ten people living in your settlement.' },
+  { id: 'landfall', icon: '🏝', name: 'Landfall', about: 'Set foot on an isle out at sea.' },
+  { id: 'isletreasure', icon: '✖', name: 'X Marks the Spot', about: 'Dig up the chest buried on a treasure isle.' },
+  { id: 'sailor', icon: '⛵', name: 'Before the Wind', about: 'Sail a sailing ship at full speed with the wind behind you.' },
+  { id: 'pearls', icon: '📿', name: 'String of Pearls', about: 'Make a pearl necklace.' },
+  { id: 'serpent', icon: '🐍', name: 'Serpent Slayer', about: 'Kill a sea serpent.' },
   { id: 'finale', icon: '✦', name: 'Starlight', about: 'Defeat the Gloam at the Starfall, and light the fallen star again.' },
 ];
 

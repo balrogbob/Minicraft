@@ -3814,3 +3814,92 @@ P[T.FOUNDING_TOP] = (t) => {
   for (let i = 0; i < TILE; i++) { t.set(i, 0, [212, 172, 60]); t.set(i, 15, [212, 172, 60]); t.set(0, i, [212, 172, 60]); t.set(15, i, [212, 172, 60]); }
   for (let y = 5; y <= 10; y++) for (let x = 5; x <= 10; x++) t.set(x, y, t.vary([200, 160, 60], 0.08));
 };
+
+// ---------- (next Ca) sea voyages: palms, oysters, sailcloth and the sailing ship ----------
+import {
+  COCONUT, OYSTER, GRILLED_OYSTER, SAILCLOTH, SAILING_SHIP, SEA_CHART, SERPENT_SCALE, TIDE_CHARM, PEARL_NECKLACE,
+} from './blocks.js';
+P[T.PALM_SAPLING] = (t) => { // a stubby trunk with a few arching fronds
+  for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) t.set(x, y, [0, 0, 0], 0);
+  for (let y = 8; y < TILE; y++) { t.set(7, y, t.vary(y % 3 ? [150, 118, 70] : [120, 92, 52], 0.08)); t.set(8, y, t.vary([130, 100, 58], 0.08)); }
+  for (const s of [-1, 1]) for (let k = 0; k < 7; k++) {
+    const x = 7.5 + s * (k + 0.5), y = 7 - Math.round(Math.sin(k / 6 * Math.PI) * 3) + (k > 4 ? 1 : 0);
+    t.set(Math.round(x), y, t.vary([80, 160, 50], 0.12)); t.set(Math.round(x), y + 1, t.vary([60, 130, 40], 0.12));
+  }
+  for (let y = 2; y < 8; y++) t.set(7 + (y & 1), y, t.vary([90, 170, 56], 0.1));
+};
+const fronds = (t) => { // long feathery leaves, striped with their ribs, and gaps between them
+  for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) {
+    const rib = (x + y) % 6 === 0, leaf = (x - y + 16) % 6;
+    if (!rib && (leaf === 3 || t.r() < 0.08)) t.set(x, y, [0, 0, 0], 0);
+    else t.set(x, y, t.vary(rib ? [150, 170, 70] : leaf < 2 ? [70, 150, 44] : [56, 128, 38], 0.14));
+  }
+};
+P[T.PALM_FRONDS] = fronds;
+P[T.PALM_RIPE] = (t) => {
+  fronds(t);
+  for (const [cx, cy] of [[5, 6], [9, 8], [6, 10]]) for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) {
+    if (Math.abs(x) + Math.abs(y) > 1 && t.r() < 0.5) continue;
+    t.set(cx + x, cy + y, x < 0 && y < 0 ? [150, 108, 64] : [104, 72, 40]);
+  }
+};
+P[T.OYSTER] = (t) => { // a clump of rough grey shells on the sea floor
+  for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) t.set(x, y, [0, 0, 0], 0);
+  for (const [cx, cy, rx, ry] of [[4, 12, 3.6, 2.6], [10, 12, 4, 2.8], [7, 8, 3.4, 2.4], [12, 7, 2.6, 2]]) {
+    for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) {
+      const d = ((x + 0.5 - cx) / rx) ** 2 + ((y + 0.5 - cy) / ry) ** 2;
+      if (d < 1) t.set(x, y, t.vary(d > 0.6 ? [96, 98, 96] : (x + y) % 3 ? [150, 150, 144] : [126, 128, 122], 0.1));
+    }
+  }
+  t.set(10, 11, [244, 240, 250]); // a pearl peeping out
+};
+ITEM_PAINTERS[COCONUT] = (ctx) => {
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    const d = Math.hypot((x - 7.5) / 5.5, (y - 8) / 5);
+    if (d < 1) px(ctx, x, y, (x * 3 + y * 5) % 7 === 0 ? [80, 52, 28] : d > 0.8 ? [92, 62, 34] : [128, 88, 50]);
+  }
+  for (const [x, y] of [[6, 5], [9, 5], [7, 7]]) px(ctx, x, y, [50, 32, 18]); // its three eyes
+};
+const oysterIcon = (shell, meat) => (ctx) => {
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    const d = Math.hypot((x - 7.5) / 6.5, (y - 8.5) / 4.5);
+    if (d < 1) px(ctx, x, y, d > 0.75 ? shade(shell, 0.7) : d < 0.5 ? meat : shell);
+  }
+  for (let x = 3; x < 13; x += 3) px(ctx, x, 5, shade(shell, 0.6));
+};
+ITEM_PAINTERS[OYSTER] = oysterIcon([150, 150, 144], [214, 200, 186]);
+ITEM_PAINTERS[GRILLED_OYSTER] = oysterIcon([130, 124, 116], [196, 150, 96]);
+ITEM_PAINTERS[PEARL_NECKLACE] = (ctx) => {
+  for (let k = 0; k < 14; k++) { const a = Math.PI * (0.1 + k * 0.8 / 13), x = 7.5 + Math.cos(a) * 6, y = 3 + Math.sin(a) * 9; px(ctx, Math.round(x), Math.round(y), k % 2 ? [250, 248, 255] : [214, 210, 224]); }
+  rect(ctx, 7, 1, 2, 2, [220, 180, 60]); // the clasp
+};
+ITEM_PAINTERS[SAILCLOTH] = (ctx) => {
+  for (let y = 2; y < 14; y++) for (let x = 2; x < 14; x++) px(ctx, x, y, (x + y) % 4 === 0 ? [214, 206, 184] : y % 3 ? [240, 234, 216] : [226, 218, 196]);
+  rect(ctx, 2, 2, 12, 1, [190, 180, 150]); rect(ctx, 2, 13, 12, 1, [190, 180, 150]);
+};
+ITEM_PAINTERS[SAILING_SHIP] = (ctx) => {
+  rect(ctx, 1, 11, 14, 2, [150, 98, 54]); rect(ctx, 3, 13, 10, 2, [120, 78, 42]); rect(ctx, 0, 9, 2, 3, [150, 98, 54]); rect(ctx, 14, 9, 2, 3, [150, 98, 54]);
+  rect(ctx, 7, 1, 1, 10, [100, 70, 40]); // the mast
+  for (let y = 2; y < 10; y++) { const w = Math.round((y - 1) * 0.75); rect(ctx, 8, y, w, 1, y % 3 ? [244, 238, 220] : [220, 212, 190]); rect(ctx, 7 - Math.round(w * 0.6), y, Math.round(w * 0.6), 1, [236, 230, 210]); }
+  rect(ctx, 6, 0, 3, 1, [200, 50, 50]); // a pennant
+};
+ITEM_PAINTERS[SEA_CHART] = (ctx) => {
+  rect(ctx, 1, 2, 14, 12, [226, 212, 170]); rect(ctx, 1, 2, 14, 1, [196, 180, 136]); rect(ctx, 1, 13, 14, 1, [196, 180, 136]);
+  for (let y = 3; y < 13; y++) for (let x = 2; x < 14; x++) if ((x * 7 + y * 3) % 11 < 6) px(ctx, x, y, [120, 170, 200]);
+  for (const [x, y] of [[4, 5], [5, 5], [4, 6], [10, 9], [11, 9], [11, 10], [10, 10]]) px(ctx, x, y, [200, 180, 110]);
+  px(ctx, 11, 10, [200, 40, 40]); px(ctx, 7, 7, [90, 70, 50]); px(ctx, 8, 8, [90, 70, 50]); px(ctx, 9, 9, [90, 70, 50]); // a course to a mark
+};
+ITEM_PAINTERS[SERPENT_SCALE] = (ctx) => {
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    const w = 6 - Math.abs(y - 6) * 0.55; if (y > 13 || Math.abs(x - 7.5) > w) continue;
+    px(ctx, x, y, Math.abs(x - 7.5) > w - 1.2 ? [24, 70, 80] : (x + y) % 5 === 0 ? [120, 210, 200] : [50, 140, 140]);
+  }
+};
+ITEM_PAINTERS[TIDE_CHARM] = (ctx) => {
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    const d = Math.hypot(x - 7.5, y - 8.5);
+    if (d < 5.5 && d > 3.8) px(ctx, x, y, [190, 196, 210]);
+    else if (d <= 3.8) px(ctx, x, y, (Math.round(y + Math.sin(x * 0.9) * 1.2) % 3) ? [50, 140, 150] : [150, 220, 220]);
+  }
+  px(ctx, 7, 2, [250, 248, 255]); px(ctx, 8, 2, [214, 210, 224]); // a pearl at the top
+};
