@@ -792,6 +792,7 @@ async function startWorld(save, opts = {}) {
   world = new World(seed, store, save ? !!save.tall : true); // (v43: new worlds are tall; older saves stay classic)
   world.generator.setVillageLayout(...villageLayoutFor(save));
   world.generator.setBiomeLayout(...biomeLayoutFor(save));
+  world.generator.setSeaLayout(!save || save.sea === 1 ? 1 : 0); // (next Ca: the great sea, in worlds made since)
   world.generator.setIsleLayout(...isleLayoutFor(save));
   farLand.setGenerator(world.generator);
   world.onError = reportError;
@@ -1045,7 +1046,7 @@ function saveGame() {
     ...(world.tall ? { tall: true } : {}),
     villages: g.villageLayout, ...(g.villageLayout === 2 && g.oldRegions.size ? { oldRegions: [...g.oldRegions] } : {}),
     biomes: g.biomeLayout, ...(g.biomeLayout === 1 && g.biomeOld.size ? { biomeOld: [...g.biomeOld] } : {}),
-    isles: g.isleLayout, ...(g.isleLayout === 1 && g.isleOld.size ? { isleOld: [...g.isleOld] } : {}),
+    isles: g.isleLayout, sea: g.seaLayout, ...(g.isleLayout === 1 && g.isleOld.size ? { isleOld: [...g.isleOld] } : {}),
     ...(activeSlot === MP_SLOT ? { mpWorld: net.worldId } : {}),
     inv: inventory.serialize(),
     player: { x: player.pos.x, y: player.pos.y, z: player.pos.z, yaw: player.yaw, pitch: player.pitch },
@@ -5906,6 +5907,7 @@ async function mpWelcome(m) {
   save.villages = m.villages === 2 ? 2 : 1; // (v50: new villages, if the server's world was made for them)
   save.biomes = m.biomes === 2 ? 2 : 0; // (gaps A: the new lands, likewise)
   save.isles = m.isles === 1 ? 1 : 0; // (next Ca: isles at sea, likewise)
+  save.sea = m.sea === 1 ? 1 : 0; // (and the great sea)
   worldReady = false;
   activeSlot = MP_SLOT; store.setSlot(MP_SLOT);
   pendingEdits.clear();

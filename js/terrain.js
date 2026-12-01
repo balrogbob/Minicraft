@@ -40,6 +40,7 @@ export function setTerrainProfile(tall) {
 export const OLD_CHUNK_VOLUME = 16 * 16 * 64;
 export const WORLD_CHUNKS = 1024; // 1024 x 1024 chunks
 export const WORLD_SIZE = CHUNK * WORLD_CHUNKS; // 16384 x 16384 blocks
+const GREAT_SEA = 2000, ISLAND_AT = 0.16, ISLE_WARMTH = 0.05; // (next Ca) how far the great sea reaches in from its side of the world
 export const CHUNK_VOLUME = CHUNK * CHUNK * H;
 
 // index of a block inside its chunk's arrays
@@ -133,7 +134,7 @@ const TREE_SHAPES = {
 // (gaps A) the stripes in a red canyon's walls, by height
 const CANYON_BANDS = [TERRACOTTA, TERRA_COL + 3, TERRA_COL + 3, TERRACOTTA, TERRA_COL + 0, TERRACOTTA, TERRA_COL + 2, TERRA_COL + 2,
   TERRACOTTA, TERRA_COL + 4, TERRACOTTA, TERRACOTTA, TERRA_COL + 3, TERRA_COL + 0, TERRA_COL + 2, TERRACOTTA];
-const TREE_SHARE = { forest: 4, swamp: 1.6, steppe: 0.3 }; // (gaps A) how many trees a land has, against the green land's
+const TREE_SHARE = { forest: 4, swamp: 1.6, steppe: 0.3, isle: 0.45 }; // (gaps A) how many trees a land has, against the green land's
 const MARGIN = 4; // (gaps A: 4, for the wider trees of the new lands)
 // Pockets of gravel in the rock are rolled after the ores (so they didn't move any ore).
 const VEIN_KINDS = [...ORES, { id: GRAVEL, y: [4, 52], chance: 0.02, big: true }];
@@ -193,13 +194,44 @@ export class Generator {
     // before); 0: none of it (a world played on an older server).
     this.wet = makePerlin(mulberry32(seed ^ 0x7e3a91d5));
     this.mesa = makePerlin(mulberry32(seed ^ 0x2b8f6a13));
+    this.seaN = makePerlin(mulberry32(seed ^ 0x5ea5ea5e)); // (next Ca: the great sea's coast and islands)
     this.biomeLayout = 2;
     this.biomeOld = new Set();
     // (next Ca) isles out in the open sea. 1: everywhere but the 64-block regions in `isleOld` (explored before
     // there were isles: their sea stays as it was); 0: none (a world played on an older server).
     this.isleLayout = 1;
     this.isleOld = new Set();
+    // (next Ca) the great sea: along one side of the world (which side depends on the seed), the last GREAT_SEA
+    // blocks are open sea, with a ragged coast and a few large islands. 1: there is one; 0: none (an older world).
+    this.seaLayout = 1;
+    this.seaSide = Math.floor(hash3(seed ^ 0x5ea51de, 1, 2, 3) * 4); // 0 west, 1 east, 2 north, 3 south
     this.isles = new Map(); // isle region key -> isle (or null)
+  }
+
+  // (next Ca) Whether the world has its great sea (see seaLayout): before any chunk is made.
+  setSeaLayout(layout) {
+    this.seaLayout = layout === 1 ? 1 : 0;
+    this.isles.clear();
+    for (const m of [this.villages, this.villagesV1, this.villageCands, this.villageHeads]) m.clear(); // (heights can change)
+  }
+  // How far into the great sea a column is: [blocks in from its coast (negative on the land side), along the coast].
+  seaReach(x, z) {
+    const s = this.seaSide, e = s === 0 ? x : s === 1 ? WORLD_SIZE - x : s === 2 ? z : WORLD_SIZE - z, along = s < 2 ? z : x;
+    const coast = GREAT_SEA + this.seaN(along / 1100, 17.3, 2) * 500 + this.seaN(along / 260, 29.1, 2) * 200 + this.seaN(along / 60, 41.9, 2) * 30;
+    return coast - e;
+  }
+  // A column's height with the great sea laid over it: the land slopes away under the water past the coast, down to a
+  // deep floor, except where an island rises (the land as it would have been, lifted clear of the waves).
+  greatSea(x, z, h, d) {
+    const s = smoothstep((d + 260) / 300);
+    const floor = SEA_LEVEL - 6 - Math.round((TALL ? 30 : 10) * smoothstep(d / 900)) + Math.round(this.seaN(x / 40, z / 40, 2) * 3);
+    const m = this.seaN(x / 560 + 300.5, z / 560 - 211.5, 3);
+    const k = smoothstep((m - ISLAND_AT) / 0.06) * smoothstep((d - 250) / 200); // (an island; none hard by the coast)
+    // an island's own gentle hills (not the mainland's mountains): beaches round the edge, rising inland
+    const rise = smoothstep((m - ISLAND_AT) / 0.18);
+    const sea = Math.min(h, floor), isle = SEA_LEVEL + 1 + Math.round(rise * (3 + Math.max(0, this.seaN(x / 90 + 50.5, z / 90 - 7.5, 3) + 0.2) * 22));
+    const out = sea + (isle - sea) * k;
+    return Math.round(h + (out - h) * s);
   }
 
   // (next Ca) Set where isles may be (see isleLayout): before any chunk is made.
@@ -218,7 +250,8 @@ export class Generator {
   }
   // The land a column is in: 'swamp', 'forest', 'steppe', 'canyon', or the climate (biomeAt) where it's none of those.
   landAt(x, z) {
-    const t = this.temp(x / 360, z / 360, 2);
+    if (this.isleLand(x, z)) return 'isle'; // (next Ca: the great sea's islands are a land of their own)
+    const t = this.climate(x, z);
     const climate = t < -0.2 ? 'tundra' : t > 0.2 ? 'desert' : 'temperate';
     if (!this.biomeLayout || climate === 'tundra' || (this.biomeOld.size && this.biomeOld.has((x >> 6) * 4096 + (z >> 6)))) return climate;
     const f = this.wet(x / 210 + 400, z / 210 - 300, 2);
@@ -232,7 +265,7 @@ export class Generator {
   // How a land reshapes the ground (biomeLayout 2): swamps settle flat and low, with pools; canyons rise in
   // terraced mesas. Weighed in gently at their edges, so there are no walls where they start.
   landShape(x, z, h) {
-    const t = this.temp(x / 360, z / 360, 2);
+    const t = this.climate(x, z);
     if (t > 0.2) { // (canyons)
       const c = smoothstep((t - 0.2) / 0.05) * smoothstep((-0.1 - this.wet(x / 210 + 400, z / 210 - 300, 2)) / 0.1);
       if (c <= 0 || h <= SEA_LEVEL + 1) return h;
@@ -255,9 +288,19 @@ export class Generator {
   // 'tundra' (snowy grass, frozen water, few trees), 'desert' (sand over sandstone, cactus, no trees)
   // or 'temperate' (everything else).
   // (v33) Warm green land, next to a desert, where cocoa trees grow.
-  isCocoaLand(x, z) { const t = this.temp(x / 360, z / 360, 2); return t > 0.1 && t <= 0.2; }
-  biomeAt(x, z) {
+  isCocoaLand(x, z) { const t = this.climate(x, z); return t > 0.1 && t <= 0.2; }
+  // (next Ca) How warm a column is (the temperature noise): out over the great sea it eases to a mild warmth, so the
+  // islands are green, with no snow or sand-desert, and the sea doesn't freeze.
+  climate(x, z) {
     const t = this.temp(x / 360, z / 360, 2);
+    if (!this.seaLayout) return t;
+    const k = smoothstep((this.seaReach(x, z) + 150) / 400);
+    return k > 0 ? t + (ISLE_WARMTH - t) * k : t;
+  }
+  // (next Ca) Whether a column is out in the great sea (its islands' land, not the mainland coast).
+  isleLand(x, z) { return this.seaLayout === 1 && this.seaReach(x, z) > 60; }
+  biomeAt(x, z) {
+    const t = this.climate(x, z);
     return t < -0.2 ? 'tundra' : t > 0.2 ? 'desert' : 'temperate'; // about a sixth of the world each
   }
 
@@ -270,7 +313,7 @@ export class Generator {
     if (h < SEA_LEVEL) return biome === 'tundra' ? ICE : WATER;
     if (land === 'swamp') return this.beds(x / 7 + 40, z / 7, 1) > 0.12 ? MUD : GRASS;
     if (land === 'canyon') return RED_SAND;
-    if (h <= SEA_LEVEL + 1 || biome === 'desert') return SAND;
+    if (h <= SEA_LEVEL + (land === 'isle' ? 2 : 1) || biome === 'desert') return SAND;
     return h >= SNOW_LINE ? SNOW : biome === 'tundra' ? SNOW_GRASS : land === 'steppe' ? DRY_GRASS : GRASS;
   }
 
@@ -289,9 +332,11 @@ export class Generator {
     let h = Math.round(SEA_LEVEL + 4 + land + detail + mountain);
     // (v44) in tall worlds the open sea, far from land, falls away into deep ocean
     if (TALL && cont < -0.17) h -= Math.round(smoothstep((-0.17 - cont) / 0.16) * 30);
-    if (this.biomeLayout === 2) h = this.landShape(x, z, h);
-    // rivers carve a valley down to just below sea level, with sloping banks
-    if (h > SEA_LEVEL - 3) {
+    const reach = this.seaLayout ? this.seaReach(x, z) : -1e9; // (next Ca: how far out into the great sea)
+    if (this.biomeLayout === 2 && reach <= 60) h = this.landShape(x, z, h);
+    if (reach > -260) h = this.greatSea(x, z, h, reach);
+    // rivers carve a valley down to just below sea level, with sloping banks (none on the great sea's islands)
+    if (h > SEA_LEVEL - 3 && reach <= 60) {
       const r = this.riverAt(x, z);
       if (r < 0.045) {
         const bed = SEA_LEVEL - 3;
@@ -309,7 +354,7 @@ export class Generator {
       if (depth < 2 || data[localIndex(lx, h + 1, lz)] !== WATER) continue;
       const floor = BLOCKS[data[localIndex(lx, h, lz)]];
       if (!floor?.solid || floor.transparent) continue;
-      const t = this.temp(x / 360, z / 360, 2);
+      const t = this.climate(x, z);
       if (t < -0.2) continue; // (frozen seas)
       const r = hash3(this.seed ^ 0x2c0ffee, x, 41, z);
       const put = (y, id) => { if (y < SEA_LEVEL && data[localIndex(lx, y, lz)] === WATER) { data[localIndex(lx, y, lz)] = id; return true; } return false; };
@@ -365,10 +410,10 @@ export class Generator {
     if (roll >= TREE_CHANCE * (TREE_SHARE[land] ?? 1)) return 0;
     if (land === 'desert' || land === 'canyon' || (land === 'tundra' && hash3(this.seed, x, 1003, z) < 0.6)) return 0;
     const h = hAt(x, z);
-    if (h <= SEA_LEVEL + (land === 'swamp' ? 0 : 1)) return 0; // sand, not grass
+    if (h <= SEA_LEVEL + (land === 'swamp' ? 0 : land === 'isle' ? 2 : 1)) return 0; // sand, not grass
     if (h <= SEA_LEVEL + 8 && this.onIsle(x, z)) return 0; // (next Ca: isles have palms instead)
     const tr = hash3(this.seed, x, 1002, z);
-    const trunk = land === 'forest' ? 7 + Math.floor(tr * 4) : land === 'steppe' ? 3 + Math.floor(tr * 2) : land === 'swamp' ? 4 + Math.floor(tr * 2) : 4 + Math.floor(tr * 3);
+    const trunk = land === 'isle' ? 5 + Math.floor(tr * 3) : land === 'forest' ? 7 + Math.floor(tr * 4) : land === 'steppe' ? 3 + Math.floor(tr * 2) : land === 'swamp' ? 4 + Math.floor(tr * 2) : 4 + Math.floor(tr * 3);
     if (h + trunk + 2 >= H || this.caveAt(x, h, z, hAt)) return 0;
     return trunk;
   }
@@ -421,8 +466,8 @@ export class Generator {
     // columns: bedrock, stone with coal, a dirt/sand cap, then water up to sea level
     for (let lz = 0; lz < CHUNK; lz++) for (let lx = 0; lx < CHUNK; lx++) {
       const x = x0 + lx, z = z0 + lz, h = hAt(x, z);
-      const sandy = h <= SEA_LEVEL + 1;
       const biome = this.biomeAt(x, z), land = this.surfaceLand(x, z, h);
+      const sandy = h <= SEA_LEVEL + (land === 'isle' ? 2 : 1); // (wider beaches on the islands)
       const lake = this.cavern(x / 90, z / 90, 2) > 0.3;
       const mud = land === 'swamp' && this.beds(x / 7 + 40, z / 7, 1) > 0.12;
       const band = land === 'canyon' ? Math.floor(this.mesa(x / 40 + 90, z / 40, 1) * 3) : 0; // (the bands wander up and down a little)
@@ -477,6 +522,11 @@ export class Generator {
     const leafAt = (lx, y, lz, leaf) => { if (inside(lx, lz) && y < H) { const i = localIndex(lx, y, lz); if (data[i] === AIR) data[i] = leaf; } };
     for (const [x, z, h, trunk, land] of trees) {
       const top = h + trunk;
+      // (next Ca) the great sea's islands grow palms
+      if (land === 'isle') {
+        for (const [dx, dy, dz] of PALM_CROWN) leafAt(x + dx, top + dy, z + dz, PALM_FRONDS + (hash3(this.seed ^ 0x15e1a9d6, x + dx, 4, z + dz) < 0.25 ? 1 : 0));
+        continue;
+      }
       // (gaps A) the new lands' trees: tall old forest trees, wide swamp trees, flat-topped thorn trees on the steppe
       if (land === 'forest' || land === 'swamp' || land === 'steppe') {
         const shape = TREE_SHAPES[land];
@@ -522,8 +572,8 @@ export class Generator {
     }
 
     // bee hives, hung beside the trunk just under the leaves of some trees
-    for (const [x, z, h, trunk] of trees) {
-      if (hash3(this.seed ^ 0x4b1d3c2a, x, 5, z) >= HIVE_CHANCE || this.biomeAt(x, z) === 'desert') continue; // (v31: tundra trees too, for frost bees)
+    for (const [x, z, h, trunk, land] of trees) {
+      if (hash3(this.seed ^ 0x4b1d3c2a, x, 5, z) >= HIVE_CHANCE || this.biomeAt(x, z) === 'desert' || land === 'isle') continue; // (v31: tundra trees too, for frost bees)
       const [dx, dz] = [[1, 0], [-1, 0], [0, 1], [0, -1]][Math.floor(hash3(this.seed ^ 0x4b1d3c2a, x, 6, z) * 4)];
       const hx = x + dx, hz = z + dz, hy = h + trunk - 3;
       if (!inside(hx, hz)) continue;
@@ -851,7 +901,7 @@ export class Generator {
       const water = (px, pz, lim) => this.groundHeight(px, pz) < lim;
       for (let k = 0; k < 8 && !R; k++) {
         x = rx * ISLE_REGION + 24 + Math.floor(r(10 + k) * (ISLE_REGION - 48)); z = rz * ISLE_REGION + 24 + Math.floor(r(20 + k) * (ISLE_REGION - 48));
-        if (x < 64 || z < 64 || x >= WORLD_SIZE - 64 || z >= WORLD_SIZE - 64 || !water(x, z, SEA_LEVEL - 3) || this.temp(x / 360, z / 360, 2) < -0.08) continue;
+        if (x < 64 || z < 64 || x >= WORLD_SIZE - 64 || z >= WORLD_SIZE - 64 || !water(x, z, SEA_LEVEL - 3) || this.climate(x, z) < -0.08) continue;
         for (let size = 10; size >= 6 && !R; size--) {
           let ok = true;
           for (let j = 0; j < 12 && ok; j++) { const a = j * Math.PI / 6, d = size * 1.5 + 3; ok = water(Math.round(x + Math.cos(a) * d), Math.round(z + Math.sin(a) * d), SEA_LEVEL - 1); }

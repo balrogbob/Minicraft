@@ -436,6 +436,11 @@ oven for mushroom stew) and **geodes** lined with **crystal**: break it for crys
 
 ### Isles and sea voyages
 
+- Every new world has a **great sea** along one side (which side depends on the seed): the last 2000 or so blocks
+  before that edge of the world are open water, behind a ragged coast of bays and headlands. Out past the empty
+  water near the coast lie **large islands**, some hundreds of blocks across, with **villages** of their own. The
+  great sea is a land of its own: its islands are warm and green, with wide sandy beaches, gentle hills and
+  **palm trees** (no snow, desert or mountains), and its water never freezes.
 - Out in the open sea, well away from the coast and never in cold waters, lie small **isles**: sandy humps with
   **palm trees** and shoals round them. Each has a name, and goes on your map when you come within sight of it
   (about 64 blocks). Setting foot on one earns **Landfall**.
@@ -2230,7 +2235,8 @@ guide to how everything works.
 
 ## Version history
 
-- **Sea voyages**: **isles** out at sea (harbours with a harbourmaster, castaways' camps, and treasure isles
+- **Sea voyages**: a **great sea** along one side of every new world, with large islands and their villages;
+  **isles** out at sea (harbours with a harbourmaster, castaways' camps, and treasure isles
   with a chest buried under an X), **palm trees** and coconuts, **oyster beds** and pearls, **sea charts**, a
   **sailing ship** that runs before a daily wind, the **sea serpent** and its scales, and the **tide charm**.
   See [Isles and sea voyages](#isles-and-sea-voyages).
