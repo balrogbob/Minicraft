@@ -792,6 +792,7 @@ async function startWorld(save, opts = {}) {
   world = new World(seed, store, save ? !!save.tall : true); // (v43: new worlds are tall; older saves stay classic)
   world.generator.setVillageLayout(...villageLayoutFor(save));
   world.generator.setBiomeLayout(...biomeLayoutFor(save));
+  world.generator.setIsleLayout(...isleLayoutFor(save));
   farLand.setGenerator(world.generator);
   world.onError = reportError;
   // leaves falling from a tree you just cut drop their saplings and sticks to you, if you're nearby
@@ -1025,6 +1026,15 @@ function biomeLayoutFor(save) {
   if (save.biomes === 0 || !Array.isArray(save.explored) || save.explored.length >= 39000) return [0, []];
   return [1, exploredRegions(save)];
 }
+// (next Ca) Where a world has isles: [layout, old regions] for Generator.setIsleLayout. New worlds have them
+// everywhere; a world made before them, only out where nobody has been; one played on an older server, none.
+function isleLayoutFor(save) {
+  if (!save) return [1, []];
+  if (save.mpWorld !== undefined) return [save.isles === 1 ? 1 : 0, []];
+  if (save.isles === 1) return [1, Array.isArray(save.isleOld) ? save.isleOld.filter(Number.isFinite) : []];
+  if (save.isles === 0 || !Array.isArray(save.explored) || save.explored.length >= 39000) return [0, []];
+  return [1, exploredRegions(save)];
+}
 
 function saveGame() {
   if (!world || !player || !worldReady) return false;
@@ -1035,6 +1045,7 @@ function saveGame() {
     ...(world.tall ? { tall: true } : {}),
     villages: g.villageLayout, ...(g.villageLayout === 2 && g.oldRegions.size ? { oldRegions: [...g.oldRegions] } : {}),
     biomes: g.biomeLayout, ...(g.biomeLayout === 1 && g.biomeOld.size ? { biomeOld: [...g.biomeOld] } : {}),
+    isles: g.isleLayout, ...(g.isleLayout === 1 && g.isleOld.size ? { isleOld: [...g.isleOld] } : {}),
     ...(activeSlot === MP_SLOT ? { mpWorld: net.worldId } : {}),
     inv: inventory.serialize(),
     player: { x: player.pos.x, y: player.pos.y, z: player.pos.z, yaw: player.yaw, pitch: player.pitch },
@@ -5120,6 +5131,8 @@ function placeInner() {
     if (there !== AIR || target.ny !== 1 || !BLOCKS[target.id].solid || BLOCKS[target.id].transparent) { toast('Mushrooms grow on top of a solid block'); return; }
   } else if (id === SAPLING) {
     if (there !== AIR || target.ny !== 1 || (target.id !== GRASS && target.id !== DIRT)) { toast('Plant saplings on top of grass or dirt'); return; }
+  } else if (id === BK.PALM_SAPLING) {
+    if (there !== AIR || target.ny !== 1 || (target.id !== GRASS && target.id !== DIRT && target.id !== SAND)) { toast('Plant a palm on top of sand, grass or dirt'); return; }
   } else if (id === SUGAR_CANE) {
     // sugar cane goes on top of more cane, or on sand, grass or dirt right beside water
     const ground = target.id === SAND || target.id === GRASS || target.id === DIRT;
@@ -5876,6 +5889,7 @@ async function mpWelcome(m) {
   }
   save.villages = m.villages === 2 ? 2 : 1; // (v50: new villages, if the server's world was made for them)
   save.biomes = m.biomes === 2 ? 2 : 0; // (gaps A: the new lands, likewise)
+  save.isles = m.isles === 1 ? 1 : 0; // (next Ca: isles at sea, likewise)
   worldReady = false;
   activeSlot = MP_SLOT; store.setSlot(MP_SLOT);
   pendingEdits.clear();

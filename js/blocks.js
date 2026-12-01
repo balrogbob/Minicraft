@@ -2271,7 +2271,7 @@ export const FRUITS = [
   { key: 'cherry', name: 'Cherry', item: CHERRIES },
   { key: 'orange', name: 'Orange', item: ORANGE_FRUIT },
 ];
-export const isLeaves = (id) => id === LEAVES || (id >= FRUIT_LEAVES && id < FRUIT_LEAVES + FRUITS.length * 2) || id === COCOA_LEAVES || id === COCOA_LEAVES + 1; // (v33: and cocoa)
+export const isLeaves = (id) => id === LEAVES || id === PALM_FRONDS || id === PALM_FRONDS + 1 || (id >= FRUIT_LEAVES && id < FRUIT_LEAVES + FRUITS.length * 2) || id === COCOA_LEAVES || id === COCOA_LEAVES + 1; // (v33: and cocoa)
 export const fruitLeaves = (k, ripe = false) => FRUIT_LEAVES + k * 2 + (ripe ? 1 : 0);
 FRUITS.forEach((f, k) => {
   block(FRUIT_SAPLING + k, { ...plant, name: `${f.name} Sapling`, tex: T.FRUIT_SAPLING + k, grows: 'tree' });
@@ -3138,7 +3138,7 @@ export const COCOA_SAPLING = 1499, COCOA_LEAVES = 1500, // 1501 = with ripe pods
 export const COCOA_POD = 3183, COCOA_BEANS = 3184, ROASTED_COCOA = 3185, COCOA_POWDER = 3186, CHOC_MILK = 3187, HOT_CHOC = 3188,
   MELTED_CHOC = 3189, CHOC_BAR = 3190, CHOC_COOKIE = 3191, CHOC_CHERRIES = 3192;
 export const CAKE_SLICES = 4, MOULD_BARS = 4;
-export const saplingLeaves = (id) => (id === COCOA_SAPLING ? COCOA_LEAVES : id >= FRUIT_SAPLING && id < FRUIT_SAPLING + FRUITS.length ? fruitLeaves(id - FRUIT_SAPLING) : 0);
+export const saplingLeaves = (id) => (id === COCOA_SAPLING ? COCOA_LEAVES : id === PALM_SAPLING ? PALM_FRONDS : id >= FRUIT_SAPLING && id < FRUIT_SAPLING + FRUITS.length ? fruitLeaves(id - FRUIT_SAPLING) : 0);
 block(COCOA_SAPLING, { ...plant, name: 'Cocoa Sapling', tex: T.COCOA_SAPLING, grows: 'tree' });
 for (const ripe of [false, true]) {
   block(COCOA_LEAVES + (ripe ? 1 : 0), {
@@ -3417,7 +3417,7 @@ export const CORAL_FAN = 1535; // 1535..1538: the fans, in the same colours
 export const SEA_GRASS = 1539, KELP = 1540;
 export const DRIED_KELP = 3244;
 export const CORALS = ['Red', 'Yellow', 'Blue', 'Pink'];
-export const isWetId = (id) => id >= CORAL_FAN && id <= KELP;
+export const isWetId = (id) => (id >= CORAL_FAN && id <= KELP) || id === OYSTER_BED; // (next Ca: and oyster beds)
 Object.assign(T, { CORAL: 477, CORAL_FAN: 481, SEA_GRASS: 485, KELP: 486 }); // (477..480 coral, 481..484 fans)
 const wet = { ...plant, sound: 'water', wet: true };
 CORALS.forEach((c, i) => {
@@ -3712,3 +3712,45 @@ block(FOUNDING_STONE, {
   boxes: [[1, 0, 1, 15, 3, 15], [4, 3, 4, 12, 15, 12]],
 });
 RECIPES.push({ out: [FOUNDING_STONE, 1], in: [[COBBLE, 6], [GOLD_INGOT, 1], [PLANKS, 2]], table: true });
+
+// ---------- (next Ca) sea voyages ----------
+// Isles out in the open sea, with palms on them (their fronds bear coconuts), oyster beds in the shallows round
+// them (now and then an oyster holds a pearl), a sailing ship to get there (faster with the wind behind it, and a
+// hold), sea charts that mark isles on your map, and the serpents of the deep and the charm made from their scales.
+Object.assign(T, { PALM_SAPLING: 534, PALM_FRONDS: 535, PALM_RIPE: 536, OYSTER: 537 });
+export const PALM_SAPLING = 1688, PALM_FRONDS = 1689, OYSTER_BED = 1691; // 1690: fronds with coconuts
+export const COCONUT = 3259, OYSTER = 3260, GRILLED_OYSTER = 3261, SAILCLOTH = 3263, SAILING_SHIP = 3264,
+  SEA_CHART = 3265, SERPENT_SCALE = 3266, TIDE_CHARM = 3267, PEARL_NECKLACE = 3268;
+block(PALM_SAPLING, { ...plant, name: 'Palm Sapling', tex: T.PALM_SAPLING, grows: 'tree' });
+for (const ripe of [false, true]) {
+  block(PALM_FRONDS + (ripe ? 1 : 0), {
+    name: 'Palm Fronds', sound: 'leaves', tex: ripe ? T.PALM_RIPE : T.PALM_FRONDS, transparent: true, hardness: 0.3,
+    grows: 'fruit', fruit: { kind: -1, ripe, bare: PALM_FRONDS, ripeId: PALM_FRONDS + 1, item: COCONUT, tropical: true }, variantOf: ripe ? PALM_FRONDS : 0,
+    drop: () => [[PALM_SAPLING, Math.random() < 0.08 ? 1 : 0], [STICK, Math.random() < 0.12 ? 1 : 0], [COCONUT, ripe ? 1 : 0]],
+  });
+}
+block(OYSTER_BED, { ...plant, sound: 'stone', wet: true, name: 'Oyster Bed', tex: T.OYSTER, hardness: 0.6,
+  drop: () => [[OYSTER, 1 + (Math.random() < 0.3 ? 1 : 0)], [PEARL, Math.random() < 0.18 ? 1 : 0]] });
+// A palm's crown, from the top of its trunk: a tuft on top, and fronds out in four directions, drooping at their
+// ends (each within reach of the trunk through the others, so they hold up).
+export const PALM_CROWN = [[0, 1, 0], [1, 1, 0], [-1, 1, 0], [0, 1, 1], [0, 1, -1], [1, 0, 1], [-1, 0, 1], [1, 0, -1], [-1, 0, -1],
+  ...[[1, 0], [-1, 0], [0, 1], [0, -1]].flatMap(([dx, dz]) => [[dx, 0, dz], [dx * 2, 0, dz * 2], [dx * 3, 0, dz * 3], [dx * 3, -1, dz * 3]])];
+ITEMS[PALM_SAPLING] = { name: 'Palm Sapling', about: 'plant it on sand or grass: grows into a palm, whose fronds bear coconuts (not in winter)' };
+ITEMS[COCONUT] = { name: 'Coconut', food: 4, meal: ['swift', 60], about: 'crack it open: sweet milk and white flesh. A little lift to your step' };
+ITEMS[OYSTER] = { name: 'Oyster', food: 1, about: 'from an oyster bed in the shallows round the isles. Better grilled in an oven' };
+ITEMS[GRILLED_OYSTER] = { name: 'Grilled Oyster', food: 6, fish: true };
+ITEMS[PEARL].about = 'found now and then in an oyster or a sunken temple. Villagers and harbourmasters pay well for them, or string six into a necklace';
+ITEMS[PEARL_NECKLACE] = { name: 'Pearl Necklace', stack: 1, about: 'worth a great deal to a harbourmaster, or to anyone' };
+ITEMS[SAILCLOTH] = { name: 'Sailcloth', about: 'for a sailing ship' };
+ITEMS[SAILING_SHIP] = { name: 'Sailing Ship', stack: 1, vehicle: 'boat', sail: true, chest: true,
+  about: 'put it on water and get in: the wind fills its sail, fastest with the wind behind you or on the beam, slow into it. Open its hold with 🎒' };
+ITEMS[SEA_CHART] = { name: 'Sea Chart', stack: 8, about: 'tap with it in hand to mark the nearest isles you don\'t know yet on your map' };
+ITEMS[SERPENT_SCALE] = { name: 'Serpent Scale', about: 'from a serpent of the deep' };
+ITEMS[TIDE_CHARM] = { name: 'Tide Charm', stack: 1, about: 'while you carry it you swim half as fast again and hold your breath three times as long' };
+RECIPES.push(
+  { out: [SAILCLOTH, 1], in: [[WOOL, 3], [STRING, 2]], table: true },
+  { out: [SAILING_SHIP, 1], in: [[CHEST_BOAT, 1], [SAILCLOTH, 3], [LOG, 3], [STRING, 4]], table: true },
+  { out: [SEA_CHART, 1], in: [[PAPER, 3], [PEARL, 1]], table: true },
+  { out: [PEARL_NECKLACE, 1], in: [[PEARL, 6], [STRING, 1], [GOLD_INGOT, 1]], table: true },
+  { out: [TIDE_CHARM, 1], in: [[SERPENT_SCALE, 4], [PEARL, 2], [SILVER_INGOT, 1]], table: true },
+);

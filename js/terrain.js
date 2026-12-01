@@ -16,6 +16,7 @@ import {
   SEA_BRICK, SEA_LANTERN, VAULT_GATE, SKY_STONE, LEVER, PRESSURE_PLATE, dyedWool,
   CORAL, CORAL_FAN, SEA_GRASS, KELP,
   TERRACOTTA, TERRA_COL, MUD, DRY_GRASS, RED_SAND, CATTAIL, FERN, TOADSTOOL, DRY_BUSH, DRY_TUFT, HANGING_MOSS, LILY_PAD,
+  PALM_FRONDS, PALM_CROWN, OYSTER_BED, LANTERN, BED, BED_FOOT,
 } from './blocks.js';
 import { planVillage, stampVillage, villageCovers, fitSize, SIZE_ORDER, SIZE_CHANCE, VILLAGE_SIZES } from './villages.js';
 
@@ -150,6 +151,9 @@ const RUIN_CHANCE = 0.03; // flat grassy chunks with the ruins of an old stone h
 const WRECK_CHANCE = 0.06; // sea chunks with a shipwreck on the bed
 const TEMPLE_CHANCE = 0.15; // deep sea chunks with a sunken temple (half buried in the sea bed)
 const ISLAND_CHANCE = 0.015; // lowland chunks with an island floating high above
+const ISLE_REGION = 160, ISLE_CHANCE = 0.9; // (next Ca) isles at sea: at most one to a region, in this share of those with open sea
+const ISLE_NAMES = ['Gullstone', 'Saltmarrow', 'Driftwick', 'Palmhallow', 'Tern Isle', 'Coralmere', 'Brine Key', 'Shellcombe', 'Windlass Isle',
+  'Lantern Key', 'Pearlstrand', 'Mackerel Rock', 'Sunward Isle', 'Spindrift', 'Kittiwake Key', 'Low Haven', 'Cobble Key', 'Amberwrack'];
 export const PLATE_COLORS = ['red', 'yellow', 'blue'];
 const smoothstep = (t) => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
 const VEIN_CELL = 4; // metal ore veins: at most one small blob per 4x4x4 cell of stone // columns of height data kept around a chunk for trees and water checks
@@ -191,6 +195,19 @@ export class Generator {
     this.mesa = makePerlin(mulberry32(seed ^ 0x2b8f6a13));
     this.biomeLayout = 2;
     this.biomeOld = new Set();
+    // (next Ca) isles out in the open sea. 1: everywhere but the 64-block regions in `isleOld` (explored before
+    // there were isles: their sea stays as it was); 0: none (a world played on an older server).
+    this.isleLayout = 1;
+    this.isleOld = new Set();
+    this.isles = new Map(); // isle region key -> isle (or null)
+  }
+
+  // (next Ca) Set where isles may be (see isleLayout): before any chunk is made.
+  setIsleLayout(layout, old = []) {
+    this.isleLayout = layout === 1 ? 1 : 0;
+    this.isleOld = new Set(old);
+    this.isles.clear();
+    for (const m of [this.villages, this.villagesV1, this.villageCands, this.villageHeads]) m.clear(); // (heights can change)
   }
 
   // (gaps A) Set which lands a world has (see biomeLayout): before any chunk is made.
@@ -257,8 +274,13 @@ export class Generator {
     return h >= SNOW_LINE ? SNOW : biome === 'tundra' ? SNOW_GRASS : land === 'steppe' ? DRY_GRASS : GRASS;
   }
 
-  // Surface height of a column.
+  // Surface height of a column (with any isle risen out of the sea there).
   height(x, z) {
+    const h = this.groundHeight(x, z);
+    return h < SEA_LEVEL && this.isleLayout ? this.isleRise(x, z, h) : h;
+  }
+  // Surface height of a column, as the land lies without isles.
+  groundHeight(x, z) {
     // "continent" noise decides land vs. lakes/sea; hills and mountains only rise on land
     const cont = this.n1(x / 70, z / 70, 4);
     const land = cont * 34;
@@ -344,6 +366,7 @@ export class Generator {
     if (land === 'desert' || land === 'canyon' || (land === 'tundra' && hash3(this.seed, x, 1003, z) < 0.6)) return 0;
     const h = hAt(x, z);
     if (h <= SEA_LEVEL + (land === 'swamp' ? 0 : 1)) return 0; // sand, not grass
+    if (h <= SEA_LEVEL + 8 && this.onIsle(x, z)) return 0; // (next Ca: isles have palms instead)
     const tr = hash3(this.seed, x, 1002, z);
     const trunk = land === 'forest' ? 7 + Math.floor(tr * 4) : land === 'steppe' ? 3 + Math.floor(tr * 2) : land === 'swamp' ? 4 + Math.floor(tr * 2) : 4 + Math.floor(tr * 3);
     if (h + trunk + 2 >= H || this.caveAt(x, h, z, hAt)) return 0;
@@ -583,6 +606,7 @@ export class Generator {
     this.lighthouse(data, cx, cz);
     this.temple(data, cx, cz);
     this.island(data, cx, cz);
+    this.isle(data, cx, cz, hAt);
     return data;
   }
 
@@ -811,6 +835,138 @@ export class Generator {
   }
 
   // Stalactites hanging from cave roofs of bare stone, and stalagmites rising from the floors.
+  // ---------- (next Ca) isles ----------
+  // At most one isle in each ISLE_REGION-square region, out in open water (with water all round it): a low hump of sand
+  // and grass with palms on it and shoals round it, where oysters grow. Each is one of three kinds: a castaway's
+  // camp (with a chest), a harbour (a jetty, and a hut where the harbourmaster lives), or a treasure isle (a chest
+  // buried under the X on the sand). { x, z, R, peak, kind, name, key, ... } or null.
+  isleAt(rx, rz) {
+    const key = rx * 4096 + rz;
+    if (this.isles.has(key)) return this.isles.get(key);
+    let t = null;
+    const r = (n) => hash3(this.seed ^ 0x15e1a9d3, rx, n, rz);
+    if (this.isleLayout && r(1) < ISLE_CHANCE) {
+      // (a few spots in the region, and the biggest isle that fits the open water round the first that has any)
+      let x = 0, z = 0, R = 0;
+      const water = (px, pz, lim) => this.groundHeight(px, pz) < lim;
+      for (let k = 0; k < 8 && !R; k++) {
+        x = rx * ISLE_REGION + 24 + Math.floor(r(10 + k) * (ISLE_REGION - 48)); z = rz * ISLE_REGION + 24 + Math.floor(r(20 + k) * (ISLE_REGION - 48));
+        if (x < 64 || z < 64 || x >= WORLD_SIZE - 64 || z >= WORLD_SIZE - 64 || !water(x, z, SEA_LEVEL - 3) || this.temp(x / 360, z / 360, 2) < -0.08) continue;
+        for (let size = 10; size >= 6 && !R; size--) {
+          let ok = true;
+          for (let j = 0; j < 12 && ok; j++) { const a = j * Math.PI / 6, d = size * 1.5 + 3; ok = water(Math.round(x + Math.cos(a) * d), Math.round(z + Math.sin(a) * d), SEA_LEVEL - 1); }
+          if (ok) R = size;
+        }
+      }
+      let open = R > 0;
+      if (open && this.isleOld.size) { // (none where anyone had been before there were isles)
+        for (let qz = (z - 24) >> 6; qz <= (z + 24) >> 6 && open; qz++) for (let qx = (x - 24) >> 6; qx <= (x + 24) >> 6; qx++) if (this.isleOld.has(qx * 4096 + qz)) { open = false; break; }
+      }
+      if (open) {
+        const k = r(5), kind = k < 0.3 && R >= 8 ? 'harbour' : k < 0.65 ? 'camp' : 'treasure';
+        t = { x, z, R, peak: 2 + Math.floor(r(6) * 3) + (R >= 9 ? 1 : 0), kind, key, name: ISLE_NAMES[Math.floor(r(7) * ISLE_NAMES.length)] };
+        const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]], d = dirs[Math.floor(r(8) * 4)];
+        if (kind === 'harbour') Object.assign(t, { hut: [x, z], jetty: d, bed: [x - 1, z + 1], facing: 3 });
+        if (kind === 'camp') t.chest = [x + 1, z - 1];
+        if (kind === 'treasure') t.chest = [x + d[0] * 3, z + d[1] * 3];
+      }
+    }
+    this.isles.set(key, t);
+    return t;
+  }
+  // The isles whose shoals reach within `pad` of (x, z).
+  islesNear(x, z, pad = 0) {
+    const out = [], reach = 20 + pad;
+    for (let rz = Math.floor((z - reach) / ISLE_REGION); rz <= Math.floor((z + reach) / ISLE_REGION); rz++)
+      for (let rx = Math.floor((x - reach) / ISLE_REGION); rx <= Math.floor((x + reach) / ISLE_REGION); rx++) {
+        const t = this.isleAt(rx, rz);
+        if (t && Math.hypot(x - t.x, z - t.z) <= t.R * 1.6 + pad) out.push(t);
+      }
+    return out;
+  }
+  // How far (as a share of its radius, roughly round with a ragged shore) a column is from an isle's middle.
+  isleDist(t, x, z) {
+    return Math.hypot(x - t.x, z - t.z) / t.R + hash3(this.seed ^ 0x15e1a9d4, x >> 1, 9, z >> 1) * 0.12;
+  }
+  // A sea column's height with any isle risen out of it: land up to a little above the waves inside its radius,
+  // shoals sloping away round it.
+  isleRise(x, z, h) {
+    for (const t of this.islesNear(x, z)) {
+      const d = this.isleDist(t, x, z);
+      if (d < 1) h = Math.max(h, SEA_LEVEL + Math.round(Math.pow(1 - d, 0.7) * t.peak) - (d > 0.85 ? 1 : 0));
+      else if (d < 1.5) h = Math.max(h, SEA_LEVEL - 2 - Math.round((d - 1) / 0.5 * 7));
+    }
+    return h;
+  }
+  // Is (x, z) on an isle's dry land?
+  onIsle(x, z) { return this.isleLayout ? this.islesNear(x, z).some((t) => this.isleDist(t, x, z) < 0.85) : false; }
+  isle(data, cx, cz, hAt) {
+    if (!this.isleLayout) return;
+    const x0 = cx * CHUNK, z0 = cz * CHUNK;
+    const ts = this.islesNear(x0 + 8, z0 + 8, 12);
+    if (!ts.length) return;
+    const inside = (x, z) => x >= x0 && z >= z0 && x < x0 + CHUNK && z < z0 + CHUNK;
+    const put = (x, y, z, id) => { if (inside(x, z) && y > 0 && y < H) data[localIndex(x - x0, y, z - z0)] = id; };
+    const at = (x, y, z) => (inside(x, z) && y > 0 && y < H ? data[localIndex(x - x0, y, z - z0)] : AIR);
+    for (const t of ts) {
+      // palms (instead of the trees the land would have), and oysters on the shoals
+      for (let z = z0; z < z0 + CHUNK; z++) for (let x = x0; x < x0 + CHUNK; x++) {
+        const d = this.isleDist(t, x, z), h = hAt(x, z);
+        if (d >= 1 && d < 1.45 && h < SEA_LEVEL - 1 && at(x, h + 1, z) === WATER && hash3(this.seed ^ 0x15e1a9d5, x, 1, z) < 0.06) put(x, h + 1, z, OYSTER_BED);
+      }
+      for (let z = z0 - 3; z < z0 + CHUNK + 3; z++) for (let x = x0 - 3; x < x0 + CHUNK + 3; x++) {
+        if (hash3(this.seed ^ 0x15e1a9d6, x, 2, z) >= 0.03 || this.isleDist(t, x, z) >= 0.8) continue;
+        if (Math.abs(x - t.x) <= 4 && Math.abs(z - t.z) <= 4) continue; // (the middle's kept clear)
+        const h = this.height(x, z), trunk = 5 + Math.floor(hash3(this.seed ^ 0x15e1a9d6, x, 3, z) * 3);
+        if (h < SEA_LEVEL || h + trunk + 3 >= H) continue;
+        for (let y = 1; y <= trunk; y++) put(x, h + y, z, LOG);
+        for (const [dx, dy, dz] of PALM_CROWN) if (at(x + dx, h + trunk + dy, z + dz) === AIR) put(x + dx, h + trunk + dy, z + dz, PALM_FRONDS + (hash3(this.seed ^ 0x15e1a9d6, x + dx, 4, z + dz) < 0.25 ? 1 : 0));
+      }
+      const g = this.height(t.x, t.z); // (the middle of the isle: its highest ground)
+      if (t.kind === 'camp') {
+        // a castaway's lean-to: two posts and a roof of fronds over a chest, and a ring of stones for a fire
+        for (const dx of [-1, 1]) for (let y = 1; y <= 2; y++) put(t.x + dx, g + y, t.z - 1, LOG);
+        for (let dz = -2; dz <= 0; dz++) for (let dx = -1; dx <= 1; dx++) put(t.x + dx, g + 3, t.z + dz, PALM_FRONDS);
+        put(t.chest[0], g + 1, t.chest[1], LOOT_CHEST);
+        for (const [dx, dz] of [[0, 2], [1, 3], [-1, 3], [0, 4]]) put(t.x + dx, g + 1, t.z + dz, COBBLE);
+      } else if (t.kind === 'treasure') {
+        // an X of red sand, and a chest buried three deep under the middle of it
+        const [cx2, cz2] = t.chest, cg = this.height(cx2, cz2);
+        for (let k = -2; k <= 2; k++) { put(cx2 + k, cg, cz2 + k, RED_SAND); put(cx2 + k, cg, cz2 - k, RED_SAND); }
+        for (let y = cg - 2; y <= cg - 1; y++) put(cx2, y, cz2, SAND);
+        put(cx2, cg - 3, cz2, LOOT_CHEST);
+        t.chestY = cg - 3;
+      } else {
+        // the harbour: a plank hut on the middle of the isle (a bed and a lantern inside, a door facing the jetty)
+        // and a jetty from the shore out over the water
+        for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
+          const wall = Math.abs(dx) === 2 || Math.abs(dz) === 2;
+          for (let y = g - 3; y <= g; y++) put(t.x + dx, y, t.z + dz, y === g ? PLANKS : at(t.x + dx, y, t.z + dz) === AIR || at(t.x + dx, y, t.z + dz) === WATER ? COBBLE : at(t.x + dx, y, t.z + dz));
+          for (let y = g + 1; y <= g + 3; y++) put(t.x + dx, y, t.z + dz, wall ? (Math.abs(dx) === 2 && Math.abs(dz) === 2 ? LOG : PLANKS) : AIR);
+          put(t.x + dx, g + 4, t.z + dz, PLANKS);
+        }
+        const [jx, jz] = t.jetty;
+        put(t.x + jx * 2, g + 1, t.z + jz * 2, AIR); put(t.x + jx * 2, g + 2, t.z + jz * 2, AIR); // the doorway
+        put(t.x - jx * 2, g + 2, t.z - jz * 2, GLASS_PANE); // a window at the back
+        put(t.bed[0], g + 1, t.bed[1], BED + t.facing); put(t.bed[0] + 1, g + 1, t.bed[1], BED_FOOT + t.facing);
+        put(t.x + 1, g + 1, t.z - 1, LANTERN);
+        t.floor = g;
+        // the jetty: from the door down the slope and on out to sea, a plank walk at the waterline on log posts
+        for (let k = 3; k <= t.R + 12; k++) {
+          const x = t.x + jx * k, z = t.z + jz * k, h = this.height(x, z);
+          const y = Math.max(SEA_LEVEL, Math.min(g, h + 1));
+          for (const s of [-1, 0, 1]) {
+            const px = x + (jz ? s : 0), pz = z + (jx ? s : 0);
+            put(px, y, pz, PLANKS);
+            for (let yy = y + 1; yy <= y + 3; yy++) if (at(px, yy, pz) !== AIR && at(px, yy, pz) !== PALM_FRONDS) put(px, yy, pz, AIR);
+            if (s && k % 4 === 0 && y === SEA_LEVEL) for (let yy = h + 1; yy < y; yy++) put(px, yy, pz, LOG);
+            if (s && y === SEA_LEVEL) put(px, y + 1, pz, FENCE);
+          }
+        }
+      }
+    }
+  }
+
   dripstone(data, cx, cz, hAt) {
     const x0 = cx * CHUNK, z0 = cz * CHUNK, seed = this.seed ^ 0x51a7c71e;
     for (let lz = 0; lz < CHUNK; lz++) for (let lx = 0; lx < CHUNK; lx++) {
