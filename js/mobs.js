@@ -2305,7 +2305,7 @@ export class MobManager {
         // this game runs it too: who keeps it? (a pet or a claim beats where it is; between two claims, the
         // lower player number)
         const theirs = (f & 256) !== 0, mine = this.isPet(m) || m.claimUntil > now;
-        if (theirs ? mine && this.netId < from : mine || this.owns?.(m.pos.x, m.pos.z)) continue;
+        if (theirs ? mine && this.netId < from : mine || this.owns?.(m.pos.x, m.pos.z, m.pos.y)) continue;
         m.puppet = true;
       }
       if (!m) {
@@ -2333,7 +2333,7 @@ export class MobManager {
       // (a night creature near you whose game has stopped sending it, say because that player has died and is
       // looking at the death screen: yours to run now, so a fight isn't left frozen)
       const quiet = m.spec.hostile && now - (m.seen ?? now) > 1200 && near && Math.hypot(m.target.x - near.x, m.target.z - near.z) < 64;
-      if (!quiet && (m.claimed || !this.owns(m.target.x, m.target.z))) continue;
+      if (!quiet && (m.claimed || !this.owns(m.target.x, m.target.z, m.target.y))) continue;
       m.puppet = false; m.pos.copy(m.target); m.vel.set(0, 0, 0); m.state = 'idle'; m.timer = rand(0.5, 2);
     }
   }

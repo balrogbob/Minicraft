@@ -118,7 +118,7 @@ export class ItemDrops {
         for (const by of [Math.floor(p.y + 0.01), Math.floor(p.y - 0.05)]) {
           const def = BLOCKS[world.get(bx, by, bz)];
           if (!def?.belt && !def?.hopper && !def?.elevator) continue;
-          if (shared && it.uid) { if (this.owns?.(bx, bz)) this.ask(it, [bx, by, bz, def.belt ? 1 : it.stack.count]); break; }
+          if (shared && it.uid) { if (this.owns?.(bx, bz, by)) this.ask(it, [bx, by, bz, def.belt ? 1 : it.stack.count]); break; }
           const took = hooks.insert(bx, by, bz, it.stack, def.belt ? 1 : it.stack.count); // (with its wear and charge)
           if (took > 0) it.stack.count -= took;
           break;

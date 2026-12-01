@@ -660,11 +660,11 @@ function shareDrop(it) {
 }
 loose.spawn = (stack, pos, vel, delay) => {
   if (!mpOn() || !worldReady) return looseSpawn(stack, pos, vel, delay);
-  if (!(net.capture > 0) && !ownsSpot(pos.x, pos.z)) return null;
+  if (!(net.capture > 0) && !ownsSpot(pos.x, pos.z, pos.y)) return null;
   return shareDrop(looseSpawn(stack, pos, vel, delay));
 };
 loose.share = () => mpOn();
-loose.owns = (x, z) => ownsSpot(x, z);
+loose.owns = (x, z, y) => ownsSpot(x, z, y);
 loose.onTake = (it) => net.send({ t: 'take', u: it.uid });
 function netDrop(m) {
   if (!worldReady || activeSlot !== MP_SLOT || loose.items.some((it) => it.uid === m.u)) return;
@@ -5843,7 +5843,7 @@ let pendingTimer = 0, netApplying = false;
   World.prototype.setBlock = function (x, y, z, id) {
     if (this !== world || netApplying || !worldReady || !mpOn() || this.flowing) { set.call(this, x, y, z, id); return; }
     const mine = net.capture > 0;
-    if (!mine && !ownsSpot(x, z)) return;
+    if (!mine && !ownsSpot(x, z, y)) return;
     set.call(this, x, y, z, id);
     net.send({ t: 'block', x, y, z, id: this.get(x, y, z) });
   };

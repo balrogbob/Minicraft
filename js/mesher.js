@@ -243,7 +243,7 @@ export class MeshSource extends BlockShapes {
     };
     const x0 = c.cx * CHUNK, z0 = c.cz * CHUNK;
     const waterU = x0 % 64, waterV = z0 % 64; // keeps water UVs small but seamless across chunks
-    for (let y = 0, yTop = Math.min(H - 1, c.top); y <= yTop; y++) for (let lz = 0; lz < CHUNK; lz++) for (let lx = 0; lx < CHUNK; lx++) {
+    for (let y = this.floor ? -1 : 0, yTop = Math.min(H - 1, c.top); y <= yTop; y++) for (let lz = 0; lz < CHUNK; lz++) for (let lx = 0; lx < CHUNK; lx++) {
       let id = this.data[lx + 1 + (lz + 1) * PW + (y + 1) * PL];
       if (id === AIR) continue;
       const x = x0 + lx, z = z0 + lz;
@@ -388,7 +388,7 @@ export class MeshSource extends BlockShapes {
           const cc = opaque(x + cr.c[0], y + cr.c[1], z + cr.c[2]) ? 1 : 0;
           const a = s1 && s2 ? 0 : 3 - (s1 + s2 + cc);
           ao[k] = a;
-          const b = toLinear(f.shade * AO_LEVELS[a]);
+          const b = y < 0 && this.floor ? 0 : toLinear(f.shade * AO_LEVELS[a]); // (Cb1: the stand-in floor over an unloaded deep layer is black)
           col.push(b, b, b);
           // smooth light: average the open cells around this corner, in front of the face
           let sum = this.lightAt(nx, ny, nz), sun = this.skyAt(nx, ny, nz), n = 1;

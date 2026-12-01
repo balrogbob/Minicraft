@@ -6,7 +6,7 @@ import {
   PUMPKIN, isWheat, WATER_FLOW, WATER_FALL, WATER_WHEEL, isWaterId, isFlowing, waterLevel, LAVA, OBSIDIAN, COBBLE, FLOWERS, isFlower, isWetId,
   COLORS, STAINED_GLASS, STAINED_PANE,
 } from './blocks.js';
-import { PALM_SAPLING, PALM_FRONDS, PALM_CROWN, SAND } from './blocks.js';
+import { PALM_SAPLING, PALM_FRONDS, PALM_CROWN, SAND, STONE } from './blocks.js';
 
 // Water wheels let water run through their cell (and over them); see waterAt().
 const isWheel = (id) => id === WATER_WHEEL || id === WATER_WHEEL + 1;
@@ -1222,12 +1222,16 @@ export class World {
       const ob = (lo || hi) && other.get(k + oOff);
       if (ob) { if (lo) copy(ob, H - 1, 0); else copy(ob, 0, ny + 1); }
     }
+    // (Cb1) a chunk of the world in a deep world, with the deep layer under it not loaded: a black floor at y -1,
+    // so a shaft dug through y 0 shows black, not sky, until the deep layer is there
+    const floor = !deep && !lo && MIN_Y < 0;
+    if (floor) data.fill(STONE, 0, PL);
     const wheels = [], x0 = c.cx * CHUNK - 1, z0 = c.cz * CHUNK - 1;
     for (const [k, id] of this.wheelWater) {
       const x = k % S1, z = Math.floor(k / S1) % S1, y = unpackY(k) - c.y0;
       if (x >= x0 && z >= z0 && x < x0 + PW && z < z0 + PW && y >= -1 && y <= ny) wheels.push(x - x0 + (z - z0) * PW + (y + 1) * PL, id);
     }
-    return { cx: c.cx, cz: c.cz, top: c.top, ny, lo: lo ? 1 : 0, hi: hi ? 1 : 0, cap: deep && !hi ? 1 : 0, data, light, sky, tint, wheels };
+    return { cx: c.cx, cz: c.cz, top: c.top, ny, lo: lo || floor ? 1 : 0, floor: floor ? 1 : 0, hi: hi ? 1 : 0, cap: deep && !hi ? 1 : 0, data, light, sky, tint, wheels };
   }
 
   // Voxel DDA raycast. Returns { x, y, z, id, nx, ny, nz, t } for the first solid block hit (water is ignored);
