@@ -124,7 +124,7 @@ export class Vehicles {
   // your inventory (true if there was one).
   update(dt, world, rider, light, hooks = {}) {
     for (const v of this.list) {
-      if (!world.chunkAt(Math.floor(v.pos.x), Math.floor(v.pos.z))) continue;
+      if (!world.chunkAt(Math.floor(v.pos.x), Math.floor(v.pos.z), Math.floor(v.pos.y))) continue;
       const r = rider?.v === v ? rider : null;
       if (v.kind === 'boat') this.boat(v, dt, world, r, hooks.wind?.() ?? 0);
       else this.balloon(v, dt, world, r, hooks);

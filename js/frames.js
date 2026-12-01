@@ -54,12 +54,12 @@ export class Frames {
       this.timer = 0.25;
       for (const [k, p] of this.panels) {
         const [x, y, z] = k.split(',').map(Number);
-        if (this.items.get(k) !== p.item || world.get(x, y, z) !== p.id || !world.chunkAt(x, z)) this.drop(k, p);
+        if (this.items.get(k) !== p.item || world.get(x, y, z) !== p.id || !world.chunkAt(x, z, y)) this.drop(k, p);
       }
       for (const [k, item] of this.items) {
         if (this.panels.has(k)) continue;
         const [x, y, z] = k.split(',').map(Number);
-        if (!world.chunkAt(x, z)) continue;
+        if (!world.chunkAt(x, z, y)) continue;
         const id = world.get(x, y, z);
         if (!isFrame(id) && !isDisplay(id) && !isStand(id) && !isMonitor(id)) { this.items.delete(k); continue; }
         if (isMonitor(id)) continue; // (v46: a monitor's camera: 'M' + where it is; see screens.js)

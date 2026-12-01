@@ -101,11 +101,11 @@ export class Electric {
 
   solve(world, kinetics, stations) {
     const nodes = new Map();
-    for (const c of world.chunks.values()) {
+    for (const c of world.allChunks()) {
       for (const li of c.machines) {
         const def = BLOCKS[c.data[li]];
         if (!def?.electric) continue;
-        const x = c.cx * CHUNK + (li & 15), z = c.cz * CHUNK + ((li >> 4) & 15), y = li >> 8;
+        const x = c.cx * CHUNK + (li & 15), z = c.cz * CHUNK + ((li >> 4) & 15), y = (li >> 8) + c.y0;
         nodes.set(key(x, y, z), { x, y, z, id: c.data[li], ...def.electric, draw: def.electric.draw ?? 0, net: null, flow: 0 });
       }
     }
@@ -113,13 +113,13 @@ export class Electric {
     for (const k of this.store.keys()) {
       const n = nodes.get(k);
       if (n && (n.role === 'store' || BLOCKS[n.id].pad)) continue;
-      const [x, , z] = k.split(',').map(Number);
-      if (world.chunkAt(x, z)) this.store.delete(k);
+      const [x, y, z] = k.split(',').map(Number);
+      if (world.chunkAt(x, z, y)) this.store.delete(k);
     }
     for (const k of this.heat.keys()) {
       if (nodes.get(k)?.reactor) continue;
-      const [x, , z] = k.split(',').map(Number);
-      if (world.chunkAt(x, z)) this.heat.delete(k);
+      const [x, y, z] = k.split(',').map(Number);
+      if (world.chunkAt(x, z, y)) this.heat.delete(k);
     }
     const nets = [];
     for (const start of nodes.values()) {

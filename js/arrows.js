@@ -119,7 +119,7 @@ export class ArrowManager {
         // walk over a stuck arrow to pick it up
         const d = tmp.copy(a.pos).sub(player.pos).setY(a.pos.y - (player.pos.y + 0.9)).length();
         if (d < PICKUP_RANGE) { picked.push(a.silver ? SILVER_ARROW : ARROW); this.remove(a); this.arrows.splice(i, 1); continue; }
-        if (a.age > STUCK_SECONDS || !world.chunkAt(Math.floor(a.pos.x), Math.floor(a.pos.z))) { this.remove(a); this.arrows.splice(i, 1); continue; }
+        if (a.age > STUCK_SECONDS || !world.chunkAt(Math.floor(a.pos.x), Math.floor(a.pos.z), Math.floor(a.pos.y))) { this.remove(a); this.arrows.splice(i, 1); continue; }
       } else {
         if (a.age > FLY_SECONDS) { this.remove(a); this.arrows.splice(i, 1); continue; }
         // water slows arrows down a lot

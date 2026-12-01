@@ -142,7 +142,7 @@ export class Carts {
   update(dt, world, poweredAt, rider, light) {
     this.world = world;
     for (const c of this.carts) {
-      if (!world.chunkAt(c.x, c.z)) continue;
+      if (!world.chunkAt(c.x, c.z, c.y)) continue;
       let r = railAt(world, c.x, c.y, c.z);
       if (r?.junction && c.from === r.junction.stem) c.to = r.ends[1]; // a switch rail was switched under it
       else if (r?.junction && !r.all.includes(c.to)) c.to = r.ends[0];
@@ -205,7 +205,7 @@ export class Carts {
         if (c.loco) this.mark(c, c.s - s0);
         if (c.s < 1 - 1e-9) { if (c.loco) continue; break; }
         const next = railBeyond(world, c.x, c.y, c.z, c.to);
-        if (!next || !world.chunkAt(next[0], next[2])) { c.s = 1; c.speed = 0; break; } // the end of the line
+        if (!next || !world.chunkAt(next[0], next[2], next[1])) { c.s = 1; c.speed = 0; break; } // the end of the line
         const entry = OPP(c.to);
         [c.x, c.y, c.z] = next;
         r = railAt(world, c.x, c.y, c.z);

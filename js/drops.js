@@ -93,7 +93,7 @@ export class ItemDrops {
       if (it.age > LIFETIME) { this.remove(it); continue; }
       const p = it.pos, v = it.vel;
       // a chunk that isn't loaded holds it still until it is
-      if (!world.chunkAt(Math.floor(p.x), Math.floor(p.z))) continue;
+      if (!world.chunkAt(Math.floor(p.x), Math.floor(p.z), Math.floor(p.y))) continue;
       const here = world.get(Math.floor(p.x), Math.floor(p.y + R), Math.floor(p.z));
       if (here === LAVA || BLOCKS[here]?.variantOf === LAVA) { this.remove(it); continue; } // burnt up
       const wet = isWaterId(here);

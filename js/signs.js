@@ -42,12 +42,12 @@ export class Signs {
       this.timer = 0.25;
       for (const [k, p] of this.panels) {
         const [x, y, z] = k.split(',').map(Number);
-        if (this.texts.get(k) !== p.text || (this.colors.get(k) ?? 1) !== p.color || world.get(x, y, z) !== p.id || !world.chunkAt(x, z)) this.drop(k, p);
+        if (this.texts.get(k) !== p.text || (this.colors.get(k) ?? 1) !== p.color || world.get(x, y, z) !== p.id || !world.chunkAt(x, z, y)) this.drop(k, p);
       }
       for (const [k, text] of this.texts) {
         if (this.panels.has(k)) continue;
         const [x, y, z] = k.split(',').map(Number);
-        if (!world.chunkAt(x, z)) continue;
+        if (!world.chunkAt(x, z, y)) continue;
         const id = world.get(x, y, z);
         // (playing together, the writing can come before the sign itself does: give the block a moment to arrive)
         if (!isSign(id)) { const n = (this.strikes.get(k) ?? 0) + 1; if (n >= 8) { this.texts.delete(k); this.strikes.delete(k); } else this.strikes.set(k, n); continue; }

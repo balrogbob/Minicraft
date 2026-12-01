@@ -43,7 +43,7 @@ import { Smoke } from './smoke.js';
 import { Fireworks } from './fireworks.js';
 import { makePalette } from './voxels.js';
 import { createAtlas, createGlowMask, createIcons, createCrackCanvases, createWaterCanvas, createHudIcons, paintSeason, ATLAS_COLS } from './textures.js';
-import { World, CHUNK, WORLD_SIZE, chunkKey, skyBrightness, lightBrightness } from './world.js';
+import { World, CHUNK, WORLD_SIZE, chunkKey, DEEP_KEY, skyBrightness, lightBrightness } from './world.js';
 import { buildBuilding, houseStyle, tavernSignAt } from './buildings.js';
 import { growthPlots, K_NONE, K_EDGE } from './villages.js';
 import { localIndex, CHUNK_VOLUME, OLD_CHUNK_VOLUME, H, SEA_LEVEL, SNOW_LINE, WORLD_CHUNKS } from './terrain.js';
@@ -793,6 +793,7 @@ async function startWorld(save, opts = {}) {
   world.generator.setVillageLayout(...villageLayoutFor(save));
   world.generator.setBiomeLayout(...biomeLayoutFor(save));
   world.generator.setSeaLayout(!save || save.sea === 1 ? 1 : 0); // (next Ca: the great sea, in worlds made since)
+  world.generator.setDeepLayout(!save || save.deep === 1 ? 1 : 0); // (next Cb: and the deep layer under it all)
   world.generator.setIsleLayout(...isleLayoutFor(save));
   farLand.setGenerator(world.generator);
   world.onError = reportError;
@@ -933,8 +934,8 @@ async function startWorld(save, opts = {}) {
 
   // build the area around the player before starting; the rest streams in while playing
   for (;;) {
-    world.update(player.pos.x, player.pos.z, scene, materials, 40);
-    const ready = world.readiness(player.pos.x, player.pos.z, 2);
+    world.update(player.pos.x, player.pos.z, scene, materials, 40, 0, player.pos.y);
+    const ready = world.readiness(player.pos.x, player.pos.z, 2, player.pos.y);
     setProgress(ready);
     if (ready >= 1) break;
     await nextFrame();
@@ -1046,7 +1047,7 @@ function saveGame() {
     ...(world.tall ? { tall: true } : {}),
     villages: g.villageLayout, ...(g.villageLayout === 2 && g.oldRegions.size ? { oldRegions: [...g.oldRegions] } : {}),
     biomes: g.biomeLayout, ...(g.biomeLayout === 1 && g.biomeOld.size ? { biomeOld: [...g.biomeOld] } : {}),
-    isles: g.isleLayout, sea: g.seaLayout, ...(g.isleLayout === 1 && g.isleOld.size ? { isleOld: [...g.isleOld] } : {}),
+    isles: g.isleLayout, sea: g.seaLayout, deep: g.deepLayout, ...(g.isleLayout === 1 && g.isleOld.size ? { isleOld: [...g.isleOld] } : {}),
     ...(activeSlot === MP_SLOT ? { mpWorld: net.worldId } : {}),
     inv: inventory.serialize(),
     player: { x: player.pos.x, y: player.pos.y, z: player.pos.z, yaw: player.yaw, pitch: player.pitch },
@@ -1363,7 +1364,7 @@ function placeGrave(g, at) {
   for (let r = 0; r <= 4; r++) for (const dy of [0, 1, -1, 2, -2, 3, 4, -3, 5, 6]) for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
     if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
     const x = x0 + dx, y = y0 + dy, z = z0 + dz;
-    if (y < 1 || y >= H - 1 || !world.chunkAt(x, z) || !open(x, y, z) || !BLOCKS[world.get(x, y - 1, z)]?.solid) continue;
+    if (y < world.minY + 1 || y >= H - 1 || !world.chunkAt(x, z, y) || !open(x, y, z) || !BLOCKS[world.get(x, y - 1, z)]?.solid) continue;
     net.capture++;
     try { world.setBlock(x, y, z, GRAVE); } finally { net.capture--; }
     Object.assign(g, { x, y, z });
@@ -3037,7 +3038,7 @@ function tickLift(dt) {
   if (!BLOCKS[world.get(x, y, z)]?.lift) return false;
   const warn = (msg) => { if (liftWarned !== k + dir) { liftWarned = k + dir; toast(msg, 2200); } };
   let to = null;
-  for (let ty = y + dir; Math.abs(ty - y) <= LIFT_REACH && ty >= 0 && ty < H - 2; ty += dir) {
+  for (let ty = y + dir; Math.abs(ty - y) <= LIFT_REACH && ty >= world.minY && ty < H - 2; ty += dir) {
     if (BLOCKS[world.get(x, ty, z)]?.lift && !world.isSolid(x, ty + 1, z) && !world.isSolid(x, ty + 2, z)) { to = ty; break; }
   }
   if (to === null) { warn(dir > 0 ? 'There\'s no lift above this one to go up to' : 'There\'s no lift below this one to go down to'); return dir < 0; }
@@ -5823,7 +5824,7 @@ function dropUnsupported(x, y, z) {
     if (id !== SUGAR_CANE) break;
   }
   // (gaps A) a strand of moss hanging from it comes down with it
-  for (let ty = y - 1; ty > 0 && BLOCKS[world.get(x, ty, z)]?.hung === 'ceiling'; ty--) world.setBlock(x, ty, z, AIR);
+  for (let ty = y - 1; ty > world.minY && BLOCKS[world.get(x, ty, z)]?.hung === 'ceiling'; ty--) world.setBlock(x, ty, z, AIR);
 }
 
 // ---------- multiplayer (v38) ----------
@@ -5908,6 +5909,7 @@ async function mpWelcome(m) {
   save.biomes = m.biomes === 2 ? 2 : 0; // (gaps A: the new lands, likewise)
   save.isles = m.isles === 1 ? 1 : 0; // (next Ca: isles at sea, likewise)
   save.sea = m.sea === 1 ? 1 : 0; // (and the great sea)
+  save.deep = m.deep === 1 ? 1 : 0; // (next Cb: and the deep layer)
   worldReady = false;
   activeSlot = MP_SLOT; store.setSlot(MP_SLOT);
   pendingEdits.clear();
@@ -5930,7 +5932,7 @@ async function mpLeave() {
   renderMp();
 }
 function queueEdit(x, y, z, id) {
-  const k = chunkKey(Math.floor(x / CHUNK), Math.floor(z / CHUNK));
+  const k = chunkKey(Math.floor(x / CHUNK), Math.floor(z / CHUNK)) + (y < 0 ? DEEP_KEY : 0); // (next Cb: the deep layer's waits for its own chunks)
   let list = pendingEdits.get(k);
   if (!list) pendingEdits.set(k, (list = []));
   list.push([x, y, z, id]);
@@ -5942,14 +5944,14 @@ function applyEdit(x, y, z, id) {
 }
 function mpBlock(x, y, z, id) {
   if (activeSlot !== MP_SLOT || !worldReady) { queueEdit(x, y, z, id); return; }
-  if (world.chunkAt(x, z)) applyEdit(x, y, z, id); else queueEdit(x, y, z, id);
+  if (world.chunkAt(x, z, y)) applyEdit(x, y, z, id); else queueEdit(x, y, z, id);
 }
 // edits waiting for their part of the world to load
 function applyPending(now = false) {
   if (!pendingEdits.size || activeSlot !== MP_SLOT || !world) return;
   for (const [k, list] of pendingEdits) {
-    const [x, , z] = list[0];
-    if (!world.chunkAt(x, z)) continue;
+    const [x, y, z] = list[0];
+    if (!world.chunkAt(x, z, y)) continue;
     for (const [ex, ey, ez, id] of list) applyEdit(ex, ey, ez, id);
     pendingEdits.delete(k);
   }
@@ -5958,19 +5960,23 @@ function applyPending(now = false) {
 // whoever joined first): its machines cook, its plants grow and its creatures roam there, and it tells the
 // others. So a base far from everyone else still works while its builder is there.
 const mpOn = () => net.live && activeSlot === MP_SLOT;
-function ownsSpot(x, z) {
+// (next Cb) In a world with its deep layer, only a game that has the layer of a spot (at height y) loaded can run
+// it: for another player, as World.layersAt would have it at their height (without its memory of the last).
+const remoteHasLayer = (py, y) => !(world.minY < 0) || (y < 0 ? py < 12.5 : py > -7.5);
+function ownsSpot(x, z, y = 64) {
   if (!mpOn()) return true;
   const cx = Math.floor(x / CHUNK) * CHUNK + 8, cz = Math.floor(z / CHUNK) * CHUNK + 8;
-  const mine = (player.pos.x - cx) ** 2 + (player.pos.z - cz) ** 2;
+  const mineOk = !(world.minY < 0) || (y < 0 ? world.layers.deep : world.layers.surface);
+  const mine = mineOk ? (player.pos.x - cx) ** 2 + (player.pos.z - cz) ** 2 : Infinity;
   for (const [id, r] of net.remotes) {
-    if (!r.pos) continue;
+    if (!r.pos || !remoteHasLayer(r.target.y, y)) continue;
     const d = (r.target.x - cx) ** 2 + (r.target.z - cz) ** 2;
     if (d < mine - 4 || (Math.abs(d - mine) <= 4 && id < net.id)) return false;
   }
-  return true;
+  return mineOk;
 }
-stations.owns = (x, z) => ownsSpot(x, z);
-mobs.owns = (x, z) => ownsSpot(x, z);
+stations.owns = (x, z, y) => ownsSpot(x, z, y);
+mobs.owns = (x, z, y) => ownsSpot(x, z, y);
 // v39: creatures. Each game runs the ones in its part of the world and, ten times a second, tells the others
 // where those are (when they're anywhere near one of them); the others draw them as puppets.
 let mobsTimer = 0;
@@ -6545,7 +6551,7 @@ function pasteClip(t) {
   let n = 0;
   for (let j = 0; j < h; j++) {
     const y = oy + j;
-    if (y < 1 || y >= H) continue;
+    if (y < world.minY + 1 || y >= H) continue;
     for (let k = 0; k < d; k++) for (let i = 0; i < w; i++) {
       const x = ox + i, z = oz + k, id = data[i + w * (k + d * j)];
       if (!world.chunkAt(x, z) || world.get(x, y, z) === id) continue;
@@ -9187,16 +9193,16 @@ function hangRopeLadder(t) {
   }
   const held = inventory.held();
   let n = 0;
-  while (n < Math.min(held.count, MAX_ROPE) && y > 0 && world.get(x, y, z) === AIR) { world.setBlock(x, y, z, ROPE_LADDER + f); n++; y--; }
+  while (n < Math.min(held.count, MAX_ROPE) && y > world.minY && world.get(x, y, z) === AIR) { world.setBlock(x, y, z, ROPE_LADDER + f); n++; y--; }
   if (!n) { toast('There\'s no room for the ladder to hang there'); return; }
   takeFromHeld(n);
   sound.place('wool');
-  const more = y > 0 && world.get(x, y, z) === AIR;
+  const more = y > world.minY && world.get(x, y, z) === AIR;
   toast(`The rope ladder unrolls ${n} block${n > 1 ? 's' : ''} down${more ? ': it doesn\'t reach the bottom yet (tap it with more)' : ''}`, 2000);
 }
 function rollUpRope(x, y, z) {
   let n = 0;
-  while (y > 0 && BLOCKS[world.get(x, y, z)]?.ropeLadder) { world.setBlock(x, y, z, AIR); n++; y--; }
+  while (y > world.minY && BLOCKS[world.get(x, y, z)]?.ropeLadder) { world.setBlock(x, y, z, AIR); n++; y--; }
   if (n) giveDrops([[ROPE_LADDER, n]]);
 }
 // A rope bridge is laid out from the block you tap, level with its top, the way you're facing, plank by plank
@@ -9258,7 +9264,7 @@ function chamberFrom(from, top) {
     if (cells.length > MAX_CHAMBER) return { tooBig: true };
     for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, -1, 0], [0, 1, 0]]) {
       const nx = x + dx, ny = y + dy, nz = z + dz, k = `${nx},${ny},${nz}`;
-      if (ny > top || ny < 1 || seen.has(k)) continue;
+      if (ny > top || ny < world.minY + 1 || seen.has(k)) continue;
       seen.add(k);
       const id = world.get(nx, ny, nz);
       if (id === LOCK_GATE || openGates.has(k)) { if (dy === 0) gates.set(k, [nx, ny, nz, dx, dz]); continue; }
@@ -10133,7 +10139,7 @@ function frame(now) {
     if (!dead && worldReady) { logistics.update(dt); if ((keepTimer -= dt) <= 0) { keepTimer = 1; world.keepLoaded = new Set(logistics.loaderChunks()); } }
     if (openStationAt && (stationRefresh -= dt) <= 0) { stationRefresh = 0.15; renderStation(); }
   } catch (err) { reportError(err); }
-  try { world.update(player.pos.x, player.pos.z, scene, materials, 6, dt); } catch (err) { reportError(err); }
+  try { world.update(player.pos.x, player.pos.z, scene, materials, 6, dt, player.pos.y); } catch (err) { reportError(err); }
   farLand.update(player.pos, Math.floor(player.pos.x / CHUNK), Math.floor(player.pos.z / CHUNK), settings.viewDistance);
   gfx.sunDir.copy(sky.sunDir); gfx.clouds = sky.cloudInfo(); gfx.overcast = weather?.overcast ?? 0; gfx.underwater = !!player.eyeInWater;
   // (v46) the ground gets wet while it rains and dries off slowly after (it glints in the sun, see addTorchLight)
@@ -10197,7 +10203,7 @@ function stepGame(now, dt) {
     else if (ridingMob) followMount();
     else if (tickGrapple(dt) || tickLift(dt)) { /* carried by the hook or a lift */ }
     else player.update(dt, { moveX: controls.moveX, moveZ: controls.moveZ, jump: controls.jump, down: controls.down, sprint: controls.sprint && (creative || hunger > 6) });
-    if (player.pos.y < -20) respawn();
+    if (player.pos.y < world.minY - 20) respawn();
     tickSprintFov(dt);
     playMovementSounds(dt, wasGround, wasWater, fallSpeed);
     world.tickWater(dt);
@@ -10317,6 +10323,7 @@ function stepGame(now, dt) {
   if (worldReady) music.update(dt, paused ? null : musicMood(dt), paused ? null : recordNear(dt));
   const before = sky.time;
   if (world && worldReady) { tickBeams(paused ? 0 : dt); sky.mist = mistNow(); }
+  sky.voidK = world.minY < 0 ? Math.max(0, Math.min(1, (-2 - eye.y) / 10)) : 0; // (Cb1: black below the surface layer)
   sky.update(paused ? 0 : dt, eye, lightUniforms.uDay, player.eyeInWater);
   if (sky.time < before) { // the clock wrapped round to sunrise
     day++; caneToday = 0;

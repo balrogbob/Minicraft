@@ -103,11 +103,11 @@ export class Screens {
     if ((this.timer -= dt) > 0) return;
     this.timer = 0.3;
     const cells = new Map();
-    for (const c of world.chunks.values()) {
+    for (const c of world.allChunks()) {
       for (const li of c.machines) {
         const id = c.data[li];
         if (!BLOCKS[id]?.screen) continue;
-        cells.set(key(c.cx * CHUNK + (li & 15), li >> 8, c.cz * CHUNK + ((li >> 4) & 15)), id);
+        cells.set(key(c.cx * CHUNK + (li & 15), (li >> 8) + c.y0, c.cz * CHUNK + ((li >> 4) & 15)), id);
       }
     }
     const sig = [...cells].map(([k, id]) => `${k}:${id}`).sort().join(';');

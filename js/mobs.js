@@ -1303,9 +1303,10 @@ export class MobManager {
     if (this.animals >= ANIMAL_CAP) return;
     const w = this.world, a = rand(0, Math.PI * 2), d = rand(8, 30);
     const x = Math.floor(player.pos.x + Math.cos(a) * d), z = Math.floor(player.pos.z + Math.sin(a) * d);
-    if (!w.chunkAt(x, z) || (this.owns && !this.owns(x, z))) return;
-    const s = this.surface(x, z), y0 = Math.floor(player.pos.y);
-    for (let y = Math.min(y0 + 8, (s ? s.y : H) - 4); y > Math.max(2, y0 - 16); y--) {
+    const y0 = Math.floor(player.pos.y), deep = y0 < 0; // (next Cb: down in the deep layer, around you there)
+    if (!w.chunkAt(x, z, y0) || (this.owns && !this.owns(x, z, y0))) return;
+    const s = deep ? { y: 2 } : this.surface(x, z);
+    for (let y = Math.min(y0 + 8, (s ? s.y : H) - 4); y > Math.max(w.minY + 2, y0 - 16); y--) {
       const floor = w.get(x, y - 1, z);
       if ((floor !== STONE && floor !== GRAVEL) || w.isSolid(x, y, z) || w.isSolid(x, y + 1, z) || w.isWater(x, y, z) || w.skyAt(x, y, z) > 0) continue;
       const wet = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dz]) => w.isWater(x + dx, y - 1, z + dz) || w.isWater(x + dx, y, z + dz));
@@ -1626,6 +1627,21 @@ export class MobManager {
     const far = Math.max(diff.minDist + 8, w.renderDistance * 16 - 8);
     const a = rand(0, Math.PI * 2), d = rand(diff.minDist, far);
     const x = Math.floor(player.pos.x + Math.cos(a) * d), z = Math.floor(player.pos.z + Math.sin(a) * d);
+    // (next Cb) down in the deep layer: somewhere in its dark caves, around your height
+    const py = Math.floor(player.pos.y);
+    if (py < 0 && w.minY < 0) {
+      if (!w.chunkAt(x, z, py) || (this.owns && !this.owns(x, z, py))) return;
+      let y = null;
+      for (let yy = Math.min(py + 16, -3); yy > Math.max(w.minY + 2, py - 24); yy--) {
+        if (w.isSolid(x, yy - 1, z) && !w.isSolid(x, yy, z) && !w.isSolid(x, yy + 1, z) && !w.isWater(x, yy, z) && w.get(x, yy - 1, z) !== LAVA) { y = yy; break; }
+      }
+      if (y === null || w.lightAt(x, y, z) >= 7) return;
+      const kinds = this.deepKinds ?? HOSTILE_KINDS;
+      let r = Math.random() * kinds.reduce((t, k) => t + SPECIES[k].weight, 0), kind = kinds[0];
+      for (const k of kinds) { r -= SPECIES[k].weight; if (r <= 0) { kind = k; break; } }
+      if (this.hasRoom(kind, x + 0.5, y, z + 0.5)) this.spawn(kind, x + 0.5, y, z + 0.5);
+      return;
+    }
     if (!w.chunkAt(x, z) || (this.owns && !this.owns(x, z))) return;
     const s = this.surface(x, z);
     // (next Ca) out over deep water at night, or in a storm, a sea serpent may rise
@@ -1707,9 +1723,9 @@ export class MobManager {
         // a pet: waits where it is while its part of the world is unloaded; one following you that's
         // been left far behind catches up
         if (!m.sitting && dist > 40) { m.pos.set(player.pos.x + Math.sin(player.yaw) * 2, player.pos.y + 0.2, player.pos.z + Math.cos(player.yaw) * 2); m.vel.set(0, 0, 0); }
-        if (!w.chunkAt(Math.floor(m.pos.x), Math.floor(m.pos.z))) { m.root.visible = false; continue; }
+        if (!w.chunkAt(Math.floor(m.pos.x), Math.floor(m.pos.z), Math.floor(m.pos.y))) { m.root.visible = false; continue; }
         m.root.visible = true;
-      } else if (dist > despawn || !w.chunkAt(Math.floor(m.pos.x), Math.floor(m.pos.z)) || (m.spec.trader && (m.leaveIn -= dt) <= 0)) {
+      } else if (dist > despawn || !w.chunkAt(Math.floor(m.pos.x), Math.floor(m.pos.z), Math.floor(m.pos.y)) || (m.spec.trader && (m.leaveIn -= dt) <= 0)) {
         if (m.spec.trader && dist < 30) this.sound?.poof();
         m.dispose(this.scene);
         this.mobs.splice(i, 1);
