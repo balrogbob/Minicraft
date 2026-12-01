@@ -458,6 +458,11 @@ export class Sound {
     } else if (kind === 'moth') {
       // a soft dusty flutter
       for (let i = 0; i < (hurt ? 2 : 5); i++) setTimeout(() => this.ready && this.noiseBurst({ type: 'bandpass', freq: 900, q: 1.5, dur: 0.04, vol: 0.12 * gain }, 1, 1), i * 35);
+    } else if (kind === 'serpent') {
+      // (next Ca) a deep gurgling roar, and the slap of water
+      const f = hurt ? p(90, 110) : p(48, 60);
+      this.voice({ type: 'sawtooth', from: f, to: f * 0.7, dur: hurt ? 0.4 : 0.9, vol: 0.32 * gain, freq: 300, q: 3, attack: 0.08, vibrato: 12 });
+      this.noiseBurst({ type: 'lowpass', freq: 700, q: 1, dur: 0.5, vol: 0.28 * gain }, 1, 1);
     } else if (kind === 'scuttler') {
       // stone grating on stone, and the tick of many feet
       this.noiseBurst({ type: 'bandpass', freq: 600, q: 1.2, dur: hurt ? 0.2 : 0.4, vol: 0.35 * gain }, 1, 1);

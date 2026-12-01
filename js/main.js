@@ -6865,6 +6865,7 @@ function musicMood(dt) {
 let guideDone = new Set(), guideClaimed = new Set(), gbChapter = 0;
 const GOAL_IDS = new Set(GOALS.map((g) => g.id));
 const GOAL_TESTS = {
+  seaChart: () => places.filter((p) => p.kind === 'isle').length >= 5, // (next Ca)
   armour: () => armourShare() > 0,
   lairKnown: () => places.some((p) => p.kind === 'lair') || !!tale || !!finale || quests.some((q) => q.kind === 'lair'),
   lairBeaten: () => !!finale || FINALE_RELICS.some((id) => inventory.count(id) > 0),
