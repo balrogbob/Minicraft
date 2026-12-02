@@ -11,7 +11,7 @@ image or audio files.
 ## Contents
 
 - [Running it](#running-it) ([fancy graphics](#fancy-graphics), [playing together](#playing-together))
-- [Controls](#controls)
+- [Controls](#controls) ([accessibility](#accessibility))
 - [Getting started](#getting-started)
 - [Basics](#basics)
 - [The world](#the-world)
@@ -278,7 +278,34 @@ back to plain hold-to-break, change ☰ → **Touch breaking**.
 You aim with the crosshair in the middle of the screen. Volume, look speed, field of view and auto-jump are
 in the ☰ menu, and every keyboard key above can be changed under ☰ → **Keyboard keys**.
 
+### Accessibility
+
+These are in the ☰ menu under **Accessibility**, and are kept for every world:
+
+- **Text size**: Normal, Large or Larger. Windows, tooltips, messages and the words on screen grow; the hotbar
+  and the world don't. At the larger sizes, windows switch to one column sooner so nothing runs off the edge.
+- **Sound captions**: a line at the right of the screen for each sound worth knowing about: creatures (with what
+  they're doing, like *Wolf barks* or *Gloomling snarls*), explosions, thunder, doors, splashes, fuses, alarms,
+  fire, chimes and more. An arrow points the way a creature's call came from (↑ is ahead of you). A sound
+  heard again while its line is up is counted (*Explosion ×2*). Your own footsteps and digging aren't captioned.
+- **Colour-blind friendly colours**: things the game shows in red and green (how worn a tool is, which
+  ingredients you're missing, pinned recipes you can make) use blue and orange instead, and missing
+  ingredients are underlined too.
+- **Sprint key / Sneak key: hold, or press to turn on and off.** Pressed once, a toggled key stays on until you
+  press it again, through menus too, and a note above the hotbar says it's on. A toggled sneak doesn't apply
+  while you fly (where the same key flies you down).
+- **Guided start**: see below.
+
 ## Getting started
+
+A new world (in survival) opens with a small **Getting started** card at the top left. It walks you through the
+first steps one at a time: walking and looking, chopping a tree, planks, a crafting table, a wooden pickaxe,
+cobblestone, a stone pickaxe, torches, and the guidebook. Each step ticks off by itself as soon as you've done it
+(and if you jump ahead, the steps you've skipped go too). For your first three days it also gives a tip the first
+time it matters: when night is coming, when you get hungry or hurt, when you're running out of air, and the
+first time you're somewhere dark. The words match how you play (touch or keyboard, and your own keys). Close it
+with its ✕ for this world, or turn it off for new worlds under ☰ → **Guided start**. Worlds made before it don't
+show it. The same steps, in more detail:
 
 1. Hold on a tree trunk to collect **logs**. Once you have an axe, cutting the bottom log fells the whole tree.
 2. Open 🎒 and craft **planks**, then **sticks** and a **crafting table**.
