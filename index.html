@@ -165,6 +165,26 @@
       </div>
     </div>
 
+    <!-- (E2) a book: written in a Book and Quill, read from a written book or a lectern -->
+    <div id="book" class="overlay hidden">
+      <div class="panel book-panel" role="dialog" aria-labelledby="book-head">
+        <div class="panel-head"><h2 id="book-head">Book</h2><button class="btn small" id="btn-close-book" aria-label="Close">✕</button></div>
+        <div class="menu-items">
+          <input id="book-title" type="text" maxlength="32" spellcheck="false" placeholder="Title" aria-label="Title">
+          <div id="book-by" class="book-by"></div>
+          <textarea id="book-page" rows="12" maxlength="480" spellcheck="false" placeholder="Write on this page..." aria-label="Page"></textarea>
+          <div id="book-read" class="book-read" aria-live="polite"></div>
+          <div class="look-row book-turn">
+            <button class="btn" id="book-prev" aria-label="Previous page">◀</button>
+            <span id="book-num"></span>
+            <button class="btn" id="book-next" aria-label="Next page">▶</button>
+          </div>
+          <button class="btn wide" id="book-add">Add a page</button>
+          <button class="btn wide" id="book-sign">Sign it</button>
+          <button class="btn wide" id="book-take">Take the book</button>
+        </div>
+      </div>
+    </div>
     <div id="journal" class="overlay hidden">
       <div class="panel sign-panel">
         <div class="panel-head"><h2>Journal</h2></div>
@@ -173,6 +193,22 @@
           <button class="btn wide" id="btn-journal-here">Note where I am</button>
           <button class="btn wide" id="btn-journal-done">Done</button>
         </div>
+      </div>
+    </div>
+    <!-- (E2) playing an instrument: the game keeps going -->
+    <div id="play" class="panel hidden" role="dialog" aria-labelledby="play-name">
+      <div class="panel-head">
+        <h2 id="play-name">Lute</h2>
+        <select id="play-scale" aria-label="Scale"><option value="major">Major</option><option value="minor">Minor</option><option value="dorian">Dorian</option><option value="mixolydian">Mixolydian</option></select>
+        <button class="btn small" id="play-rec">● Record</button>
+        <button class="btn small" id="play-close" aria-label="Put it away">✕</button>
+      </div>
+      <div id="play-status" class="play-status" aria-live="polite"></div>
+      <div id="play-keys"></div>
+      <div id="play-save" class="play-save hidden">
+        <input id="play-title" type="text" maxlength="32" spellcheck="false" placeholder="Name your tune" aria-label="Name your tune">
+        <button class="btn small" id="play-keep">Keep it</button>
+        <button class="btn small" id="play-discard">Throw it away</button>
       </div>
     </div>
     <div id="sign-edit" class="overlay hidden">

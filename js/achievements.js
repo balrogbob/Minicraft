@@ -69,6 +69,8 @@ export const ACHIEVEMENTS = [
   { id: 'cavern', icon: '🍄', name: 'Under the Fungus', about: 'Walk on the glowmoss of a great cavern.' },
   { id: 'warden', icon: '🗝', name: 'Hall Keeper', about: 'Defeat the Hollow Warden of a lost hall.' },
   { id: 'finale', icon: '✦', name: 'Starlight', about: 'Defeat the Gloam at the Starfall, and light the fallen star again.' },
+  { id: 'author', icon: '✒', name: 'Penned It', about: 'Write a book and sign it.' },
+  { id: 'composer', icon: '🎼', name: 'Composer', about: 'Record a tune of your own onto a music roll.' },
 ];
 
 export const ACHIEVEMENT_IDS = new Set(ACHIEVEMENTS.map((a) => a.id));

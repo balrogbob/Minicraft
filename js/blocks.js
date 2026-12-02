@@ -3800,3 +3800,78 @@ RECIPES.push(
   { out: [DEEPWARD_CHARM, 1], in: [[WARDEN_HEART, 1], [COBALT_INGOT, 2], [CRYSTAL_SHARD, 2]], table: true },
   { out: [HALL_LAMP, 1], in: [[HALL_BRICK, 2], [GLOW_FUNGUS, 2], [GLASS, 1]], table: true },
 );
+
+// ---------- (E2) writing and music ----------
+// A Book and Quill is a book to write in; sign it (with a title) and it becomes a Written Book that anyone can
+// read. A printing press copies written books and music rolls. Set a book on a lectern for everyone to read.
+// A note block plays a note (tap it to tune it up a step), on an instrument that depends on the block under it,
+// and plays whenever a signal reaches it. Hold an instrument and use it to play tunes; with a blank roll in your
+// inventory you can record what you play, and a music box plays a roll over and over.
+Object.assign(T, { NOTE_SIDE: 548, NOTE_TOP: 549, PRINT_SIDE: 550, PRINT_TOP: 551, BOOK_OPEN: 552, BRASS_COMB: 553 });
+export const NOTE_BLOCK = 1701, NOTE_PITCHES = 25; // 1701..1725: tuned to note 0..24
+export const LECTERN = 1726; // 1726..1729: + facing; 1730..1733: with a book on it
+export const PRINTING_PRESS = 1734, MUSIC_BOX = 1735; // 1736: a music box that's playing
+export const isNoteBlock = (id) => id >= NOTE_BLOCK && id < NOTE_BLOCK + NOTE_PITCHES;
+export const isLectern = (id) => id >= LECTERN && id < LECTERN + 8;
+export const isMusicBox = (id) => id === MUSIC_BOX || id === MUSIC_BOX + 1;
+export const INK = 3406, BOOK_QUILL = 3407, WRITTEN_BOOK = 3408, BLANK_ROLL = 3409, MUSIC_ROLL = 3410,
+  LUTE = 3411, FLUTE = 3412, HAND_DRUM = 3413, HANDBELLS = 3414, HARP = 3415;
+export const INSTRUMENT_OF = { [LUTE]: 'lute', [FLUTE]: 'flute', [HAND_DRUM]: 'drum', [HANDBELLS]: 'bells', [HARP]: 'harp' };
+for (let k = 0; k < NOTE_PITCHES; k++) {
+  block(NOTE_BLOCK + k, { name: 'Note Block', side: T.NOTE_SIDE, top: T.NOTE_TOP, bottom: T.PLANKS, hardness: 1, tool: 'axe', sound: 'wood', variantOf: k ? NOTE_BLOCK : 0, drop: NOTE_BLOCK });
+}
+const LECTERN_MODEL = [
+  [2, 0, 2, 14, 2, 14, T.PLANKS], // the foot
+  [6, 2, 6, 10, 12, 10, T.PLANKS], // the post
+  [1, 12, 4, 15, 13.5, 14, T.PLANKS], [1, 13.5, 2, 15, 15, 9, T.PLANKS], // the desk, sloping up away from you
+];
+for (let k = 0; k < 8; k++) {
+  const f = k % 4, book = k >= 4;
+  block(LECTERN + k, {
+    ...furniture, name: 'Lectern', facing: f, variantOf: k ? LECTERN : 0, drop: LECTERN,
+    model: rotateModel(book ? [...LECTERN_MODEL, [3, 15, 3.5, 13, 15.6, 8.5, T.BOOK_OPEN], [3, 13.5, 8.5, 13, 14.1, 13, T.BOOK_OPEN]] : LECTERN_MODEL, (4 - f) % 4),
+    boxes: [[1, 0, 1, 15, 15, 15]],
+  });
+}
+block(PRINTING_PRESS, { name: 'Printing Press', side: T.PRINT_SIDE, top: T.PRINT_TOP, bottom: T.PLANKS, hardness: 2.5, tool: 'pick', sound: 'metal' });
+for (let k = 0; k < 2; k++) {
+  block(MUSIC_BOX + k, {
+    ...furniture, name: 'Music Box', variantOf: k ? MUSIC_BOX : 0, drop: MUSIC_BOX,
+    model: [
+      [3, 0, 4, 13, 6, 12, T.PLANKS], // the box
+      [4, 6, 5, 12, 6.6, 11, T.BRASS_COMB], // the brass comb and drum inside
+      k ? [3, 6, 11.5, 13, 12, 12.5, T.PLANKS] : [3, 6, 4, 13, 7, 12, T.PLANKS], // the lid, open while it plays
+      [13, 2.5, 7.5, 14.5, 3.5, 8.5, T.IRON], // the winding key
+    ],
+    boxes: [[3, 0, 4, 13, 7, 12]],
+  });
+}
+ITEMS[NOTE_BLOCK] = { name: 'Note Block', about: 'plays a note when tapped (each tap tunes it up a step) or when a signal reaches it. The block under it picks the instrument' };
+ITEMS[LECTERN] = { name: 'Lectern', about: 'tap it with a written book to set the book on it, for anyone to read' };
+ITEMS[PRINTING_PRESS] = { name: 'Printing Press', about: 'tap it holding a written book (with a blank book and ink) or a music roll (with a blank roll and ink) to print a copy' };
+ITEMS[MUSIC_BOX] = { name: 'Music Box', about: 'tap it with a music roll and it plays the tune over and over; tap it again to take the roll out' };
+ITEMS[INK] = { name: 'Ink', about: 'for writing and printing' };
+ITEMS[BOOK_QUILL] = { name: 'Book and Quill', stack: 1, about: 'use it to write; sign it with a title when you\'re done and it becomes a book anyone can read' };
+ITEMS[WRITTEN_BOOK] = { name: 'Written Book', stack: 1, about: 'use it to read it. A printing press makes copies' };
+ITEMS[BLANK_ROLL] = { name: 'Blank Music Roll', about: 'carry one while you play an instrument to record your tune onto it' };
+ITEMS[MUSIC_ROLL] = { name: 'Music Roll', stack: 1, about: 'a recorded tune: put it in a music box, or use it to hear it' };
+const instrument = (name, about) => ({ name, stack: 1, instrument: true, about: `use it to play (keys, or tap the notes on screen). ${about}` });
+ITEMS[LUTE] = instrument('Lute', 'Plucked strings, bright and warm');
+ITEMS[FLUTE] = instrument('Flute', 'A soft reed whistle');
+ITEMS[HAND_DRUM] = instrument('Hand Drum', 'Low notes thump, high notes snap');
+ITEMS[HANDBELLS] = instrument('Handbells', 'Bells that ring on and on');
+ITEMS[HARP] = instrument('Harp', 'A gentle, rippling sound');
+RECIPES.push(
+  { out: [INK, 2], in: [[COAL, 1], [GLASS_BOTTLE, 1]] },
+  { out: [BOOK_QUILL, 1], in: [[BOOK, 1], [FEATHER, 1], [INK, 1]] },
+  { out: [BLANK_ROLL, 2], in: [[PAPER, 3], [STICK, 1]] },
+  { out: [NOTE_BLOCK, 1], in: [[PLANKS, 8], [COPPER_INGOT, 1]], table: true },
+  { out: [LECTERN, 1], in: [[PLANKS, 5], [STICK, 2]], table: true },
+  { out: [PRINTING_PRESS, 1], in: [[IRON_INGOT, 3], [PLANKS, 4], [INK, 1]], table: true, metal: IRON_INGOT },
+  { out: [MUSIC_BOX, 1], in: [[PLANKS, 4], [COPPER_INGOT, 2], [IRON_INGOT, 1]], table: true, metal: COPPER_INGOT },
+  { out: [LUTE, 1], in: [[PLANKS, 2], [STICK, 1], [STRING, 3]], table: true },
+  { out: [FLUTE, 1], in: [[SUGAR_CANE, 3]], table: true },
+  { out: [HAND_DRUM, 1], in: [[HIDE, 1], [PLANKS, 2], [STRING, 1]], table: true },
+  { out: [HANDBELLS, 1], in: [[COPPER_INGOT, 2], [STICK, 1]], table: true, metal: COPPER_INGOT },
+  { out: [HARP, 1], in: [[PLANKS, 3], [GOLD_INGOT, 1], [STRING, 4]], table: true, metal: GOLD_INGOT },
+);

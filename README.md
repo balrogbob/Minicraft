@@ -30,6 +30,7 @@ image or audio files.
 - [Survival, dungeons and exploration](#survival-dungeons-and-exploration) ([when you die](#when-you-die))
 - [Inventory and recipes](#inventory-and-recipes)
 - [Guidebook and music](#guidebook-and-music)
+- [Writing and music](#writing-and-music)
 - [Skills](#skills)
 - [Worlds, creative mode, the map and achievements](#worlds-creative-mode-the-map-and-achievements)
 - [Recent fixes](#recent-fixes)
@@ -2195,6 +2196,51 @@ to take the mark off. Marks off the edge of the map show as arrows pointing towa
 - Quiet music now plays, made as you listen, in a mood to suit where you are: day, night, caves, under water,
   villages, festivals and winter. Set its volume with the **Music** slider in the menu (0 turns it off).
 
+## Writing and music
+
+### Books
+
+- Make **ink** from coal and a glass bottle, then a **Book and Quill** from a book, a feather and ink.
+- Use the Book and Quill to write in it: up to 16 pages of 480 letters each, and a title. What you write is kept with
+  the book, so you can put it away and come back to it.
+- **Sign it** when it's done. It becomes a **written book** with your name on it, and nobody can change it after that.
+- Use a written book to read it. Old books also turn up now and then in dungeon, lair and hall chests.
+- A **lectern** (5 planks and 2 sticks at a table) holds a book for anyone to read. Tap it with a written book to set
+  the book down, tap it again to read it, and use **Take the book** to pick it up. Breaking a lectern gives the
+  book back.
+- A **printing press** (3 iron ingots, 4 planks and ink at a table) makes copies. Tap it holding a written book, with a
+  blank book and ink in your inventory, to print one more. It copies music rolls too (with a blank roll and ink).
+  In creative mode copies are free.
+
+### Instruments
+
+- Five instruments to hold and play: the **lute**, **flute**, **hand drum**, **handbells** and **harp**.
+- Use one to bring up its keys. Three rows of seven notes, low to high, cover three octaves of a scale (major, minor,
+  Dorian or Mixolydian). Tap the keys, or use the keyboard: **Z** to **M** for the low row, **A** to **J** for the
+  middle and **Q** to **U** for the top. **Esc** puts the instrument away. The game keeps going while you play.
+- Carry a **blank music roll** (3 paper and a stick make 2) and tap **● Record**. Play your tune, tap **■ Stop**,
+  give it a name and **Keep it**: it goes onto a **music roll** with your name on it.
+- Use a music roll to hear it, and again to stop it.
+- A **music box** (4 planks, 2 copper ingots and an iron ingot at a table) plays a roll over and over for everyone
+  near it. Tap it with a roll to put it in and tap it again to take the roll out.
+
+### Note blocks
+
+- A **note block** (8 planks and a copper ingot at a table) plays one note when you tap it, and each tap tunes it
+  up a step, across two octaves.
+- The block under it picks the sound: wood gives a bass, stone or sand a drum, glass chimes, metal bells, wool a flute,
+  clay, bricks or terracotta a marimba, grass or nothing a harp, and anything else a lute.
+- A signal plays it too, once each time the signal comes on. A row of note blocks along a wire with delay blocks
+  makes a tune. A solid block on top of a note block mutes it.
+- With sound captions on, notes and music boxes show as captions, with an arrow towards them.
+
+### Playing together
+
+- Books and rolls are kept once, on the server, by a short code made from what's in them. Each item carries only that
+  code. A game asks the server for a book's text the first time it needs it.
+- The server checks each code against the text, so nobody can change a book someone else wrote.
+- Notes from instruments and note blocks are passed on to everyone close enough to hear them.
+
 ## Skills
 
 Doing things makes you better at them. Each of ten skills has a level from 1 to 20, raised by doing that thing.
@@ -2350,7 +2396,7 @@ The **world map** (M, ☰ → World map, or tap the corner map) shows all the la
 around, pinch or scroll to zoom, and tap to put down a waypoint (or tap one to take it away). Waypoints show
 on the hand-held map too.
 
-☰ → **Guide & achievements** lists 31 achievements for each world (with a pop-up as you earn them) and a short
+☰ → **Guide & achievements** lists 70 achievements for each world (with a pop-up as you earn them) and a short
 guide to how everything works.
 
 ## Recent fixes
@@ -2362,6 +2408,9 @@ guide to how everything works.
 
 ## Version history
 
+- **Writing and music**: books to write, sign, read, set on lecterns and print; five instruments to play and record
+  onto music rolls; music boxes; and note blocks that play on a tap or a signal. Old books turn up in chests. See
+  [Writing and music](#writing-and-music).
 - **Server admin**: a password to join, **operators**, names that stay with their players, a **whitelist**,
   **kick**, **ban** (for good or for a while), **mute**, **protected areas**, `/tp`, `/time`, `/weather`, `/pvp`,
   a welcome message, commands typed into the server's window, and a log of what operators do. See
@@ -2537,6 +2586,8 @@ guide to how everything works.
 | `js/ripples.js` | Rings, wakes and spray on the water |
 | `js/net.js` | Multiplayer: talking to the server and showing the other players |
 | `server/server.js` | The multiplayer server (Node.js, no packages): serves the game and keeps the shared world, its admin settings and commands |
+| `js/writing.js` | Books and music rolls as data, shared by the server and the game: the limits, the checks, the codes, and the old books found in chests |
+| `js/tunes.js` | The instruments' sounds and playing back a roll |
 | `js/admin.js` | Rules the server and the game share: protected areas, what counts as using a block, ban and mute times |
 | `js/player.js` | Player physics, collision (with half-height blocks and stepping up stairs) and swimming |
 | `js/mobs.js` | Animals, pets, the trader, night creatures and the Mossback King: box models, behaviour and hunting, physics, spawning, difficulty |

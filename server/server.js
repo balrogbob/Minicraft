@@ -41,6 +41,9 @@ let editCount = Object.keys(world.edits).length, dirty = false;
 const KV_CHANNELS = ['st', 'sign', 'frame'];
 const MAX_KV = 200_000, MAX_VALUE = 16 * 1024;
 world.kv = Object.fromEntries(KV_CHANNELS.map((c) => [c, world.kv?.[c] && typeof world.kv[c] === 'object' ? world.kv[c] : {}]));
+// (E2) written books and music rolls, by hash (see js/writing.js)
+const MAX_DOCS = 20_000;
+world.docs = world.docs && typeof world.docs === 'object' ? world.docs : {};
 let kvCount = KV_CHANNELS.reduce((n, c) => n + Object.keys(world.kv[c]).length, 0);
 function saveWorld() {
   if (!dirty) return;
@@ -497,6 +500,31 @@ function handle(id, me, m) {
       break;
     }
     case 'swing': if (me.hello) others(id, { t: 'swing', id }); break;
+    // (E2) books and music rolls: each is known by a hash of what's in it, which the server checks, and kept
+    // with the world; a game asks for one it hasn't got. Notes played are passed on to the others.
+    case 'doc': {
+      if (!me.hello || !rules?.cleanDoc || typeof m.h !== 'string' || JSON.stringify(m.v ?? null).length > MAX_VALUE * 2) return;
+      const d = rules.cleanDoc(m.v);
+      if (!d || rules.hashDoc(d) !== m.h || m.h in world.docs) return;
+      if (Object.keys(world.docs).length >= MAX_DOCS) return;
+      world.docs[m.h] = d; dirty = true;
+      break;
+    }
+    case 'doc?': {
+      if (!me.hello || typeof m.h !== 'string') return;
+      const d = Object.hasOwn(world.docs, m.h) ? world.docs[m.h] : null;
+      if (d) me.ws.send({ t: 'doc', h: m.h, v: d });
+      break;
+    }
+    case 'tune': {
+      if (!me.hello || typeof m.i !== 'string' || m.i.length > 12 || !Array.isArray(m.p) || m.p.length !== 3 || !m.p.every(Number.isFinite)) return;
+      const now = Date.now();
+      me.tunes = Math.min(40, (me.tunes ?? 40) + ((now - (me.tuneAt ?? now)) / 1000) * 20); me.tuneAt = now;
+      if (me.tunes < 1) return;
+      me.tunes--;
+      others(id, { t: 'tune', id, p: m.p.map((v) => Math.round(v * 10) / 10), i: m.i, n: Math.max(0, Math.min(36, m.n | 0)) });
+      break;
+    }
     case 'finale': { // (the Gloam is beaten at the altar at x, y, z: everyone near it shares the win)
       if (!me.hello || ![m.x, m.y, m.z].every(Number.isFinite)) return;
       others(id, { t: 'finale', id, name: me.name, x: Math.round(m.x), y: Math.round(m.y), z: Math.round(m.z), lv: Math.min(8, Math.max(0, m.lv | 0)) });
@@ -529,11 +557,11 @@ function handle(id, me, m) {
   }
 }
 
-// (the admin rules and the block list come from the game's own files, so both sides agree)
+// (the admin rules, the block list and the book checks come from the game's own files, so both sides agree)
 (async () => {
   const { pathToFileURL } = require('url');
-  const [A, B] = await Promise.all([import(pathToFileURL(path.join(ROOT, 'js/admin.js')).href), import(pathToFileURL(path.join(ROOT, 'js/blocks.js')).href)]);
-  rules = { ...A, BLOCKS: B.BLOCKS };
+  const [A, B, W] = await Promise.all(['admin', 'blocks', 'writing'].map((f) => import(pathToFileURL(path.join(ROOT, `js/${f}.js`)).href)));
+  rules = { ...A, BLOCKS: B.BLOCKS, cleanDoc: W.cleanDoc, hashDoc: W.hashDoc };
   server.listen(PORT, listening);
 })();
 function listening() {

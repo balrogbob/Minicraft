@@ -3981,3 +3981,95 @@ ITEM_PAINTERS[DEEPWARD_CHARM] = (ctx) => {
   }
   rect(ctx, 7, 1, 2, 2, [90, 130, 230]);
 };
+
+// ---------- (E2) writing and music ----------
+import { INK, BOOK_QUILL, WRITTEN_BOOK, BLANK_ROLL, MUSIC_ROLL, LUTE, FLUTE, HAND_DRUM, HANDBELLS, HARP } from './blocks.js';
+P[T.NOTE_SIDE] = (t) => { // dark wood with a round sound hole and a brass rim
+  for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) {
+    const d = Math.hypot(x - 7.5, y - 7.5), edge = x === 0 || y === 0 || x === 15 || y === 15;
+    t.set(x, y, edge ? t.vary([70, 44, 26], 0.05) : d < 3 ? [24, 14, 8] : d < 4.2 ? t.vary([198, 156, 72], 0.06) : t.vary((y % 4 === 0) ? [104, 66, 38] : [122, 80, 46], 0.06));
+  }
+};
+P[T.NOTE_TOP] = (t) => { // planks with a little brass note set into them
+  P[T.PLANKS](t);
+  for (const [x, y] of [[8, 3], [8, 4], [8, 5], [8, 6], [8, 7], [8, 8], [9, 3], [10, 4], [10, 5], [6, 8], [7, 8], [6, 9], [7, 9], [8, 9], [6, 10], [7, 10]]) t.set(x, y, [206, 166, 80]);
+};
+P[T.PRINT_SIDE] = (t) => { // an iron frame round a wooden body, with the great screw's handle
+  for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) {
+    const frame = x < 2 || x > 13 || y < 2 || y > 13;
+    t.set(x, y, frame ? t.vary([96, 98, 106], 0.06) : t.vary(y % 5 === 0 ? [98, 64, 36] : [128, 86, 50], 0.06));
+  }
+  for (let x = 3; x < 13; x++) t.set(x, 6, [60, 60, 66]);
+  for (let y = 4; y < 9; y++) t.set(7, y, [150, 152, 160]);
+};
+P[T.PRINT_TOP] = (t) => { // the platen: a dark plate with lines of type
+  for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) {
+    const frame = x < 2 || x > 13 || y < 2 || y > 13;
+    t.set(x, y, frame ? t.vary([96, 98, 106], 0.06) : (y % 3 === 1 && x > 3 && x < 12 && (x * 7 + y) % 5) ? [24, 24, 30] : t.vary([226, 218, 196], 0.04));
+  }
+};
+P[T.BOOK_OPEN] = (t) => { // the pages of an open book, with lines of writing
+  for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) {
+    const spine = x === 7 || x === 8, edge = y === 0 || y === 15;
+    t.set(x, y, edge ? [120, 60, 40] : spine ? [200, 190, 168] : (y % 3 === 0 && x > 1 && x < 14 && (x * 5 + y) % 7) ? [90, 84, 80] : t.vary([240, 232, 210], 0.03));
+  }
+};
+P[T.BRASS_COMB] = (t) => { // the music box's brass comb over its pinned drum
+  for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) {
+    t.set(x, y, y < 7 ? t.vary(x % 2 ? [214, 176, 84] : [168, 132, 56], 0.05) : t.vary((x * 3 + y * 5) % 7 === 0 ? [240, 240, 240] : [150, 152, 160], 0.05));
+  }
+};
+ITEM_PAINTERS[INK] = (ctx) => { // a little bottle of black ink with a cork
+  rect(ctx, 6, 2, 4, 2, [150, 110, 70]);
+  rect(ctx, 5, 4, 6, 2, [200, 220, 230]);
+  rect(ctx, 3, 6, 10, 8, [200, 220, 230]);
+  rect(ctx, 4, 8, 8, 5, [20, 20, 34]);
+  px(ctx, 5, 8, [80, 80, 120]);
+};
+const bookIcon = (cover, extra) => (ctx) => {
+  rect(ctx, 3, 2, 10, 12, cover);
+  rect(ctx, 3, 2, 2, 12, cover.map((c) => c * 0.7));
+  rect(ctx, 12, 3, 1, 10, [236, 228, 206]);
+  extra?.(ctx);
+};
+ITEM_PAINTERS[BOOK_QUILL] = bookIcon([120, 70, 40], (ctx) => {
+  for (let i = 0; i < 9; i++) px(ctx, 6 + i * 0.9 | 0, 12 - i, i < 2 ? [30, 30, 30] : [240, 240, 236]); // the quill across it
+  for (let i = 3; i < 9; i++) px(ctx, (7 + i * 0.9) | 0, 12 - i, [210, 210, 206]);
+});
+ITEM_PAINTERS[WRITTEN_BOOK] = bookIcon([110, 40, 46], (ctx) => { rect(ctx, 6, 5, 5, 1, [214, 176, 84]); rect(ctx, 6, 7, 5, 1, [214, 176, 84]); });
+const rollIcon = (dots) => (ctx) => {
+  rect(ctx, 2, 4, 12, 8, [236, 226, 196]);
+  rect(ctx, 1, 3, 2, 10, [150, 110, 70]); rect(ctx, 13, 3, 2, 10, [150, 110, 70]);
+  if (dots) for (const [x, y] of [[4, 6], [5, 9], [7, 7], [8, 5], [9, 10], [10, 6], [11, 8], [6, 10]]) px(ctx, x, y, [40, 36, 40]);
+};
+ITEM_PAINTERS[BLANK_ROLL] = rollIcon(false);
+ITEM_PAINTERS[MUSIC_ROLL] = rollIcon(true);
+ITEM_PAINTERS[LUTE] = (ctx) => {
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) if (Math.hypot(x - 5.5, y - 10.5) < 4.2) px(ctx, x, y, [176, 112, 54]);
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) if (Math.hypot(x - 5.5, y - 10.5) < 1.2) px(ctx, x, y, [40, 24, 12]);
+  for (let i = 0; i < 8; i++) { px(ctx, 8 + i, 7 - i, [110, 70, 36]); px(ctx, 9 + i, 7 - i, [110, 70, 36]); }
+  px(ctx, 15, 0, [60, 40, 20]); px(ctx, 14, 0, [60, 40, 20]);
+};
+ITEM_PAINTERS[FLUTE] = (ctx) => {
+  for (let i = 0; i < 13; i++) { px(ctx, 1 + i, 14 - i, [188, 168, 100]); px(ctx, 2 + i, 14 - i, [160, 140, 80]); }
+  for (const i of [4, 6, 8, 10]) px(ctx, 1 + i, 14 - i, [50, 40, 20]);
+};
+ITEM_PAINTERS[HAND_DRUM] = (ctx) => {
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    const top = Math.hypot((x - 7.5) / 6, (y - 5) / 2.4) < 1, body = x > 1 && x < 14 && y >= 5 && y < 13;
+    if (top) px(ctx, x, y, [232, 214, 176]); else if (body) px(ctx, x, y, (x + y) % 4 === 0 ? [214, 176, 84] : [150, 70, 40]);
+  }
+};
+ITEM_PAINTERS[HANDBELLS] = (ctx) => {
+  for (const ox of [0, 7]) {
+    rect(ctx, ox + 3, 1, 2, 4, [110, 70, 36]);
+    for (let y = 5; y < 13; y++) { const w = 1 + Math.floor((y - 5) / 2); rect(ctx, ox + 4 - w, y, w * 2, 1, y > 11 ? [160, 110, 40] : [214, 176, 84]); }
+  }
+};
+ITEM_PAINTERS[HARP] = (ctx) => {
+  for (let y = 1; y < 15; y++) px(ctx, 2, y, [176, 112, 54]);
+  for (let i = 0; i < 12; i++) px(ctx, 2 + i, 1 + Math.round(i * 0.5), [214, 176, 84]);
+  for (let x = 2; x < 14; x++) px(ctx, x, 14, [176, 112, 54]);
+  for (let i = 0; i < 11; i++) px(ctx, 13 - Math.round(i * 0.2), 7 + Math.round(i * 0.7) > 14 ? 14 : 7 + Math.round(i * 0.7), [176, 112, 54]);
+  for (let x = 4; x < 13; x += 2) for (let y = 2 + Math.round((x - 2) * 0.5); y < 14; y++) px(ctx, x, y, [230, 230, 236]);
+};
