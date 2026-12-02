@@ -2873,7 +2873,7 @@ function tickPads(dt) {
   const warn = (msg) => { if (padWarned !== k) { padWarned = k; toast(msg, 2500); } };
   if (!to) { warn('This teleport pad isn\'t paired: put down another one'); return; }
   const [px, py, pz] = to;
-  if (!world.chunkAt(px, pz) || !BLOCKS[world.get(px, py, pz)]?.pad) { warn('The other pad is too far away (its part of the world isn\'t loaded)'); return; }
+  if (!world.chunkAt(px, pz, py) || !BLOCKS[world.get(px, py, pz)]?.pad) { warn('The other pad is too far away (its part of the world isn\'t loaded)'); return; }
   if (world.isSolid(px, py + 1, pz) || world.isSolid(px, py + 2, pz)) { warn('There\'s no room to stand on the other pad'); return; }
   if (!electric.drawPad(x, y, z, PAD_PLAYER)) { warn(`The pad needs charging: ${Math.round(electric.padCharge(x, y, z) * 100)}%`); return; }
   player.pos.set(px + 0.5, py + 0.13, pz + 0.5);
@@ -4395,7 +4395,7 @@ function tickSwitches(dt) {
     if (t - dt > 0) { pressedButtons.set(k, t - dt); continue; }
     pressedButtons.delete(k);
     const [x, y, z] = k.split(',').map(Number);
-    if (world.chunkAt(x, z)) setSwitch(x, y, z, false);
+    if (world.chunkAt(x, z, y)) setSwitch(x, y, z, false);
   }
   const standing = new Set();
   const feet = (px, py, pz) => {
@@ -4420,7 +4420,7 @@ function tickSwitches(dt) {
     if (t + dt < 0.3) { pressedRails.set(k, t + dt); continue; }
     pressedRails.delete(k);
     const [x, y, z] = k.split(',').map(Number);
-    if (world.chunkAt(x, z)) setSwitch(x, y, z, false);
+    if (world.chunkAt(x, z, y)) setSwitch(x, y, z, false);
   }
   logic.update(dt, world, { feeds, set: setSwitch });
   for (const [k, t] of pressedPlates) {
@@ -4428,7 +4428,7 @@ function tickSwitches(dt) {
     if (t + dt < 0.4) { pressedPlates.set(k, t + dt); continue; }
     pressedPlates.delete(k);
     const [x, y, z] = k.split(',').map(Number);
-    if (world.chunkAt(x, z)) setSwitch(x, y, z, false);
+    if (world.chunkAt(x, z, y)) setSwitch(x, y, z, false);
   }
 }
 
@@ -6070,8 +6070,8 @@ function tickKv(dt) {
     }
     for (const k of [...known.keys()]) {
       if (now.has(k)) continue;
-      const [x, , z] = k.split(',').map(Number);
-      if (!world.chunkAt(x, z)) continue; // (not gone: just not loaded here)
+      const [x, y, z] = k.split(',').map(Number);
+      if (!world.chunkAt(x, z, y)) continue; // (not gone: just not loaded here)
       known.delete(k);
       net.send({ t: 'kv', ch, k, v: null });
     }
@@ -6580,7 +6580,7 @@ function pasteClip(t) {
     if (y < world.minY + 1 || y >= H) continue;
     for (let k = 0; k < d; k++) for (let i = 0; i < w; i++) {
       const x = ox + i, z = oz + k, id = data[i + w * (k + d * j)];
-      if (!world.chunkAt(x, z) || world.get(x, y, z) === id) continue;
+      if (!world.chunkAt(x, z, y) || world.get(x, y, z) === id) continue;
       world.setBlock(x, y, z, id);
       n++;
     }
@@ -6873,7 +6873,7 @@ function useOrderer(target) {
   }
   if (!ordererLink) { toast('Tap a request table with it first to link it', 2000); return; }
   const [x, y, z] = ordererLink.split(',').map(Number);
-  if (!world.chunkAt(x, z) || world.get(x, y, z) !== LP_TABLE) { toast('Its request table is too far away (or gone)', 2000); return; }
+  if (!world.chunkAt(x, z, y) || world.get(x, y, z) !== LP_TABLE) { toast('Its request table is too far away (or gone)', 2000); return; }
   openLogistics(x, y, z, 'order');
 }
 $('lp-close').addEventListener('click', closeLogistics);
@@ -10210,7 +10210,7 @@ function updatePerf(now) {
 
 function stepGame(now, dt) {
   // the player waits (frozen) until the chunk they're standing in has loaded
-  const here = world.chunkAt(Math.floor(player.pos.x), Math.floor(player.pos.z));
+  const here = world.chunkAt(Math.floor(player.pos.x), Math.floor(player.pos.z), Math.floor(player.pos.y));
   if (paused || !here) controls.pollPad(); // (a gamepad can still open and close menus)
   if (photoMode) {
     controls.update();
