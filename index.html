@@ -34,11 +34,18 @@
       <button class="btn small hidden" id="btn-chat" title="Chat">💬</button>
     </div>
     <div id="coords"></div>
-    <div id="pins"></div>
+    <div id="left-col">
+      <div id="start-card" class="hidden" role="status" aria-live="polite">
+        <div class="sc-head"><b>Getting started</b><span id="sc-count"></span><button class="btn small" id="sc-close" title="Close the guided start in this world" aria-label="Close the guided start">✕</button></div>
+        <p id="sc-text"></p>
+        <p id="sc-tip" class="hidden"></p>
+      </div>
+      <div id="pins"></div>
+    </div>
     <div id="boss-bar" class="hidden"><span id="boss-name"></span><div class="bar"><div id="boss-fill"></div></div></div>
     <canvas id="map" class="hidden"></canvas>
     <div id="perf" class="hidden"></div>
-    <div id="toast"></div>
+    <div id="toast" role="status" aria-live="polite"></div>
     <div id="chat-log"></div>
     <input id="chat-input" class="hidden" maxlength="200" placeholder="Say something… (Enter to send, Esc to close)" autocomplete="off" />
     <div id="photo-bar" class="hidden">
@@ -48,6 +55,8 @@
       <button class="btn" id="photo-exit" title="Leave photo mode">✕</button>
     </div>
     <div id="ach-toast"></div>
+    <div id="captions" role="log" aria-live="polite" aria-label="Sound captions"></div>
+    <div id="toggles" class="hidden"></div>
     <div id="look-tip"></div>
     <div id="inv-tip"></div>
     <div id="split-menu" class="hidden">
@@ -204,6 +213,13 @@
           <label class="slider">Music <input type="range" id="music" min="0" max="100" step="5" value="50" /></label>
           <button class="btn wide" id="btn-break">Touch breaking: double-tap &amp; hold</button>
           <button class="btn wide" id="btn-tips">Tooltips: on</button>
+          <p class="hint"><b>Accessibility</b></p>
+          <button class="btn wide" id="btn-text-size">Text size: Normal</button>
+          <button class="btn wide" id="btn-captions">Sound captions: off</button>
+          <button class="btn wide" id="btn-cb">Colour-blind friendly colours: off</button>
+          <button class="btn wide" id="btn-sprint-mode">Sprint key: hold</button>
+          <button class="btn wide" id="btn-sneak-mode">Sneak key: hold</button>
+          <button class="btn wide" id="btn-guided">Guided start: on</button>
           <p class="hint"><b>Your character</b> — see yourself with the view key (V), or in photo mode.</p>
           <div class="look-row">
             <button class="btn small" id="btn-look-skin">Skin</button>
