@@ -292,7 +292,7 @@ ORES.forEach((o, i) => block(o.id, {
   name: o.name, tex: T.ORE0 + i, hardness: o.hardness, tool: 'pick', needsTool: true, tier: o.tier,
   drop: o.drop ? () => [[o.drop, 1 + (Math.random() < 0.4 ? 1 : 0)]] : o.id,
 }));
-export const isOre = (id) => (id >= IRON_ORE && id <= TUNGSTEN_ORE) || id === NICKEL_ORE || id === URANIUM_ORE;
+export const isOre = (id) => (id >= IRON_ORE && id <= TUNGSTEN_ORE) || id === NICKEL_ORE || id === URANIUM_ORE || id === COBALT_ORE;
 // cold and dry places
 block(SNOW_GRASS, { name: 'Snowy Grass', sound: 'grass', top: T.SNOW, bottom: T.DIRT, side: T.SNOW_GRASS_SIDE, hardness: 0.9, tool: 'shovel', drop: DIRT });
 block(SNOW, { name: 'Snow', sound: 'sand', tex: T.SNOW, hardness: 0.5, tool: 'shovel' });
@@ -3753,4 +3753,50 @@ RECIPES.push(
   { out: [SEA_CHART, 1], in: [[PAPER, 3], [PEARL, 1]], table: true },
   { out: [PEARL_NECKLACE, 1], in: [[PEARL, 6], [STRING, 1], [GOLD_INGOT, 1]], table: true },
   { out: [TIDE_CHARM, 1], in: [[SERPENT_SCALE, 4], [PEARL, 2], [SILVER_INGOT, 1]], table: true },
+);
+
+// ---------- (next Cb2) the deep: great caverns, glowmoss and fungus, cobalt, and the lost halls ----------
+// The deep layer's biggest caverns (up to 90 blocks high) have floors of glowmoss, glow fungus growing on it, and
+// giant fungi whose caps light the dark. Cobalt is found only down there. The lost halls stand in the caverns,
+// each kept by a Hollow Warden; its heart makes the Deepward Charm. The Delver's Helmet carries a headlamp.
+Object.assign(T, {
+  DEEP_MOSS: 538, DEEP_MOSS_SIDE: 539, GLOW_FUNGUS: 540, FUNGUS_STEM: 541, FUNGUS_STEM_TOP: 542, FUNGUS_CAP: 543,
+  COBALT_ORE: 544, HALL_BRICK: 545, HALL_LAMP: 546, HALL_SHRINE: 547,
+});
+export const DEEP_MOSS = 1692, GLOW_FUNGUS = 1693, FUNGUS_STEM = 1694, FUNGUS_CAP = 1695, COBALT_ORE = 1696,
+  HALL_BRICK = 1697, HALL_LAMP = 1698, HALL_SHRINE = 1699; // 1700: the shrine once its warden is beaten
+export const COBALT_INGOT = 3269, COBALT_DUST = 3270, COBALT_TOOLS = 3271, // 3271..3274: pick, axe, shovel, sword
+  DELVERS_HELMET = 3275, WARDEN_HEART = 3276, DEEPWARD_CHARM = 3277;
+export const cobaltTool = (kind) => COBALT_TOOLS + ['pick', 'axe', 'shovel', 'sword'].indexOf(kind);
+block(DEEP_MOSS, { name: 'Glowmoss', top: T.DEEP_MOSS, side: T.DEEP_MOSS_SIDE, bottom: T.STONE, hardness: 1.2, tool: 'shovel', sound: 'grass', light: 5, tint: 7 });
+block(GLOW_FUNGUS, { ...plant, name: 'Glow Fungus', tex: T.GLOW_FUNGUS, light: 9, tint: 9 });
+block(FUNGUS_STEM, { name: 'Fungus Stalk', side: T.FUNGUS_STEM, top: T.FUNGUS_STEM_TOP, bottom: T.FUNGUS_STEM_TOP, hardness: 1.5, tool: 'axe', sound: 'wood' });
+block(FUNGUS_CAP, { name: 'Fungus Cap', tex: T.FUNGUS_CAP, hardness: 0.8, sound: 'leaves', light: 13, tint: 2,
+  drop: () => [[FUNGUS_CAP, 1], [GLOW_FUNGUS, Math.random() < 0.3 ? 1 : 0]] });
+ORES.push({ id: COBALT_ORE, name: 'Cobalt Ore', ingot: COBALT_INGOT, tier: 6, hardness: 5.5, y: [0, 0], chance: 0, color: [60, 100, 220], tile: T.COBALT_ORE, dust: COBALT_DUST, deepOnly: true });
+block(COBALT_ORE, { name: 'Cobalt Ore', tex: T.COBALT_ORE, hardness: 5.5, tool: 'pick', needsTool: true, tier: 6 });
+ITEMS[COBALT_INGOT] = { name: 'Cobalt Ingot', ingot: true, about: 'from cobalt ore, found only in the deep. Makes the toughest tools short of starsteel' };
+ITEMS[COBALT_DUST] = { name: 'Cobalt Dust', dust: ORES[ORES.length - 1] };
+ITEMS[dirtyDust(COBALT_ORE)] = { name: 'Dirty Cobalt Dust', about: 'wash it for clean dust, or smelt it as it is' };
+['pick', 'axe', 'shovel'].forEach((kind, i) => {
+  ITEMS[COBALT_TOOLS + i] = { name: `Cobalt ${KIND_NAMES[kind]}`, mat: 'cobalt', wearMax: 2200, repair: COBALT_INGOT,
+    tool: { type: kind, speed: 15, tier: 6, damage: KIND_DAMAGE[kind] + 6 } };
+});
+ITEMS[cobaltTool('sword')] = { name: 'Cobalt Sword', mat: 'cobalt', wearMax: 2200, repair: COBALT_INGOT, tool: { type: 'sword', speed: 1, tier: 0, damage: 14 } };
+block(HALL_BRICK, { name: 'Hall Bricks', tex: T.HALL_BRICK, hardness: 4, tool: 'pick', needsTool: true, tier: 3 });
+block(HALL_LAMP, { name: 'Hall Lamp', tex: T.HALL_LAMP, hardness: 2, tool: 'pick', light: 14, tint: 8, sound: 'glass' });
+block(HALL_SHRINE, { name: 'Warden Shrine', top: T.SHRINE_GLYPH, bottom: T.HALL_BRICK, side: T.HALL_SHRINE, hardness: Infinity, light: 8, tint: 8, blastproof: true, drop: 0 });
+block(HALL_SHRINE + 1, { name: 'Quiet Shrine', top: T.SHRINE_SPENT, bottom: T.HALL_BRICK, side: T.HALL_SHRINE, hardness: 6, tool: 'pick', needsTool: true, tier: 3 });
+ITEMS[DELVERS_HELMET] = { name: 'Delver\'s Helmet', stack: 1, armour: { piece: 0, points: 3 }, wearMax: 700, repair: IRON_INGOT, guards: 'dark',
+  about: 'a headlamp of glow fungus behind glass: lights your way wherever it\'s dark' };
+ITEMS[WARDEN_HEART] = { name: 'Warden\'s Heart', about: 'from a Hollow Warden, keeper of a lost hall. Still faintly warm' };
+ITEMS[DEEPWARD_CHARM] = { name: 'Deepward Charm', stack: 1, about: 'while you carry it, the creatures of the deep do you half the harm' };
+RECIPES.push(
+  { out: [cobaltTool('pick'), 1], in: [[COBALT_INGOT, 3], [STICK, 2]], table: true, metal: COBALT_INGOT },
+  { out: [cobaltTool('axe'), 1], in: [[COBALT_INGOT, 3], [STICK, 2]], table: true, metal: COBALT_INGOT },
+  { out: [cobaltTool('shovel'), 1], in: [[COBALT_INGOT, 1], [STICK, 2]], table: true, metal: COBALT_INGOT },
+  { out: [cobaltTool('sword'), 1], in: [[COBALT_INGOT, 2], [STICK, 1]], table: true, metal: COBALT_INGOT },
+  { out: [DELVERS_HELMET, 1], in: [[IRON_INGOT, 5], [GLOW_FUNGUS, 3], [GLASS, 1]], table: true, metal: IRON_INGOT },
+  { out: [DEEPWARD_CHARM, 1], in: [[WARDEN_HEART, 1], [COBALT_INGOT, 2], [CRYSTAL_SHARD, 2]], table: true },
+  { out: [HALL_LAMP, 1], in: [[HALL_BRICK, 2], [GLOW_FUNGUS, 2], [GLASS, 1]], table: true },
 );

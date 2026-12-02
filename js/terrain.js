@@ -19,6 +19,7 @@ import {
   PALM_FRONDS, PALM_CROWN, OYSTER_BED, LANTERN, BED, BED_FOOT,
   IRON_ORE, GOLD_ORE, SILVER_ORE, SULPHUR_ORE,
 } from './blocks.js';
+import { DEEP_MOSS, GLOW_FUNGUS, FUNGUS_STEM, FUNGUS_CAP, COBALT_ORE, HALL_BRICK, HALL_LAMP, HALL_SHRINE } from './blocks.js';
 import { planVillage, stampVillage, villageCovers, fitSize, SIZE_ORDER, SIZE_CHANCE, VILLAGE_SIZES } from './villages.js';
 
 export const CHUNK = 16;
@@ -147,7 +148,9 @@ const MARGIN = 4; // (gaps A: 4, for the wider trees of the new lands)
 // Pockets of gravel in the rock are rolled after the ores (so they didn't move any ore).
 const VEIN_KINDS = [...ORES, { id: GRAVEL, y: [4, 52], chance: 0.02, big: true }];
 const DEEP_CAVE = 0.012, DEEP_LAVA = 9; // (next Cb) how wide the deep layer's caves are, and the local layer its lava fills up to
-const DEEP_ORES = [[IRON_ORE, 0.03], [GOLD_ORE, 0.025], [SILVER_ORE, 0.025], [TUNGSTEN_ORE, 0.04], [URANIUM_ORE, 0.02], [SULPHUR_ORE, 0.02], [COAL_ORE, 0.03]];
+const DEEP_ORES = [[IRON_ORE, 0.03], [GOLD_ORE, 0.025], [SILVER_ORE, 0.025], [TUNGSTEN_ORE, 0.04], [URANIUM_ORE, 0.02], [SULPHUR_ORE, 0.02], [COAL_ORE, 0.03], [COBALT_ORE, 0.014]];
+// (next Cb2) the great caverns: where they open (from 2D noise), the lost halls in them, and the giant fungi
+const CAVERN_AT = 0.24, HALL_CHANCE = 0.03, FUNGUS_CELL = 11;
 const DUNGEON_CHANCE = 0.025; // chunks with a dungeon room deep underground
 const LAIR_CHANCE = { tomb: 0.03, crypt: 0.03, fortress: 0.012 }; // chunks with a desert tomb, ice crypt or deep fortress
 const COCOA_TREE_CHANCE = 0.18; // (v33) trees in cocoa land that are cocoa trees
@@ -221,6 +224,8 @@ export class Generator {
     this.deepLayout = 0;
     const rd = mulberry32(seed ^ 0x0dee9cae);
     this.d1 = makePerlin3(rd); this.d2 = makePerlin3(rd); // (next Cb: the deep layer's caves, from their own noise)
+    const rv = mulberry32(seed ^ 0x0ca7e5e1);
+    this.v1 = makePerlin3(rv); this.v2 = makePerlin3(rv); // (next Cb2: the great caverns)
   }
 
   // (next Cb) Whether the world has its deep layer: before any chunk is made.
@@ -699,6 +704,18 @@ export class Generator {
         data[localIndex(lx, ly, lz)] = id;
       }
     }
+    // (next Cb2) the great caverns: hollowed out of the rock, floored with glowmoss (lava where the floor dips low),
+    // glow fungus on the moss, moss hanging from the roof, and a pillar of rock left standing here and there
+    for (let lz = 0; lz < CHUNK; lz++) for (let lx = 0; lx < CHUNK; lx++) {
+      const x = x0 + lx, z = z0 + lz, c = this.cavernAt(x, z);
+      if (!c) continue;
+      for (let ly = c.floor + 1; ly <= c.ceil; ly++) data[localIndex(lx, ly, lz)] = ly <= DEEP_LAVA ? LAVA : AIR;
+      if (c.floor > DEEP_LAVA) {
+        data[localIndex(lx, c.floor, lz)] = DEEP_MOSS;
+        if (hash3(seed ^ 0x7f0a, x, c.floor, z) < 0.07 && c.ceil > c.floor + 1) data[localIndex(lx, c.floor + 1, lz)] = GLOW_FUNGUS;
+      }
+      if (c.ceil < H - 5 && hash3(seed ^ 0x7f0b, x, c.ceil, z) < 0.05) for (let k = 0, n = 1 + Math.floor(hash3(seed ^ 0x7f0c, x, 0, z) * 4); k < n; k++) data[localIndex(lx, c.ceil - k, lz)] = HANGING_MOSS;
+    }
     // veins of deep ore: at most one small blob in each 4x4x4 cell of stone
     for (let gy = 1; gy < H / 4 - 1; gy++) for (let gz = 0; gz < 4; gz++) for (let gx = 0; gx < 4; gx++) {
       const wx = cx * 4 + gx, wz = cz * 4 + gz, roll = hash3(seed ^ 0x51ed, wx, gy, wz);
@@ -717,7 +734,84 @@ export class Generator {
       const i = localIndex(lx, ly, lz);
       if (data[i] === AIR && data[i - 256] === STONE && hash3(seed ^ 0x2f1e, x0 + lx, ly, z0 + lz) < 0.035) data[i] = GLOW_MUSHROOM;
     }
+    this.giantFungi(data, cx, cz);
+    this.lostHall(data, cx, cz);
     return data;
+  }
+
+  // (next Cb2) A great cavern over the column (x, z) of the deep layer: { floor, ceil, k } in the layer's own
+  // heights (0..127), or null. Big, slow 2D noise says where the caverns are; inside one the roof climbs up to 90
+  // blocks over a rolling floor (low enough in places to be a lake of lava), and pillars of rock are left standing.
+  cavernAt(x, z) {
+    const c = this.v1(x / 150, 0.5, z / 150) + 0.5 * this.v1(x / 60, 7.3, z / 60);
+    if (c <= CAVERN_AT) return null;
+    if (this.v2(x / 9, 33.3, z / 9) > 0.5) return null; // a pillar
+    const k = Math.min(1, (c - CAVERN_AT) / 0.24);
+    const floor = Math.round(9 + (this.v2(x / 40, 1.1, z / 40) + 1) * 7 + (1 - k) * 18);
+    const ceil = Math.min(H - 6, Math.round(floor + 6 + Math.pow(k, 0.7) * 84 - Math.abs(this.v2(x / 18, 5.5, z / 18)) * 14 * k));
+    return ceil - floor < 4 ? null : { floor, ceil, k };
+  }
+
+  // Giant fungi in the caverns: a pale stalk (2 x 2 when it's tall) under a wide glowing cap. Each grows from its own
+  // cell of the floor, and is drawn into every chunk it reaches.
+  giantFungi(data, cx, cz) {
+    const x0 = cx * CHUNK, z0 = cz * CHUNK, seed = this.seed ^ 0x6f0a6f0a;
+    const g0x = Math.floor((x0 - 8) / FUNGUS_CELL), g1x = Math.floor((x0 + CHUNK + 8) / FUNGUS_CELL);
+    const g0z = Math.floor((z0 - 8) / FUNGUS_CELL), g1z = Math.floor((z0 + CHUNK + 8) / FUNGUS_CELL);
+    const put = (x, ly, z, id) => {
+      const lx = x - x0, lz = z - z0;
+      if (lx < 0 || lz < 0 || lx >= CHUNK || lz >= CHUNK || ly < 1 || ly >= H) return;
+      const i = localIndex(lx, ly, lz), was = data[i];
+      if (was === AIR || was === GLOW_FUNGUS || was === HANGING_MOSS || (id === FUNGUS_STEM && was === DEEP_MOSS)) data[i] = id;
+    };
+    for (let gz = g0z; gz <= g1z; gz++) for (let gx = g0x; gx <= g1x; gx++) {
+      if (hash3(seed, gx, 3, gz) > 0.5) continue;
+      const fx = gx * FUNGUS_CELL + 2 + Math.floor(hash3(seed, gx, 4, gz) * (FUNGUS_CELL - 4));
+      const fz = gz * FUNGUS_CELL + 2 + Math.floor(hash3(seed, gx, 5, gz) * (FUNGUS_CELL - 4));
+      const c = this.cavernAt(fx, fz);
+      if (!c || c.floor <= DEEP_LAVA || c.ceil - c.floor < 18) continue;
+      const tall = 8 + Math.floor(hash3(seed, gx, 6, gz) * Math.min(32, c.ceil - c.floor - 12));
+      const top = c.floor + tall, R = Math.min(6, 2 + Math.floor(tall / 7)), thick = tall > 18;
+      for (let ly = c.floor + 1; ly <= top; ly++) for (let dz = 0; dz <= (thick ? 1 : 0); dz++) for (let dx = 0; dx <= (thick ? 1 : 0); dx++) put(fx + dx, ly, fz + dz, FUNGUS_STEM);
+      const mx = fx + (thick ? 0.5 : 0), mz = fz + (thick ? 0.5 : 0);
+      for (let dz = -R - 1; dz <= R + 2; dz++) for (let dx = -R - 1; dx <= R + 2; dx++) {
+        const d = Math.hypot(fx + dx - mx, fz + dz - mz);
+        if (d <= R + 0.5) put(fx + dx, top + 1, fz + dz, FUNGUS_CAP);
+        if (d <= R - 1.5) put(fx + dx, top + 2, fz + dz, FUNGUS_CAP);
+        if (d > R - 0.5 && d <= R + 0.5) put(fx + dx, top, fz + dz, FUNGUS_CAP); // its rim droops
+      }
+    }
+  }
+
+  // A lost hall: a ruined hall of dark stone standing on a cavern's floor, lit by cold lamps, with the shrine of its
+  // Hollow Warden in the middle and two chests of loot. { x, y (the shrine), z, ly (its floor, local) } or null.
+  hallAt(cx, cz) {
+    if (!this.deepLayout || hash3(this.seed ^ 0x4a11c0de, cx, 91, cz) >= HALL_CHANCE) return null;
+    const x = cx * CHUNK + 8, z = cz * CHUNK + 8, c = this.cavernAt(x, z);
+    if (!c || c.floor <= DEEP_LAVA + 1 || c.ceil - c.floor < 16) return null;
+    return { x, y: DEEP_Y + c.floor + 1, z, ly: c.floor };
+  }
+
+  lostHall(data, cx, cz) {
+    const L = this.hallAt(cx, cz);
+    if (!L) return;
+    const y0 = L.ly, x0 = cx * CHUNK, z0 = cz * CHUNK, r = (k, x, y, z) => hash3(this.seed ^ k, x0 + x, y, z0 + z);
+    for (let lz = 2; lz <= 14; lz++) for (let lx = 2; lx <= 14; lx++) {
+      // its footing: brick down to the cavern floor wherever the ground dips under it
+      for (let ly = y0 - 1; ly > y0 - 14 && ly > 0; ly--) { const i = localIndex(lx, ly, lz); if (data[i] !== AIR && data[i] !== LAVA && data[i] !== GLOW_FUNGUS) break; data[i] = HALL_BRICK; }
+      for (let ly = y0; ly <= y0 + 9; ly++) {
+        const edge = lx === 2 || lx === 14 || lz === 2 || lz === 14, roof = ly === y0 + 9;
+        let id = ly === y0 || edge || roof ? HALL_BRICK : AIR;
+        if (roof && r(0x4a12, lx, ly, lz) < 0.15) id = AIR; // fallen in, here and there
+        if (edge && !roof && ly > y0 + 5 && r(0x4a13, lx, ly, lz) < 0.3) id = AIR; // and crumbling at the top
+        if (edge && (lx === 8 || lz === 8 || lx === 7 || lz === 7 || lx === 9 || lz === 9) && ly > y0 && ly <= y0 + 4) id = AIR; // a doorway in each wall
+        data[localIndex(lx, ly, lz)] = id;
+      }
+    }
+    for (const [lx, lz] of [[5, 5], [11, 5], [5, 11], [11, 11]]) for (let ly = y0 + 1; ly <= y0 + 8; ly++) data[localIndex(lx, ly, lz)] = ly === y0 + 5 ? HALL_LAMP : HALL_BRICK;
+    data[localIndex(8, y0 + 1, 8)] = HALL_SHRINE;
+    data[localIndex(4, y0 + 1, 12)] = LOOT_CHEST;
+    data[localIndex(12, y0 + 1, 4)] = LOOT_CHEST;
   }
 
   // A small volcano: a cone of basalt over the middle of a land chunk, with a crater of lava at the top and a

@@ -451,7 +451,7 @@ mobs.onHurtPlayer = (amount, cause, from, kind) => {
   if (dead) return;
   if (SPECIES[kind]?.poisons && !shieldBlocks(from, 0)) {
     poisoned = Math.max(poisoned, SPECIES[kind].poisons);
-    toast('The spider\'s bite poisoned you!', 1800);
+    toast(SPECIES[kind].poisonText ?? 'The spider\'s bite poisoned you!', 1800);
     renderHealth();
   }
   if (SPECIES[kind]?.mires && !shieldBlocks(from, 0)) { miredUntil = performance.now() + SPECIES[kind].mires * 1000; toast('The bog lurker\'s mud clings to your legs!', 1600); } // (gaps A)
@@ -459,6 +459,7 @@ mobs.onHurtPlayer = (amount, cause, from, kind) => {
   player.kx = (dx / len) * 7; player.kz = (dz / len) * 7;
   if (player.onGround) player.vel.y = 4.5;
   if (shieldBlocks(from, amount)) return;
+  if (SPECIES[kind]?.deep && inventory.count(BK.DEEPWARD_CHARM) > 0) amount *= 0.5; // (next Cb2: the Deepward Charm)
   damage(armoured(amount), cause);
 };
 mobs.onShoot = (origin, dir, dmg, kind) => { const a = arrows.shootThorn(origin, dir, dmg); if (a) a.from = kind; };
@@ -3319,7 +3320,16 @@ function tickBatteryGear(dt) {
     if (drawCharge(lamp, CHARGE_USE.lamp * dt)) shine = 0.95;
     else { lamp.on = false; toast('Your portable lamp has run flat', 2000); inventory.onChange(); }
   }
-  lightUniforms.uHand.value.set(player.pos.x, player.pos.y + 1.4, player.pos.z, shine);
+  // (next Cb2) a Delver's Helmet's headlamp: on by itself wherever it's dark, shining a little ahead of you
+  let hx = player.pos.x, hy = player.pos.y + 1.4, hz = player.pos.z;
+  if (armour[0] === BK.DELVERS_HELMET) {
+    const ex = Math.floor(hx), ey = Math.floor(hy), ez = Math.floor(hz);
+    if (Math.max(world.lightAt(ex, ey, ez), world.skyAt(ex, ey, ez) * sky.light) < 8) {
+      shine = Math.max(shine, 0.85);
+      if (!lamp?.on) { hx -= Math.sin(player.yaw) * 2.5; hz -= Math.cos(player.yaw) * 2.5; }
+    }
+  }
+  lightUniforms.uHand.value.set(hx, hy, hz, shine);
   // hover boots slow any fall (hold sneak to drop), while they have charge
   const boots = armour[3] === HOVER_BOOTS ? { id: HOVER_BOOTS, ...(armourWear[3] ? { wear: armourWear[3] } : {}) } : null;
   if (boots && player.hovering && !drawCharge(boots, CHARGE_USE.hover * dt)) toast('Your hover boots have run flat', 1500);
@@ -3572,8 +3582,14 @@ function placeLoot(x, y, z) {
   const r = g.ruinAt?.(cx, cz), w = g.wreckAt?.(cx, cz);
   if (r && Math.abs(r.x - x) <= 6 && Math.abs(r.z - z) <= 6 && Math.abs(r.y - y) <= 2) return RUIN_LOOT;
   if (w && Math.abs(w.x - x) <= 8 && Math.abs(w.z - z) <= 6 && Math.abs(w.y - y) <= 2) return WRECK_LOOT;
+  const hl = y < 0 && g.hallAt?.(cx, cz); // (next Cb2) a lost hall's chests
+  if (hl && Math.abs(hl.x - x) <= 7 && Math.abs(hl.z - z) <= 7 && Math.abs(hl.y - y) <= 3) return HALL_LOOT;
   return isleLoot(x, y, z); // (next Ca)
 }
+const HALL_LOOT = [
+  [BK.COBALT_INGOT, 2, 5, 0.8], [BK.GLOW_FUNGUS, 2, 6, 0.7], [BK.CRYSTAL_SHARD, 2, 6, 0.6], [BK.GOLD_INGOT, 2, 5, 0.6], [BK.COIN, 6, 16, 0.7],
+  [BK.HALL_LAMP, 1, 3, 0.5], [BK.DELVERS_HELMET, 1, 1, 0.25], [BK.cobaltTool('sword'), 1, 1, 0.15], [BK.cobaltTool('pick'), 1, 1, 0.12],
+];
 function rollLoot(x, y, z) {
   const out = [];
   const place = x !== undefined && placeLoot(x, y, z);
@@ -3604,6 +3620,15 @@ function tickBoss(dt) {
     if (Math.hypot(L.x + 0.5 - player.pos.x, L.z + 0.5 - player.pos.z) > 7 || Math.abs(L.y - player.pos.y) > 4) continue;
     raiseBoss(L.x, L.y, L.z, info.boss, info.shrine, info.shrine + 3, info.name);
   }
+  // (next Cb2) the lost halls of the deep: each one's Hollow Warden
+  if (player.pos.y < 0) for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+    const L = world.generator.hallAt(pcx + dx, pcz + dz);
+    if (!L) continue;
+    if (world.get(L.x, L.y, L.z) === BK.HALL_SHRINE + 1) { stirShrine(L.x, L.y, L.z, BK.HALL_SHRINE, 'The Hollow Warden'); continue; }
+    if (world.get(L.x, L.y, L.z) !== BK.HALL_SHRINE) continue;
+    if (Math.hypot(L.x + 0.5 - player.pos.x, L.z + 0.5 - player.pos.z) > 7 || Math.abs(L.y - player.pos.y) > 4) continue;
+    raiseBoss(L.x, L.y, L.z, 'hollowwarden', BK.HALL_SHRINE, BK.HALL_SHRINE + 1, 'The Hollow Warden');
+  }
 }
 function raiseBoss(x, y, z, kind, shrine, spent, name) {
   const k = `${x},${y},${z}`;
@@ -3618,6 +3643,7 @@ function raiseBoss(x, y, z, kind, shrine, spent, name) {
 }
 mobs.onDefeat = (m) => {
   achieve(m.spec.boss ? 'boss' : 'fight');
+  if (m.kind === 'hollowwarden') achieve('warden'); // (next Cb2)
   if (m.spec.finale) { winFinale(m); return; }
   if (!m.spec.boss || !m.shrine) return;
   const [x, y, z] = m.shrine.split(',').map(Number);
@@ -6594,6 +6620,10 @@ function tickProgress(dt) {
   if (METAL_PICKS.some(has)) achieve('metalpick');
   if (has(CRYSTAL_SHARD)) achieve('diamond');
   if (player.pos.y < 10) achieve('deep');
+  if (player.pos.y < 0 && world.minY < 0) { // (next Cb2)
+    achieve('thedeep');
+    if (player.onGround && world.get(Math.floor(player.pos.x), Math.floor(player.pos.y - 0.1), Math.floor(player.pos.z)) === BK.DEEP_MOSS) achieve('cavern');
+  }
   if (player.pos.y > SNOW_LINE) achieve('peak'); // (v43: where the snow starts, in either kind of world)
   if (startPos && Math.hypot(player.pos.x - startPos.x, player.pos.z - startPos.z) > 1000) achieve('far');
   if (day >= 7) achieve('week');

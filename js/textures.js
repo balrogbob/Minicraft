@@ -1586,7 +1586,7 @@ const METAL_COLORS = {
   [TUNGSTEN_INGOT]: [124, 120, 152], [BRONZE_INGOT]: [198, 146, 72], [ELECTRUM_INGOT]: [236, 218, 140],
   [STAINLESS_INGOT]: [210, 218, 224], [STEEL_INGOT]: [146, 154, 166], [AL_BRONZE_INGOT]: [226, 186, 100],
   [NICKEL_INGOT]: [190, 200, 176], [CUPRONICKEL_INGOT]: [214, 170, 140], [URANIUM_INGOT]: [126, 214, 72],
-  [INVAR_INGOT]: [168, 176, 170], [STARSTEEL_INGOT]: [150, 170, 230],
+  [INVAR_INGOT]: [168, 176, 170], [STARSTEEL_INGOT]: [150, 170, 230], [COBALT_INGOT]: [62, 104, 220],
 };
 const dim = (c, k) => c.map((v) => Math.round(v * k));
 for (const m of TOOL_MATERIALS) MAT[m.key] = [METAL_COLORS[m.ingot], dim(METAL_COLORS[m.ingot], 0.62)];
@@ -3902,4 +3902,82 @@ ITEM_PAINTERS[TIDE_CHARM] = (ctx) => {
     else if (d <= 3.8) px(ctx, x, y, (Math.round(y + Math.sin(x * 0.9) * 1.2) % 3) ? [50, 140, 150] : [150, 220, 220]);
   }
   px(ctx, 7, 2, [250, 248, 255]); px(ctx, 8, 2, [214, 210, 224]); // a pearl at the top
+};
+
+// ---------- (next Cb2) the deep: glowmoss, glow fungus, giant fungi, cobalt and the lost halls ----------
+import { COBALT_INGOT, cobaltTool, DELVERS_HELMET, WARDEN_HEART, DEEPWARD_CHARM } from './blocks.js';
+P[T.DEEP_MOSS] = (t) => { // a soft carpet of teal moss, flecked with brighter tips
+  t.fill([36, 120, 110], 0.18);
+  t.speckle([70, 200, 180], 0.16, 0.12);
+  t.speckle([22, 80, 76], 0.14, 0.1);
+  t.speckle([170, 255, 230], 0.03, 0.05);
+};
+P[T.DEEP_MOSS_SIDE] = (t) => { // deep stone with the moss hanging over its top edge
+  P[T.STONE](t);
+  for (let x = 0; x < TILE; x++) {
+    const d = 3 + Math.round(t.r() * 3);
+    for (let y = 0; y < d; y++) t.set(x, y, t.vary(t.r() < 0.15 ? [90, 220, 196] : [36, 120, 110], 0.15));
+  }
+};
+P[T.GLOW_FUNGUS] = (t) => { // a clump of thin pale stems with little violet glowing caps
+  for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) t.set(x, y, [0, 0, 0], 0);
+  for (const [cx, top] of [[3, 6], [7, 2], [10, 7], [13, 4], [5, 10]]) {
+    for (let y = top + 2; y < TILE; y++) t.set(cx, y, t.vary([214, 204, 226], 0.06));
+    for (let x = cx - 2; x <= cx + 2; x++) t.set(x, top + 1, t.vary([150, 90, 230], 0.08));
+    for (let x = cx - 1; x <= cx + 1; x++) t.set(x, top, x === cx ? [236, 200, 255] : t.vary([190, 130, 250], 0.06));
+  }
+};
+P[T.FUNGUS_STEM] = (t) => { // pale fibrous flesh, in long vertical streaks
+  for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) {
+    const streak = (x * 7 + Math.floor(y / 5) * 3) % 5;
+    t.set(x, y, t.vary(streak === 0 ? [176, 164, 186] : streak === 1 ? [222, 212, 230] : [204, 194, 214], 0.05));
+  }
+};
+P[T.FUNGUS_STEM_TOP] = (t) => {
+  for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) {
+    const ring = Math.floor(Math.hypot(x - 7.5, y - 7.5)) % 3;
+    t.set(x, y, t.vary(ring ? [210, 200, 222] : [180, 168, 192], 0.05));
+  }
+};
+P[T.FUNGUS_CAP] = (t) => { // deep violet, glowing, dotted with bright spots
+  t.fill([110, 60, 190], 0.12);
+  t.speckle([140, 84, 220], 0.25, 0.08);
+  for (const [cx, cy, r] of [[4, 4, 1.6], [11, 3, 1.2], [8, 9, 1.9], [3, 12, 1.1], [13, 12, 1.4]]) {
+    for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) if (Math.hypot(x - cx, y - cy) < r) t.set(x, y, t.vary([230, 200, 255], 0.05));
+  }
+};
+P[T.HALL_BRICK] = (t) => { // big blocks of dark blue-grey stone, finely jointed
+  for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) {
+    const joint = y % 8 === 7 || (x + (Math.floor(y / 8) ? 8 : 0)) % 16 === 15;
+    t.set(x, y, joint ? [30, 32, 44] : t.vary((x * 3 + y * 7) % 11 === 0 ? [84, 88, 108] : [64, 68, 86], 0.06));
+  }
+};
+P[T.HALL_LAMP] = (t) => { // a block of cold blue light in a dark stone frame
+  for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) {
+    const edge = x < 2 || y < 2 || x > 13 || y > 13;
+    const d = Math.hypot(x - 7.5, y - 7.5);
+    t.set(x, y, edge ? t.vary([54, 58, 74], 0.05) : t.vary(d < 3 ? [220, 240, 255] : d < 5 ? [140, 190, 255] : [80, 130, 230], 0.05));
+  }
+};
+P[T.HALL_SHRINE] = lairShrine(T.HALL_BRICK, [120, 180, 255]);
+MAT.cobalt = [[70, 120, 240], [36, 64, 160]];
+for (const kind of ['pick', 'axe', 'shovel']) ITEM_PAINTERS[cobaltTool(kind)] = toolPainter(kind, 'cobalt');
+ITEM_PAINTERS[cobaltTool('sword')] = swordPainter('cobalt');
+ITEM_PAINTERS[DELVERS_HELMET] = (ctx) => {
+  armourPainter([120, 120, 128], 0)(ctx);
+  rect(ctx, 6, 3, 4, 3, [60, 60, 66]); rect(ctx, 7, 4, 2, 1, [200, 150, 255]); // the lamp on its brow
+};
+ITEM_PAINTERS[WARDEN_HEART] = (ctx) => {
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    const dx = Math.abs(x - 7.5), d = (y < 7 ? Math.min(Math.hypot(dx - 2.5, y - 5.5), 9) - 2.6 : (dx + (y - 7) * 0.9) - 5.6);
+    if (d < 0) px(ctx, x, y, d > -0.9 ? [30, 40, 90] : (x + y) % 4 === 0 ? [170, 210, 255] : [70, 110, 210]);
+  }
+};
+ITEM_PAINTERS[DEEPWARD_CHARM] = (ctx) => {
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    const d = Math.hypot(x - 7.5, y - 8.5);
+    if (d < 5.5 && d > 4) px(ctx, x, y, [70, 110, 210]);
+    else if (d <= 4) px(ctx, x, y, d < 1.6 ? [220, 240, 255] : (x + y) % 3 ? [40, 60, 120] : [130, 90, 220]);
+  }
+  rect(ctx, 7, 1, 2, 2, [90, 130, 230]);
 };

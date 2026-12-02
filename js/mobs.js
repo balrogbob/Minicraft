@@ -7,6 +7,7 @@
 // They aren't saved: they're spawned fresh around wherever you are.
 import * as THREE from 'three';
 import { CRYSTAL_SHARD, SERPENT_SCALE, PEARL } from './blocks.js';
+import { GLOW_FUNGUS, WARDEN_HEART, COBALT_INGOT, DEEP_MOSS } from './blocks.js';
 import { AIR, WATER, LEAVES, isLeaves, LOG, GRASS, SAND, DIRT, WOOL, BUCKET, MILK_BUCKET, SLIME_BUCKET, FEATHER, COAL, COBBLE, ARROW, HIDE, SNOW_GRASS, SNOW, KING_CROWN, GOLD_INGOT, MOSSY_BRICKS, RAW_FISH, BAKED_FISH, WHEAT, SALMON, BAKED_SALMON, ICEFISH, BAKED_ICEFISH,
   SUN_SCARAB, FROST_HEART, EMBER_CORE, SUN_MASK, FROST_CIRCLET, EMBER_CROWN, SILVER_INGOT, OBSIDIAN, STRING, BLOCKS, LAVA, SEEDS, BERRIES, EGG, TRUFFLE, SADDLE, APPLE, CARROT, SUGAR, STONE, GRAVEL, GLOW_SHELL, SADDLEBAGS, HORSE_ARMOUR, RAW_PORK, RAW_CHICKEN } from './blocks.js';
 import { SEA_LEVEL, H } from './terrain.js';
@@ -961,6 +962,111 @@ const SPECIES = {
       return parts;
     },
   },
+  // ---------- (next Cb2) creatures of the deep ----------
+  // deep: only comes out down in the deep layer. A gloomstalker hunts by the light of the lure on its brow; a
+  // sporeback is a slow, heavy thing grown over with fungus, whose blows leave you choking on spores.
+  gloomstalker: {
+    w: 0.7, h: 2.3, speed: 1.0, chaseSpeed: 3.6, fleeSpeed: 3.6, sink: 1.2, stride: 7, legSwing: 0.6,
+    avoidWater: true, hostile: true, deep: true, hp: 22, damage: 5, reach: 1.8, attackEvery: 1.0, weight: 40,
+    cause: 'A gloomstalker caught you in the dark.',
+    drops: () => (Math.random() < 0.4 ? [[CRYSTAL_SHARD, 1]] : []),
+    build(b, root) {
+      // tall and thin, grey-blue and eyeless, with long arms and a glowing lure on a stalk from its brow
+      const skin = 0x55607a, dark = 0x323a4c, lure = 0x9ef0ff;
+      const parts = { legs: [], arms: [] };
+      const torso = parts.torso = b.pivot(root, [0, 1.25, 0]);
+      b.box(torso, [0.42, 0.7, 0.26], skin, [0, 0.35, 0]);
+      for (let k = 0; k < 3; k++) b.box(torso, [0.44, 0.04, 0.28], dark, [0, 0.2 + k * 0.18, 0]); // ribs
+      const head = parts.head = b.pivot(torso, [0, 0.72, 0.04]);
+      b.box(head, [0.3, 0.36, 0.34], skin, [0, 0.16, 0.04]);
+      b.box(head, [0.22, 0.05, 0.02], 0x10131a, [0, 0.04, 0.22]); // a thin mouth
+      b.box(head, [0.04, 0.34, 0.04], dark, [0, 0.48, 0.1]); // the stalk
+      b.box(head, [0.04, 0.04, 0.2], dark, [0, 0.64, 0.2]);
+      b.box(head, [0.12, 0.12, 0.12], lure, [0, 0.6, 0.32], true); // the lure
+      for (const s of [-1, 1]) {
+        const arm = b.pivot(torso, [s * 0.27, 0.62, 0]);
+        b.box(arm, [0.09, 0.95, 0.09], skin, [0, -0.47, 0.04]);
+        b.box(arm, [0.14, 0.12, 0.14], dark, [0, -0.98, 0.06]); // long fingers
+        parts.arms.push(arm);
+        const leg = b.pivot(root, [s * 0.12, 1.25, 0]);
+        b.box(leg, [0.13, 1.25, 0.13], dark, [0, -0.62, 0]);
+        parts.legs.push(leg);
+      }
+      return parts;
+    },
+  },
+  sporeback: {
+    w: 1.3, h: 1.3, speed: 0.7, chaseSpeed: 1.8, fleeSpeed: 1.8, sink: 0.9, stride: 6, legSwing: 0.4,
+    avoidWater: true, hostile: true, deep: true, heavy: true, hp: 34, damage: 6, reach: 1.8, attackEvery: 1.6, weight: 25, poisons: 6,
+    poisonText: 'The sporeback\'s spores leave you choking!',
+    cause: 'A sporeback trampled you.',
+    drops: () => [[GLOW_FUNGUS, 1 + (Math.random() < 0.5 ? 1 : 0)]],
+    build(b, root) {
+      // a low, broad, six-legged beast, its back a garden of glowing violet fungus
+      const hide = 0x4a3e36, dark = 0x2c241e, cap = 0xb07cff, stem = 0xd8d0e0, eye = 0xffc040;
+      const parts = { legs: [] };
+      const torso = parts.torso = b.pivot(root, [0, 0.55, 0]);
+      b.box(torso, [1.1, 0.55, 1.3], hide, [0, 0.1, 0]);
+      for (const [x, z, h, w] of [[-0.25, -0.3, 0.3, 0.34], [0.28, 0.1, 0.42, 0.44], [-0.2, 0.38, 0.22, 0.26], [0.3, -0.42, 0.18, 0.24]]) {
+        b.box(torso, [0.08, h, 0.08], stem, [x, 0.38 + h / 2, z]);
+        b.box(torso, [w, 0.1, w], cap, [x, 0.42 + h, z], true);
+      }
+      const head = parts.head = b.pivot(torso, [0, 0.05, 0.65]);
+      b.box(head, [0.6, 0.4, 0.34], dark, [0, 0, 0.15]);
+      for (const s of [-1, 1]) b.box(head, [0.08, 0.06, 0.02], eye, [s * 0.18, 0.08, 0.33], true);
+      for (const z of [0.4, 0, -0.4]) for (const s of [-1, 1]) {
+        const leg = b.pivot(root, [s * 0.5, 0.5, z]);
+        b.box(leg, [0.16, 0.5, 0.16], dark, [s * 0.04, -0.25, 0]);
+        parts.legs.push(leg);
+      }
+      return parts;
+    },
+  },
+  // the keeper of a lost hall: a hulking suit of hall-stone with nothing inside it but a cold blue light
+  hollowwarden: {
+    w: 1.1, h: 3.0, speed: 0.8, chaseSpeed: 2.4, fleeSpeed: 2.4, sink: 2, stride: 4, legSwing: 0.4,
+    avoidWater: true, hostile: true, boss: true, deep: true, noBurn: true, hp: 160, damage: 9, reach: 2.3, attackEvery: 1.4, weight: 0,
+    name: 'The Hollow Warden', cause: 'The Hollow Warden crushed you.',
+    drops: () => [[WARDEN_HEART, 1], [COBALT_INGOT, 3 + Math.floor(Math.random() * 3)]],
+    build(b, root) {
+      const stone = 0x4a5068, dark = 0x2a2e3e, glow = 0x7ab8ff;
+      const parts = { legs: [], arms: [] };
+      const torso = parts.torso = b.pivot(root, [0, 1.35, 0]);
+      b.box(torso, [1.0, 1.1, 0.6], stone, [0, 0.55, 0]);
+      b.box(torso, [0.36, 0.4, 0.04], glow, [0, 0.62, 0.3], true); // the light inside, through a crack in its chest
+      b.box(torso, [1.1, 0.22, 0.66], dark, [0, 1.04, 0]); // shoulders
+      const head = parts.head = b.pivot(torso, [0, 1.15, 0]);
+      b.box(head, [0.56, 0.6, 0.56], stone, [0, 0.3, 0]);
+      b.box(head, [0.4, 0.08, 0.04], 0x0c0e14, [0, 0.34, 0.29]); // the slit of its helm
+      for (const sx of [-1, 1]) b.box(head, [0.1, 0.05, 0.03], glow, [sx * 0.1, 0.34, 0.3], true);
+      for (const sx of [-1, 1]) {
+        const arm = b.pivot(torso, [sx * 0.65, 1.0, 0]);
+        b.box(arm, [0.32, 1.15, 0.32], stone, [0, -0.55, 0]);
+        b.box(arm, [0.4, 0.34, 0.4], dark, [0, -1.2, 0]); // great stone fists
+        parts.arms.push(arm);
+        const leg = b.pivot(root, [sx * 0.26, 1.35, 0]);
+        b.box(leg, [0.36, 1.35, 0.4], dark, [0, -0.67, 0]);
+        parts.legs.push(leg);
+      }
+      return parts;
+    },
+  },
+  // a glimmer snail creeps over the glowmoss, its shell lit from within
+  snail: {
+    w: 0.4, h: 0.35, speed: 0.25, fleeSpeed: 0.5, sink: 0, stride: 6, legSwing: 0,
+    group: [1, 2], cap: 5, avoidWater: true, grazes: false, cave: true,
+    build(b, root) {
+      const body = 0xb8c8b0, shell = 0x2a7a70, glow = 0x7affe0;
+      const parts = { legs: [] };
+      const torso = parts.torso = b.pivot(root, [0, 0, 0]);
+      b.box(torso, [0.16, 0.08, 0.5], body, [0, 0.04, 0.02]);
+      b.box(torso, [0.26, 0.26, 0.28], shell, [0, 0.2, -0.06]);
+      b.box(torso, [0.27, 0.12, 0.12], glow, [0, 0.22, -0.06], true); // the light in its shell
+      const head = parts.head = b.pivot(torso, [0, 0.08, 0.24]);
+      for (const sx of [-1, 1]) b.box(head, [0.02, 0.14, 0.02], body, [sx * 0.04, 0.07, 0.02]);
+      return parts;
+    },
+  },
   olm: {
     w: 0.25, h: 0.12, speed: 0.6, fleeSpeed: 1.8, sink: 0.06, stride: 16, legSwing: 0.6,
     group: [1, 2], cap: 4, avoidWater: false, grazes: false, cave: true,
@@ -1088,7 +1194,9 @@ export function villageFolk(v, grown) {
   v.folk = folk; v.folkFor = sig;
   return folk;
 }
-const HOSTILE_KINDS = MOB_KINDS.filter((k) => SPECIES[k].hostile && !SPECIES[k].boss);
+const HOSTILE_KINDS = MOB_KINDS.filter((k) => SPECIES[k].hostile && !SPECIES[k].boss && !SPECIES[k].deep);
+// (next Cb2) what comes out in the deep: its own creatures, and the gloomlings and spiders that creep down there too
+const DEEP_KINDS = [...MOB_KINDS.filter((k) => SPECIES[k].hostile && !SPECIES[k].boss && SPECIES[k].deep), 'gloomling', 'spider'];
 const SURFACE_KINDS = HOSTILE_KINDS.filter((k) => !SPECIES[k].caveOnly);
 const ANIMAL_CAP = MAX_MOBS;
 
@@ -1308,9 +1416,9 @@ export class MobManager {
     const s = deep ? { y: 2 } : this.surface(x, z);
     for (let y = Math.min(y0 + 8, (s ? s.y : H) - 4); y > Math.max(w.minY + 2, y0 - 16); y--) {
       const floor = w.get(x, y - 1, z);
-      if ((floor !== STONE && floor !== GRAVEL) || w.isSolid(x, y, z) || w.isSolid(x, y + 1, z) || w.isWater(x, y, z) || w.skyAt(x, y, z) > 0) continue;
+      if ((floor !== STONE && floor !== GRAVEL && floor !== DEEP_MOSS) || w.isSolid(x, y, z) || w.isSolid(x, y + 1, z) || w.isWater(x, y, z) || w.skyAt(x, y, z) > 0) continue;
       const wet = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dz]) => w.isWater(x + dx, y - 1, z + dz) || w.isWater(x + dx, y, z + dz));
-      const kind = wet ? 'olm' : 'beetle';
+      const kind = wet ? 'olm' : floor === DEEP_MOSS ? 'snail' : 'beetle';
       if (this.count(kind) < SPECIES[kind].cap && this.hasRoom(kind, x + 0.5, y, z + 0.5)) this.spawn(kind, x + 0.5, y, z + 0.5);
       return;
     }
@@ -1636,7 +1744,7 @@ export class MobManager {
         if (w.isSolid(x, yy - 1, z) && !w.isSolid(x, yy, z) && !w.isSolid(x, yy + 1, z) && !w.isWater(x, yy, z) && w.get(x, yy - 1, z) !== LAVA) { y = yy; break; }
       }
       if (y === null || w.lightAt(x, y, z) >= 7) return;
-      const kinds = this.deepKinds ?? HOSTILE_KINDS;
+      const kinds = this.deepKinds ?? DEEP_KINDS;
       let r = Math.random() * kinds.reduce((t, k) => t + SPECIES[k].weight, 0), kind = kinds[0];
       for (const k of kinds) { r -= SPECIES[k].weight; if (r <= 0) { kind = k; break; } }
       if (this.hasRoom(kind, x + 0.5, y, z + 0.5)) this.spawn(kind, x + 0.5, y, z + 0.5);
