@@ -3,6 +3,7 @@ import { Viewmodel, Avatar, LOOKS, randomLook, gliderGroup, lightColour } from '
 import { Ripples } from './ripples.js';
 import { FarLand, FAR_REACH } from './farland.js';
 import { Net } from './net.js';
+import { blockedBy, isUse } from './admin.js';
 import { Graphics, GFX_DEFAULTS, GFX_NAMES, GFX_TOGGLES, SHADOW_LEVELS, TRACED_LEVELS, GODRAY_LEVELS, GFX_PRESETS, PRESET_ORDER, PRESET_NAMES, MAX_TORCH_SHADOWS, gfxUniforms, gfxMaterials, GFX_FRAG_HEAD, GFX_SUN_TERM, GFX_WATER, GFX_VERT_HEAD, GFX_VERT_DECODE, GFX_VERT_SWAY, WATER_LAYER, LATE_LAYER } from './graphics.js';
 import {
   BLOCKS, RECIPES, TABLE, armourId, GEARBOX, MUSHROOM_STEW, APPLE_PIE, FISH_PIE, PUMPKIN_PIE, BAKED_POTATO, FISH_SOUP, BERRY_JAM, CHERRY_PIE, TRUFFLE_SOUP, AIR, WATER, TORCH, TORCH_WALL_W, WALL_TORCH_DIRS,
@@ -377,7 +378,8 @@ avatar.root.visible = false;
 scene.add(avatar.root);
 // v38: multiplayer (see net.js, and server/server.js)
 const net = new Net({ scene, atlas, icons: icons.canvases, ITEMS, on: {
-  welcome: (m) => mpWelcome(m), block: (x, y, z, id) => mpBlock(x, y, z, id), chat: (name, text, mine) => addChat(name, text, mine),
+  welcome: (m) => mpWelcome(m), block: (x, y, z, id) => mpBlock(x, y, z, id), chat: (name, text, mine, sys) => addChat(name, text, mine, sys),
+  role: () => renderMp(), tp: (p, by) => mpTp(p, by), admin: (m) => mpAdmin(m),
   host: (me, name) => { if (me && weather.timer > 1e6) weather.timer = 120 + Math.random() * 300; addChat(null, me ? 'You are now the host: your game keeps the time and weather for everyone' : `${name ?? 'Someone'} is now the host`); clockTimer = 0; renderMp(); },
   clock: (c) => applyClock(c),
   kv: (ch, k, v) => applyKv(ch, k, v),
@@ -4823,7 +4825,14 @@ function place() {
   const at = target && { x: target.x + target.nx, y: target.y + target.ny, z: target.z + target.nz };
   const was = at && world.get(at.x, at.y, at.z), had = before && isBlock(before.id) ? inventory.count(before.id) : -1;
   const why = before?.id === FOUNDING_STONE && at ? cantFound(at.x, at.z) : null;
+  const refused = mpRefused, held0 = before ? inventory.count(before.id) : 0;
   placeInner();
+  if (mpRefused > refused) { // (E1: set down in a protected area: it stays in your hand)
+    const lost = before ? held0 - inventory.count(before.id) : 0;
+    if (lost > 0 && !creative) inventory.add(before.id, lost);
+    mpProtectedToast();
+    return;
+  }
   if (before?.id === FOUNDING_STONE && at && was !== FOUNDING_STONE && world.get(at.x, at.y, at.z) === FOUNDING_STONE) {
     // (set down where it can't be: it comes straight back up)
     if (why) { net.capture++; try { world.setBlock(at.x, at.y, at.z, was ?? 0); } finally { net.capture--; } if (!creative) inventory.add(FOUNDING_STONE, 1); toast(why, 3000); }
@@ -5630,6 +5639,7 @@ function updateBreaking(dt) {
     crack.visible = false;
     return;
   }
+  if (mpBlocked(target.x, target.z)) { crack.visible = false; mpProtectedToast(); return; } // (E1)
   const key = `${target.x},${target.y},${target.z}`;
   if (key !== breakState.key) { breakState.key = key; breakState.progress = 0; }
   if (inventory.heldId() === SPANNER && spannerable(BLOCKS[target.id])) {
@@ -5674,7 +5684,7 @@ function drillAround(hit) {
     if (toolHeld() !== ELECTRIC_DRILL) return; // (run flat)
     const x = hit.x + ua[0] * a + ub[0] * b, y = hit.y + ua[1] * a + ub[1] * b, z = hit.z + ua[2] * a + ub[2] * b;
     const id = world.get(x, y, z);
-    if (!machines.quarryable(id) || id === LOOT_CHEST || !(breakTime(id, ELECTRIC_DRILL) <= limit)) continue;
+    if (!machines.quarryable(id) || id === LOOT_CHEST || !(breakTime(id, ELECTRIC_DRILL) <= limit) || mpBlocked(x, z)) continue;
     breakBlock(x, y, z);
   }
 }
@@ -5876,8 +5886,9 @@ let pendingTimer = 0, netApplying = false;
     if (this !== world || netApplying || !worldReady || !mpOn() || this.flowing) { set.call(this, x, y, z, id); return; }
     const mine = net.capture > 0;
     if (!mine && !ownsSpot(x, z, y)) return;
+    if (mine && mpBlocked(x, z) && !isUse(BLOCKS, this.get(x, y, z), id)) { mpRefused++; return; } // (E1: a protected area)
     set.call(this, x, y, z, id);
-    net.send({ t: 'block', x, y, z, id: this.get(x, y, z) });
+    net.send({ t: 'block', x, y, z, id: this.get(x, y, z), ...(mine ? { me: 1 } : {}) });
   };
 }
 function mpDefaultUrl() {
@@ -5897,6 +5908,7 @@ function openMp() {
   paused = true; controls.reset(); document.exitPointerLock?.();
   $('mp-url').value = settings.mpUrl || mpDefaultUrl();
   $('mp-name').value = settings.mpName || '';
+  $('mp-pass').value = settings.mpPass || '';
   renderMp();
 }
 function closeMp() { $('mp').classList.add('hidden'); paused = false; }
@@ -5907,15 +5919,16 @@ function renderMp() {
   $('btn-chat').classList.toggle('hidden', !net.live);
   const pv = $('btn-mp-pvp');
   pv.classList.toggle('hidden', !net.live);
-  pv.textContent = `PvP (players can hurt each other): ${net.pvp ? 'on' : 'off'}${net.isHost ? '' : ' (the host decides)'}`;
-  pv.disabled = !net.isHost;
+  pv.textContent = `PvP (players can hurt each other): ${net.pvp ? 'on' : 'off'}${net.mayPvp ? '' : net.opsSet ? ' (operators decide)' : ' (the host decides)'}`;
+  pv.disabled = !net.mayPvp;
   const names = [...net.remotes.values()].map((r) => r.name);
   $('mp-players').textContent = net.live ? (names.length ? `Also here: ${names.join(', ')}` : 'Nobody else is here yet') : '';
+  renderMpAdmin();
 }
 function mpStatus(st, why) {
-  const text = { connecting: 'Connecting…', open: `Connected to ${net.url}`, failed: 'Could not reach the server (is it running, and is the address right?)', lost: 'Lost the connection to the server: you\'re playing on your own copy now. Join again to carry on together.', left: 'Not connected', full: 'The server is full', error: `That address doesn't work${why ? ` (${why})` : ''}` }[st] ?? st;
+  const text = { connecting: 'Connecting…', open: `Connected to ${net.url}`, failed: 'Could not reach the server (is it running, and is the address right?)', lost: 'Lost the connection to the server: you\'re playing on your own copy now. Join again to carry on together.', left: 'Not connected', full: 'The server is full', denied: why || 'The server didn\'t let you in', kicked: `${why || 'You were sent off the server'}. You're playing on your own copy now.`, error: `That address doesn't work${why ? ` (${why})` : ''}` }[st] ?? st;
   $('mp-status').textContent = text;
-  if (st === 'lost' || st === 'failed' || st === 'full') toast(text, 4000);
+  if (st === 'lost' || st === 'failed' || st === 'full' || st === 'denied' || st === 'kicked') toast(text, 5000);
   renderMp();
 }
 $('btn-mp').addEventListener('click', openMp);
@@ -5923,11 +5936,14 @@ $('btn-close-mp').addEventListener('click', closeMp);
 $('btn-mp-join').addEventListener('click', () => {
   let url;
   try { url = mpUrl($('mp-url').value); } catch { mpStatus('error'); return; }
-  settings.mpUrl = $('mp-url').value.trim(); settings.mpName = $('mp-name').value.trim().slice(0, 20); saveSettings();
-  net.connect(url, settings.mpName || 'Player', settings.look);
+  settings.mpUrl = $('mp-url').value.trim(); settings.mpName = $('mp-name').value.trim().slice(0, 20); settings.mpPass = $('mp-pass').value.slice(0, 64);
+  // (E1) your game's own key: the server knows you by it, so nobody else can take your name there
+  if (!/^[0-9a-f]{32}$/.test(settings.mpKey ?? '')) settings.mpKey = [...globalThis.crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  saveSettings();
+  net.connect(url, settings.mpName || 'Player', settings.look, { key: settings.mpKey, pass: settings.mpPass });
 });
 $('btn-mp-leave').addEventListener('click', () => mpLeave());
-$('btn-mp-pvp').addEventListener('click', () => { if (net.isHost) net.send({ t: 'pvp', on: !net.pvp }); });
+$('btn-mp-pvp').addEventListener('click', () => { if (net.mayPvp) net.send({ t: 'pvp', on: !net.pvp }); });
 async function mpWelcome(m) {
   saveGame(); await world?.saveChunks();
   const key = saveKeyOf(MP_SLOT);
@@ -6128,16 +6144,87 @@ function tickNet(dt) {
   });
 }
 // chat: T (or the 💬 button) opens a line to type in; the last few messages show for a while
-function addChat(name, text, mine = false) {
+function addChat(name, text, mine = false, sys = false) {
   const log = $('chat-log'), d = document.createElement('div');
   if (name) { const b = document.createElement('b'); b.textContent = `${name}${mine ? ' (you)' : ''}: `; d.append(b); }
   d.append(document.createTextNode(text));
   if (!name) d.style.fontStyle = 'italic';
+  if (sys) d.classList.add('sys'); // (E1: an answer from the server, just for you: it stays a little longer)
   log.append(d);
-  while (log.children.length > 8) log.firstChild.remove();
-  setTimeout(() => d.classList.add('fade'), 10000);
-  setTimeout(() => d.remove(), 11200);
+  while (log.children.length > 14) log.firstChild.remove();
+  const stay = sys ? 20000 : 10000;
+  setTimeout(() => d.classList.add('fade'), stay);
+  setTimeout(() => d.remove(), stay + 1200);
   renderMp();
+}
+
+// ---------- server admin (E1) ----------
+// Operators can send players off, ban and mute them, move them, set the time and weather, and protect areas
+// (see the commands with /help in chat; the server checks who may). In a protected area only operators and the
+// players it allows can build or dig, though anyone can open its doors and pull its levers.
+let mpRefused = 0, mpWarned = 0;
+function mpBlocked(x, z) {
+  if (!net.live || !net.areas.length || activeSlot !== MP_SLOT) return false;
+  return !!blockedBy(net.areas, x, z, net.name, net.op);
+}
+function mpProtectedToast() {
+  if (performance.now() - mpWarned < 2500) return;
+  mpWarned = performance.now();
+  const a = blockedBy(net.areas, player.pos.x, player.pos.z, net.name, net.op);
+  toast(`${a ? a.name : 'This area'} is protected: only operators${a?.allow?.length ? ` and ${a.allow.join(', ')}` : ''} can build here`, 2500);
+}
+function mpTp(p, by) {
+  if (!worldReady || activeSlot !== MP_SLOT || dead) return;
+  if (ridingMob) dismount();
+  if (riding) getOutOfCart();
+  if (boarded) leaveVehicle();
+  player.spawn(p[0], p[1] + 0.05, p[2]);
+  player.vel.set(0, 0, 0); fallTop = null;
+  toast(by ? `${by} moved you` : 'You were moved', 2000);
+}
+// (the host's game keeps the clock and the weather, so an operator's /time and /weather come here)
+function mpAdmin(m) {
+  if (activeSlot !== MP_SLOT || !worldReady) return;
+  if (m.what === 'time' && Number.isFinite(m.v)) sky.time = Math.max(0, Math.min(0.999, m.v));
+  else if (m.what === 'weather') { if (m.v === 'clear') weather.set(false); else weather.set(true, undefined, m.v === 'storm'); }
+  else return;
+  sendClock('admin');
+}
+// the operators' part of the Multiplayer window: a row for each player
+const mpCmd = (text) => net.send({ t: 'chat', text });
+function renderMpAdmin() {
+  const box = $('mp-admin');
+  box.classList.toggle('hidden', !net.live || !net.op);
+  if (!net.live || !net.op) { box.textContent = ''; return; }
+  const sig = [...net.remotes.values()].map((r) => r.name).join('|');
+  if (box.dataset.sig === sig && box.children.length) return;
+  box.dataset.sig = sig;
+  box.textContent = '';
+  const head = document.createElement('p');
+  head.className = 'hint'; head.textContent = 'You\'re an operator. Type /help in chat for everything you can do.';
+  box.append(head);
+  const quick = document.createElement('div');
+  quick.className = 'mp-row';
+  for (const [label, cmd] of [['☀ Day', '/time day'], ['🌙 Night', '/time night'], ['Clear', '/weather clear'], ['Rain', '/weather rain']]) {
+    const b = document.createElement('button'); b.className = 'btn small'; b.textContent = label;
+    b.addEventListener('click', () => mpCmd(cmd)); quick.append(b);
+  }
+  box.append(quick);
+  for (const r of net.remotes.values()) {
+    const row = document.createElement('div'); row.className = 'mp-row';
+    const n = document.createElement('span'); n.className = 'mp-who'; n.textContent = r.name; row.append(n);
+    for (const [label, cmd, sure] of [['Go to', `/tp ${r.name}`], ['Bring', `/tp ${r.name} ${net.name}`], ['Mute', `/mute ${r.name}`], ['Kick', `/kick ${r.name}`, true], ['Ban', `/ban ${r.name}`, true], ['Make op', `/op ${r.name}`, true]]) {
+      const b = document.createElement('button'); b.className = 'btn small'; b.textContent = label;
+      b.addEventListener('click', () => {
+        // (the ones that can't be taken back ask once more)
+        if (sure && b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = `${label}: sure?`; setTimeout(() => { b.dataset.sure = ''; b.textContent = label; }, 3000); return; }
+        mpCmd(cmd); b.dataset.sure = ''; b.textContent = label;
+      });
+      row.append(b);
+    }
+    box.append(row);
+  }
+  if (!net.remotes.size) { const p = document.createElement('p'); p.className = 'hint'; p.textContent = 'Nobody else is here.'; box.append(p); }
 }
 function openChat() {
   if (!net.live) { toast('Chat is for multiplayer: Menu → Multiplayer'); return; }

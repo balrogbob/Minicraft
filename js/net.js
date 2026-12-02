@@ -35,34 +35,41 @@ export class Net {
     this.worldId = null;
     this.host = 0; // the player whose game runs the clock, the weather, growth and creatures
     this.pvp = false; // (v41: players can hurt each other: the host's choice)
+    this.op = false; // (E1: you're one of the server's operators)
+    this.mayPvp = false; // (E1: you may switch PvP: an operator, or the host on a server without any)
+    this.areas = []; // (E1: protected areas, where only operators and those allowed build)
+    this.ended = null; // (E1: why the server closed the door: { st: 'denied' | 'kicked', text })
     this.url = '';
     this.remotes = new Map(); // id -> { name, look, avatar, tag, pos, target, yaw, pitch, held, sw, sp, g }
     this.capture = 0; // > 0 while you're placing or breaking: the blocks that change are sent on
     this.sendTimer = 0; this.lastSent = '';
   }
 
-  connect(url, name, look) {
+  connect(url, name, look, extra = {}) {
     this.leave(true);
+    this.ended = null;
+    this.name = String(name ?? '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 20) || 'Player';
     this.url = url;
     let ws;
     try { ws = new WebSocket(url); } catch (err) { this.d.on.status?.('error', err.message); return; }
     this.ws = ws;
     this.d.on.status?.('connecting');
-    ws.onopen = () => { this.send({ t: 'hello', name, look }); };
+    ws.onopen = () => { this.send({ t: 'hello', name, look, key: extra.key, pass: extra.pass || undefined }); };
     ws.onmessage = (e) => { let m; try { m = JSON.parse(e.data); } catch { return; } this.handle(m); };
     ws.onclose = () => {
       if (this.ws !== ws) return;
       const was = this.live;
       this.ws = null; this.live = false;
       this.clearRemotes();
-      this.d.on.status?.(was ? 'lost' : 'failed');
+      if (this.ended) this.d.on.status?.(this.ended.st, this.ended.text);
+      else this.d.on.status?.(was ? 'lost' : 'failed');
     };
     ws.onerror = () => {};
   }
 
   leave(quiet = false) {
     const ws = this.ws;
-    this.ws = null; this.live = false; this.id = 0; this.host = 0;
+    this.ws = null; this.live = false; this.id = 0; this.host = 0; this.op = false; this.mayPvp = false; this.areas = [];
     if (ws) { try { ws.close(); } catch { /* already gone */ } }
     this.clearRemotes();
     if (!quiet) this.d.on.status?.('left');
@@ -98,8 +105,15 @@ export class Net {
       case 'chat': this.d.on.chat?.(m.name, m.text, m.id === this.id); break;
       case 'pvp': this.pvp = !!m.on; this.d.on.pvp?.(this.pvp, m.by); break;
       case 'hit': if (this.pvp) this.d.on.hit?.(m, this.remotes.get(m.id)); break;
-      case 'note': this.d.on.chat?.(null, m.text, false); break;
+      case 'note': this.d.on.chat?.(null, m.text, false, m.sys); break;
       case 'finale': this.d.on.finale?.(m); break;
+      // (E1) admin
+      case 'denied': this.ended = { st: 'denied', text: String(m.text ?? '') }; break;
+      case 'kicked': this.ended = { st: 'kicked', text: String(m.text ?? '') }; break;
+      case 'role': this.op = !!m.op; this.mayPvp = !!m.pvp; this.opsSet = !!m.opsSet; this.d.on.role?.(); break;
+      case 'areas': this.areas = Array.isArray(m.l) ? m.l : []; break;
+      case 'tp': if (Array.isArray(m.p) && m.p.every(Number.isFinite)) this.d.on.tp?.(m.p, m.by); break;
+      case 'admin': if (this.isHost) this.d.on.admin?.(m); break;
       default: break;
     }
   }

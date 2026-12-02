@@ -555,6 +555,13 @@ body.photo.snapping #photo-bar { display: none; }
 #chat-log div { background: rgba(0,0,0,0.45); color: #fff; padding: 3px 8px; border-radius: 6px; font-size: 14px; transition: opacity 1s; overflow-wrap: anywhere; }
 #chat-log div.fade { opacity: 0; }
 #chat-log b { color: #ffe08a; }
+#chat-log div.sys { background: rgba(20,30,60,0.6); }
+/* (E1) the operators' rows in the Multiplayer window */
+#mp-admin { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+#mp-admin.hidden { display: none; }
+.mp-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.mp-row .btn.small { font-size: 14px; padding: 3px 10px; min-height: 32px; min-width: 0; }
+.mp-who { font-weight: bold; min-width: 90px; }
 #chat-input { position: fixed; left: 12px; bottom: 112px; width: min(70vw, 520px); z-index: 7; padding: 8px 10px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.35); background: rgba(0,0,0,0.6); color: #fff; font-size: 15px; }
 
 #chat-input.hidden, .btn.hidden { display: none; }

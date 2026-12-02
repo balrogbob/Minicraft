@@ -1,2 +1,5 @@
 server/world.json
 server/world.json.tmp
+server/world.admin.json
+server/world.admin.json.tmp
+server/world.admin.log
