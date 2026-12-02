@@ -348,6 +348,37 @@ Until the deep is loaded, a shaft dug through height 0 ends in black. Light, wat
 layers, and so do machines, creatures and everything you build. Worlds made before this keep their bottom at 0.
 In multiplayer, the server's world has the deep layer if it was started fresh with this version or later.
 
+**Caverns.** Here and there the deep opens into vast caverns, up to 90 blocks from floor to ceiling, held up
+by stone pillars. Their floors are carpeted in **glowmoss** (dig with a shovel; it glows faintly) and dotted
+with **glow fungus**, and moss hangs from the roof. **Giant fungi** grow on the cavern floors: tall stalks
+(chop with an axe) under wide, bright violet caps. A **fungus cap** block gives off strong light and sometimes
+drops glow fungus when broken.
+
+**Cobalt** ore is found only in the deep. It needs a tungsten-grade pick or better. Smelt or wash it like the
+other ores into **cobalt ingots** for a pick, axe, shovel and sword that are faster and sharper than anything
+made from ordinary metals.
+
+**Creatures of the deep.** **Gloomstalkers** (quick, long-limbed hunters) and **sporebacks** (slow and heavy;
+their spores poison you, and they drop glow fungus) come out where the deep is dark, along with gloomlings and
+spiders. **Cave snails** creep over the glowmoss and do no harm.
+
+**Lost halls.** Rarely a cavern holds the crumbling ruin of a hall: brick walls with doorways on every side,
+four pillars topped with **hall lamps**, two chests of treasure (cobalt, crystal shards, gold, hall lamps, and
+sometimes a Delver's Helmet or a cobalt tool), and the **Warden Shrine** in the middle. Step inside and
+**the Hollow Warden** rises, a heavy guardian that hits hard and reaches far. Beat it for the **Warden's
+Heart** and a few cobalt ingots. Its shrine then falls quiet for a year, and like the other bosses it comes back
+stronger.
+
+**Gear for the deep.**
+- **Delver's Helmet** (5 iron ingots, 3 glow fungus, 1 glass): a helmet with a headlamp that switches on by
+  itself wherever it's dark and lights the way a few blocks ahead of you. It needs no charge.
+- **Deepward Charm** (the Warden's Heart, 2 cobalt ingots, 2 crystal shards): carried anywhere in your
+  inventory, it halves the damage creatures of the deep do to you.
+- **Hall lamp** (2 hall bricks, 2 glow fungus, 1 glass): a bright, cool-blue lamp.
+
+The guidebook has a chapter, **The Deep**, and there are achievements for reaching the deep, standing on a
+cavern floor and beating the Hollow Warden.
+
 ### Trees
 
 - With any axe in hand, breaking a log brings down every log joined to it above (up to 64), and they all go

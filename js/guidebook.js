@@ -168,6 +168,15 @@ const CHAPTERS = [
     ['serpent', 'Serpent Slayer', ach('serpent'), 'At night, or in a storm, a sea serpent may rise out of deep water. It never leaves the sea.', [B.PEARL, 2]],
     ['charm', 'Tide Charm', has(B.TIDE_CHARM), 'Serpent scales, pearls and silver make a tide charm: carry it to swim faster and hold your breath longer.', [B.PEARL, 2]],
   ]],
+  // (next Cb2) down into the deep
+  ['deep', 'The Deep', 2, [
+    ['thedeep', 'The Deep', ach('thedeep'), 'Below height 0 lies the deep: dig down through the stone floor of the world. There\'s no sky down there, only what glows.', [B.TORCH, 16]],
+    ['cavern', 'Under the Fungus', ach('cavern'), 'The great caverns of the deep rise up to 90 blocks, floored with glowmoss and lit by giant fungi. Walk on the moss.', [B.TORCH, 8]],
+    ['helmet', 'A Light to Delve By', has(B.DELVERS_HELMET), 'Iron, glow fungus and glass make a Delver\'s Helmet: its headlamp lights up whenever it\'s dark.', [B.GLOW_FUNGUS, 3]],
+    ['cobalt', 'Blue Metal', has(B.COBALT_INGOT), 'Cobalt ore is found only in the deep, and needs a tungsten pickaxe or better. Smelt it for cobalt: tools second only to starsteel.', [B.COAL, 8]],
+    ['warden', 'Hall Keeper', ach('warden'), 'Lost halls stand in the great caverns, lit by cold blue lamps. Each has a Hollow Warden: beat it at its shrine.', [B.GOLD_INGOT, 4]],
+    ['deepward', 'Deepward', has(B.DEEPWARD_CHARM), 'A warden\'s heart, cobalt and crystal make a Deepward Charm: carry it and the creatures of the deep do you half the harm.', [B.COBALT_INGOT, 2]],
+  ]],
   // (the long road: from finding a lair to the end of the Fallen Star; opens early, so there's always a goal ahead)
   ['star', 'The Fallen Star', 1, [
     ['lair', 'Something Down There', fn('lairKnown'), 'Old tombs under the desert, crypts under the snow, fortresses down by the lava: each has a guardian. An explorer\'s map marks them, and tavern tales lead to them.', [B.TORCH, 16]],

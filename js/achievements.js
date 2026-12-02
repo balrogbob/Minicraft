@@ -65,6 +65,9 @@ export const ACHIEVEMENTS = [
   { id: 'sailor', icon: '⛵', name: 'Before the Wind', about: 'Sail a sailing ship at full speed with the wind behind you.' },
   { id: 'pearls', icon: '📿', name: 'String of Pearls', about: 'Make a pearl necklace.' },
   { id: 'serpent', icon: '🐍', name: 'Serpent Slayer', about: 'Kill a sea serpent.' },
+  { id: 'thedeep', icon: '⬇', name: 'The Deep', about: 'Go below height 0, into the deep.' },
+  { id: 'cavern', icon: '🍄', name: 'Under the Fungus', about: 'Walk on the glowmoss of a great cavern.' },
+  { id: 'warden', icon: '🗝', name: 'Hall Keeper', about: 'Defeat the Hollow Warden of a lost hall.' },
   { id: 'finale', icon: '✦', name: 'Starlight', about: 'Defeat the Gloam at the Starfall, and light the fallen star again.' },
 ];
 
