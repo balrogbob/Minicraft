@@ -24,7 +24,7 @@ const DOUBLE_SLOP = 60; // px between the two touches of a double tap
 // Keyboard actions and their default keys (KeyboardEvent.code). The player can rebind them from the menu.
 export const KEY_ACTIONS = [
   ['forward', 'Walk forward', 'KeyW'], ['back', 'Walk back', 'KeyS'], ['left', 'Step left', 'KeyA'], ['right', 'Step right', 'KeyD'],
-  ['jump', 'Jump / swim / fly up', 'Space'], ['down', 'Fly down (creative)', 'ShiftLeft'], ['sprint', 'Sprint (or double-tap forward)', 'KeyR'], ['inventory', 'Inventory', 'KeyE'],
+  ['jump', 'Jump / swim / fly up', 'Space'], ['down', 'Sneak / fly down (creative)', 'ShiftLeft'], ['sprint', 'Sprint (or double-tap forward)', 'KeyR'], ['inventory', 'Inventory', 'KeyE'],
   ['map', 'World map', 'KeyM'], ['fly', 'Fly on/off (creative)', 'KeyF'], ['drop', 'Throw item (Shift: whole stack)', 'KeyQ'],
   ['guidebook', 'Guidebook', 'KeyG'], ['skills', 'Skills', 'KeyK'], ['quests', 'Quest log', 'KeyJ'], ['view', 'Change view (first / third person)', 'KeyV'], ['chat', 'Chat (multiplayer)', 'KeyT'],
 ];
@@ -60,6 +60,8 @@ export class Controls {
     this.binds = { ...DEFAULT_KEYS };
     this.capture = null; // set while waiting for a key to rebind: called with its code
     this.downTouch = false;
+    this.toggleSprint = false; this.toggleSneak = false; // (next D) set from the menu
+    this.sprintOn = false; this.sneakOn = false;
     // Double tap and hold to break, so a finger resting on the screen while you walk doesn't dig. A tap's
     // action waits DOUBLE_MS in case a second touch follows; if one does, that touch can break.
     this.doubleTapBreak = true;
@@ -70,10 +72,12 @@ export class Controls {
   }
 
   get jump() { return this.jumpTouch || this.padJump || this.keys.has(this.binds.jump); }
-  get down() { return this.downTouch || this.padDown || this.keys.has(this.binds.down); }
+  // (next D) the sprint and sneak keys can toggle instead of being held: press once to start, again to stop.
+  // A toggled sneak doesn't apply while flying (where the same key flies you down).
+  get down() { return this.downTouch || this.padDown || this.keys.has(this.binds.down) || (this.sneakOn && !this.player.flying); }
   // v41: sprinting, while you head forward: hold the sprint key, double-tap forward, push the stick past its rim
   // (touch), or click the left stick (gamepad). It lasts until you stop going forward.
-  get sprint() { return this.moveZ > 0.3 && (this.sprintLatch || this.keys.has(this.binds.sprint)); }
+  get sprint() { return this.moveZ > 0.3 && (this.sprintLatch || this.sprintOn || this.keys.has(this.binds.sprint)); }
 
   reset() {
     this.joy = null; this.look = null;
@@ -302,6 +306,8 @@ export class Controls {
       if (e.code === this.binds.fly) { this.hooks.toggleFly?.(); return; }
       if (e.code === this.binds.drop) { this.hooks.throwItem?.(e.shiftKey || e.ctrlKey); return; }
       if (/^Digit[1-9]$/.test(e.code)) this.hooks.selectSlot(+e.code.slice(5) - 1);
+      if (!e.repeat && this.toggleSprint && e.code === this.binds.sprint) { this.sprintOn = !this.sprintOn; this.hooks.onToggle?.(); }
+      if (!e.repeat && this.toggleSneak && e.code === this.binds.down && !this.player.flying) { this.sneakOn = !this.sneakOn; this.hooks.onToggle?.(); }
       if (e.code === this.binds.forward && !e.repeat) {
         const now = performance.now();
         if (now - (this.lastForward ?? -1e9) < 300) this.sprintLatch = true;

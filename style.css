@@ -5,7 +5,11 @@
   --panel-bg: #c6c6c6;
   --panel-dark: #555;
   --text: #fff;
+  /* (next D) colours that mean good / bad, and the text size; body.cb swaps in colour-blind friendly ones */
+  --good: #a8e890; --bad: #ff9a8a; --good-ring: #5fbf4a; --bad-ink: #a00;
+  --ui-zoom: 1;
 }
+body.cb { --good: #8ec8ff; --bad: #ffb347; --good-ring: #4a9be8; --bad-ink: #a14d00; }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 
@@ -162,15 +166,19 @@ html, body {
   background: rgba(0,0,0,0.25); padding: 4px 8px; border-radius: 6px; pointer-events: none; white-space: pre;
 }
 
-#pins {
+#left-col {
   position: absolute; top: calc(max(14px, env(safe-area-inset-top)) + 52px); left: max(14px, env(safe-area-inset-left));
+  display: flex; flex-direction: column; gap: 8px; align-items: flex-start; pointer-events: none;
+}
+#pins {
   display: flex; flex-direction: column; gap: 4px; pointer-events: none; font-size: 13px; text-shadow: 1px 1px 2px #000;
 }
 #pins .pin { background: rgba(0,0,0,0.35); padding: 3px 7px; border-radius: 6px; display: flex; align-items: center; gap: 5px; }
-#pins .pin.ready { box-shadow: inset 0 0 0 2px #5fbf4a; }
+#pins .pin.ready { box-shadow: inset 0 0 0 2px var(--good-ring); }
 #pins img { width: 18px; height: 18px; image-rendering: pixelated; vertical-align: middle; }
-#pins .need { color: #ff9a8a; }
-#pins .have { color: #a8e890; }
+#pins .need { color: var(--bad); }
+#pins .have { color: var(--good); }
+body.cb #pins .need { text-decoration: underline dotted; }
 #pins .pname { font-weight: 600; margin-right: 3px; }
 .recipe .pinb { background: none; border: none; font-size: 15px; cursor: pointer; padding: 0 3px; opacity: 0.45; touch-action: manipulation; }
 .recipe .pinb.on { opacity: 1; }
@@ -231,7 +239,8 @@ html, body {
 .recipe.locked { opacity: 0.5; }
 .recipe .ing { display: flex; align-items: center; gap: 2px; font-size: 13px; font-weight: 600; }
 .recipe .ing img, .recipe .outimg { width: 30px; height: 30px; image-rendering: pixelated; }
-.recipe .ing.missing { color: #a00; }
+.recipe .ing.missing { color: var(--bad-ink); }
+body.cb .recipe .ing.missing { text-decoration: underline wavy; }
 .recipe .ing.tool { border: 1px dashed #666; border-radius: 4px; padding: 0 3px; font-size: 11px; font-weight: 500; }
 .recipe .arrow { font-size: 18px; }
 .recipe .name { flex: 1; font-size: 14px; }
@@ -577,3 +586,45 @@ body.photo.snapping #photo-bar { display: none; }
 #settle h3 { margin: 10px 0 4px; font-size: 1em; }
 #settle-store { display: flex; flex-wrap: wrap; gap: 6px 12px; flex: 1; align-items: center; }
 #settle-store .ing { display: inline-flex; align-items: center; gap: 3px; }
+
+/* (next D) the guided start card, sound captions, and what a toggled key is doing */
+#start-card {
+  width: min(320px, 70vw); background: rgba(16, 22, 30, 0.82); border: 2px solid #f0c838; border-radius: 10px;
+  padding: 6px 10px 8px; font-size: 14px; line-height: 1.4; text-shadow: none; color: #fff;
+}
+#start-card.hidden { display: none; }
+#start-card .sc-head { display: flex; align-items: center; gap: 8px; }
+#start-card .sc-head b { color: #f0c838; font-size: 13px; text-transform: uppercase; letter-spacing: 1px; }
+#sc-count { flex: 1; font-size: 12px; opacity: 0.75; }
+#sc-close { pointer-events: auto; min-width: 30px; min-height: 30px; font-size: 15px; padding: 0; }
+#start-card p { margin: 4px 0 0; }
+#start-card p.hidden { display: none; }
+#sc-tip { border-top: 1px solid rgba(255,255,255,0.25); padding-top: 4px; color: #ffe9a8; }
+#captions {
+  position: absolute; right: max(12px, env(safe-area-inset-right)); bottom: calc(var(--slot) + 130px);
+  display: flex; flex-direction: column; align-items: flex-end; gap: 3px; pointer-events: none; z-index: 6;
+}
+#captions .cap {
+  display: flex; gap: 8px; align-items: center; background: rgba(0,0,0,0.7); color: #fff; padding: 2px 10px;
+  border-radius: 4px; font-size: 14px; font-weight: 600; white-space: nowrap;
+}
+#captions .cap .arrow { display: inline-block; min-width: 1.1em; text-align: center; color: #ffe066; }
+#toggles {
+  position: absolute; left: 50%; bottom: calc(var(--slot) + 36px); transform: translateX(-50%); pointer-events: none;
+  background: rgba(0,0,0,0.5); padding: 2px 10px; border-radius: 6px; font-size: 13px; font-weight: 600; white-space: nowrap;
+}
+#toggles.hidden { display: none; }
+/* text size: panels and the words on screen grow together (the hotbar and the world don't) */
+.overlay > .panel, #toast, #look-tip, #item-name, #chat-log, #ach-toast, #coords, #left-col, #boss-bar, #captions, #toggles, #skill-pop,
+#inv-tip, #split-menu { zoom: var(--ui-zoom); }
+/* a bigger text size makes the panels wider, so they switch to one column sooner (as at 760px, times the size) */
+@media (max-width: 912px), (max-height: 624px) {
+  body.text-1 .panel-body, body.text-2 .panel-body { flex-direction: column; }
+  body.text-1 #recipes, body.text-2 #recipes { max-height: none; }
+  body.text-1 .craft-col, body.text-2 .craft-col { min-width: 0; }
+}
+@media (max-width: 1064px), (max-height: 728px) {
+  body.text-2 .panel-body { flex-direction: column; }
+  body.text-2 #recipes { max-height: none; }
+  body.text-2 .craft-col { min-width: 0; }
+}

@@ -51,6 +51,8 @@ import { ChunkStore, toBlocks } from './store.js';
 import { buildLegacyWorld, LEGACY_W } from './legacy.js';
 import { Sky, DAY_LENGTH } from './sky.js';
 import { Sound } from './sound.js';
+import { Captions, arrowTo, CALLS } from './captions.js';
+import { STEPS as GUIDED_STEPS, TIPS as GUIDED_TIPS, freshGuided, finishedGuided, cleanGuided, tickGuided } from './guided.js';
 import { Music } from './music.js';
 import { Logistics, CHANNELS, liquidIcon } from './logistics.js';
 import { Apiculture, wildSpecies } from './apiculture.js';
@@ -114,7 +116,7 @@ function writeSave(obj, slot = activeSlot) {
 }
 // Settings live apart from the world so they survive "New world".
 const settings = (() => {
-  const defaults = { farLand: true, fog: true, gfxPreset: 'custom', res: 'auto', shaftStr: 100, sunRays: 100, moonRays: 100, sens: 6, volume: 70, music: 50, viewDistance: 6, perf: false, difficulty: 'worrying', wear: true, favs: [], pins: [], slot: 0, fov: 72, keys: {}, tips: true, doubleTap: true, gfx: {} };
+  const defaults = { farLand: true, fog: true, gfxPreset: 'custom', res: 'auto', shaftStr: 100, sunRays: 100, moonRays: 100, sens: 6, volume: 70, music: 50, viewDistance: 6, perf: false, difficulty: 'worrying', wear: true, favs: [], pins: [], slot: 0, fov: 72, keys: {}, tips: true, doubleTap: true, gfx: {}, captions: false, cbUi: false, textSize: 0, sprintToggle: false, sneakToggle: false, guided: true };
   let s;
   try { s = { ...defaults, ...JSON.parse(localStorage.getItem(SETTINGS_KEY)) }; } catch { s = { ...defaults }; }
   s.slot = Math.max(0, Math.min(SLOT_COUNT - 1, s.slot | 0));
@@ -131,6 +133,7 @@ const settings = (() => {
   s.gfx.shadows = s.gfx.shadows === true ? 2 : Math.max(0, Math.min(2, s.gfx.shadows | 0)); // (v36 saved on/off)
   if (s.res !== 'auto' && !(+s.res > 0)) s.res = 'auto';
   s.shaftStr = Math.max(10, Math.min(200, +s.shaftStr || 100));
+  s.textSize = Math.max(0, Math.min(2, s.textSize | 0));
   for (const k of ['sunRays', 'moonRays']) s[k] = Math.max(0, Math.min(200, Number.isFinite(+s[k]) ? +s[k] : 100));
   return s;
 })();
@@ -915,6 +918,8 @@ async function startWorld(save, opts = {}) {
   updateStakesLabel();
   loadHomes(save?.homes);
   player.flying = creative && !!save?.flying;
+  guided = save ? cleanGuided(save.guided) ?? finishedGuided() : freshGuided(); // (next D) only new worlds get the guided start
+  guidedFrom = null; guideOpened = false; guidedTip = null; guidedTipT = 0; guidedDoneT = 0;
   achieved = new Set((Array.isArray(save?.achievements) ? save.achievements : []).filter((a) => ACHIEVEMENT_IDS.has(a)));
   landsSeen = new Set((Array.isArray(save?.lands) ? save.lands : []).filter((l) => LAND_NOTES[l]));
   guideDone = new Set((Array.isArray(save?.guidebook?.done) ? save.guidebook.done : []).filter((g) => GOAL_IDS.has(g)));
@@ -970,7 +975,8 @@ async function startWorld(save, opts = {}) {
   $('loading').classList.add('hidden');
   worldReady = true;
   paused = false;
-  if (!save) toast(creative ? 'Creative mode: open 🎒 for every block and item. Press F (or 🕊) to fly.' : 'Hold on a tree to punch it and collect logs.<br>Tap 🎒 to craft.', 5000);
+  renderGuided();
+  if (!save && (creative || !settings.guided)) toast(creative ? 'Creative mode: open 🎒 for every block and item. Press F (or 🕊) to fly.' : 'Hold on a tree to punch it and collect logs.<br>Tap 🎒 to craft.', 5000);
   save || saveGame();
   if (worldOver) die('This hardcore world is over.', true);
 }
@@ -1085,7 +1091,7 @@ function saveGame() {
     creative,
     stakes, graves, ...(worldOver ? { over: true } : {}), companion: saveCompanion(), homes, finale, settlement, risen,
     flying: player.flying,
-    achievements: [...achieved], lands: [...landsSeen],
+    achievements: [...achieved], lands: [...landsSeen], guided,
     guidebook: { done: [...guideDone], claimed: [...guideClaimed] },
     skills,
     explored: worldMap.serialize(),
@@ -1135,7 +1141,7 @@ function slotHTML(s) {
   let bar = '';
   if (s.wear > 0 && (maxWear(s.id) || chargeCap(s.id))) {
     const left = Math.max(0, 1 - s.wear / (maxWear(s.id) || chargeCap(s.id))); // (or, for battery-powered things, the charge left)
-    bar = `<span class="wear"><i style="--w:${Math.round(left * 100)}%;--wc:hsl(${Math.round(left * 120)},70%,45%)"></i></span>`;
+    bar = `<span class="wear"><i style="--w:${Math.round(left * 100)}%;--wc:hsl(${Math.round(settings.cbUi ? 30 + left * 180 : left * 120)},70%,${settings.cbUi ? Math.round(62 - left * 22) : 45}%)"></i></span>`;
   }
   return `<img src="${icons[s.id]}" alt=""${s.ench?.length ? ' class="enchanted"' : ''}><span class="count">${s.count > 1 ? s.count : ''}</span>${bar}`;
 }
@@ -1588,17 +1594,17 @@ function showSlotTip(i) {
   tip.innerHTML = itemTipHTML(s);
   tip.classList.add('show');
   // just above the slot, kept on screen
-  const r = invEls[i].getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
-  tip.style.left = Math.max(4, Math.min(window.innerWidth - w - 4, r.left + r.width / 2 - w / 2)) + 'px';
-  tip.style.top = (r.top - h - 6 < 4 ? r.bottom + 6 : r.top - h - 6) + 'px';
+  placeTip(tip, invEls[i]);
 }
 // (v35) The same tooltips in crafting lists and machine windows: anything with data-tip="id" (and data-tip-or,
 // a line naming the alternatives), and the slots of whatever station is open. Shown on hover.
 function placeTip(tip, el) {
-  const r = el.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
-  tip.style.left = Math.max(4, Math.min(window.innerWidth - w - 4, r.left + r.width / 2 - w / 2)) + 'px';
-  tip.style.top = (r.top - h - 6 < 4 ? r.bottom + 6 : r.top - h - 6) + 'px';
+  // (next D) sizes measured on screen; with a bigger text size the tip is zoomed, so its own left and top are too
+  const z = uiZoom(), r = el.getBoundingClientRect(), t = tip.getBoundingClientRect(), w = t.width, h = t.height;
+  tip.style.left = Math.max(4, Math.min(window.innerWidth - w - 4, r.left + r.width / 2 - w / 2)) / z + 'px';
+  tip.style.top = (r.top - h - 6 < 4 ? r.bottom + 6 : r.top - h - 6) / z + 'px';
 }
+const uiZoom = () => TEXT_SIZES[settings.textSize]?.[1] ?? 1;
 let hoverTipEl = null;
 document.addEventListener('mouseover', (e) => {
   const el = e.target.closest?.('[data-tip], #station .slot[data-area]');
@@ -2373,9 +2379,9 @@ function openSplit(el, w) {
   $('split-n').textContent = range.value;
   const menu = $('split-menu');
   menu.classList.remove('hidden');
-  const r = el.getBoundingClientRect(), mw = menu.offsetWidth, mh = menu.offsetHeight;
-  menu.style.left = Math.max(4, Math.min(window.innerWidth - mw - 4, r.left + r.width / 2 - mw / 2)) + 'px';
-  menu.style.top = Math.max(4, r.bottom + 6 + mh > window.innerHeight ? r.top - mh - 6 : r.bottom + 6) + 'px';
+  const z = uiZoom(), r = el.getBoundingClientRect(), mr = menu.getBoundingClientRect(), mw = mr.width, mh = mr.height;
+  menu.style.left = Math.max(4, Math.min(window.innerWidth - mw - 4, r.left + r.width / 2 - mw / 2)) / z + 'px';
+  menu.style.top = Math.max(4, r.bottom + 6 + mh > window.innerHeight ? r.top - mh - 6 : r.bottom + 6) / z + 'px';
 }
 function closeSplit() { splitting = null; $('split-menu').classList.add('hidden'); }
 function doSplit(n) {
@@ -6203,6 +6209,132 @@ updateBreakLabel();
 $('btn-break').addEventListener('click', () => { settings.doubleTap = !settings.doubleTap; controls.doubleTapBreak = settings.doubleTap; updateBreakLabel(); saveSettings(); });
 function updateTipsLabel() { $('btn-tips').textContent = `Tooltips: ${settings.tips ? 'on' : 'off'}`; }
 updateTipsLabel();
+
+// ---------- (next D) accessibility: captions, colours, text size, hold-or-toggle keys ----------
+const captions = new Captions($('captions'));
+const TEXT_SIZES = [['Normal', 1], ['Large', 1.2], ['Larger', 1.4]];
+function applyAccess() {
+  captions.on = !!settings.captions;
+  if (!captions.on) captions.clear();
+  document.body.classList.toggle('cb', !!settings.cbUi);
+  document.documentElement.style.setProperty('--ui-zoom', TEXT_SIZES[settings.textSize][1]);
+  for (let i = 1; i < TEXT_SIZES.length; i++) document.body.classList.toggle(`text-${i}`, settings.textSize === i);
+  if (controls) {
+    controls.toggleSprint = !!settings.sprintToggle; controls.toggleSneak = !!settings.sneakToggle;
+    if (!controls.toggleSprint) controls.sprintOn = false;
+    if (!controls.toggleSneak) controls.sneakOn = false;
+  }
+  $('btn-text-size').textContent = `Text size: ${TEXT_SIZES[settings.textSize][0]}`;
+  $('btn-captions').textContent = `Sound captions: ${settings.captions ? 'on' : 'off'}`;
+  $('btn-cb').textContent = `Colour-blind friendly colours: ${settings.cbUi ? 'on' : 'off'}`;
+  $('btn-sprint-mode').textContent = `Sprint key: ${settings.sprintToggle ? 'press to turn on and off' : 'hold'}`;
+  $('btn-sneak-mode').textContent = `Sneak key: ${settings.sneakToggle ? 'press to turn on and off' : 'hold'}`;
+  $('btn-guided').textContent = `Guided start: ${settings.guided ? 'on' : 'off'}`;
+  renderToggles();
+  renderGuided();
+  if (worldReady) { renderHotbar(); if (!$('inventory').classList.contains('hidden')) renderInventory?.(); }
+}
+// what a toggled sprint or sneak is doing, shown above the hotbar
+function renderToggles() {
+  const on = [];
+  if (controls?.sprintOn) on.push('🏃 Sprinting');
+  if (controls?.sneakOn) on.push('🐢 Sneaking');
+  $('toggles').textContent = on.join('   ');
+  $('toggles').classList.toggle('hidden', !on.length);
+}
+const flipSetting = (k) => () => { settings[k] = !settings[k]; saveSettings(); applyAccess(); };
+for (const [id, k] of [['btn-captions', 'captions'], ['btn-cb', 'cbUi'], ['btn-sprint-mode', 'sprintToggle'], ['btn-sneak-mode', 'sneakToggle'], ['btn-guided', 'guided']]) $(id).addEventListener('click', flipSetting(k));
+$('btn-text-size').addEventListener('click', () => { settings.textSize = (settings.textSize + 1) % TEXT_SIZES.length; saveSettings(); applyAccess(); });
+
+// Sound captions: each sound worth knowing about gets a line, with an arrow where we know where it came from.
+// (Your own footsteps, digging and clicks aren't captioned: you know you're making them.)
+const SOUND_CAPTIONS = {
+  boom: (g = 1) => g > 0.1 && 'Explosion',
+  thunder: () => 'Thunder',
+  fuse: () => 'Fuse fizzes',
+  alarm: () => 'Reactor alarm',
+  door: (open) => (open ? 'Door opens' : 'Door closes'),
+  splash: () => 'Splash',
+  zap: () => 'Electric zap',
+  horn: () => 'Horn blows',
+  hoot: (g = 1) => g > 0.1 && 'Train whistle',
+  ding: () => 'Chime',
+  geiger: () => 'Geiger counter clicks',
+  arrowHit: () => 'Arrow hits',
+  crackle: (g = 1) => g > 0.25 && 'Fire crackles',
+  mob: (kind, g = 1, hurt = false) => {
+    if (g <= 0.1) return null;
+    const spec = SPECIES[kind], name = spec?.name ?? capital(kind);
+    const text = hurt ? `${name} hurt` : `${name} ${CALLS[kind] ?? (spec?.boss ? 'roars' : spec?.hostile ? 'snarls' : 'calls')}`;
+    let near = null, best = 48;
+    for (const m of mobs.mobs) {
+      if (m.kind !== kind || m.dying) continue;
+      const d = m.pos.distanceTo(player.pos);
+      if (d < best) { best = d; near = m; }
+    }
+    return [text, near ? arrowTo(player.pos, player.yaw, near.pos.x, near.pos.z) : ''];
+  },
+};
+for (const [fn, caption] of Object.entries(SOUND_CAPTIONS)) {
+  if (typeof sound[fn] !== 'function') continue;
+  const play = sound[fn].bind(sound);
+  sound[fn] = (...a) => {
+    const r = play(...a);
+    if (captions.on) { const c = caption(...a); if (c) captions.show(...(Array.isArray(c) ? c : [c])); }
+    return r;
+  };
+}
+
+// ---------- (next D) the guided start ----------
+let guided = finishedGuided(), guidedFrom = null, guideOpened = false, guidedTip = null, guidedTipT = 0, guidedDoneT = 0;
+function guidedCtx() {
+  const has = (id) => inventory.count(id) > 0;
+  const ex = Math.floor(player.pos.x), ey = Math.floor(player.pos.y + 1.5), ez = Math.floor(player.pos.z);
+  return {
+    touch: isPhone, doubleTap: settings.doubleTap,
+    key: (a) => keyLabel(controls?.binds?.[a] ?? DEFAULT_KEYS[a]),
+    hasAny: (test) => inventory.slots.some((sl) => sl && test(itemName(sl.id))),
+    achieved: (id) => achieved.has(id),
+    hasTable: has(BK.TABLE), hasPick: has(BK.WOOD_PICK), hasStonePick: has(BK.STONE_PICK), hasCobble: has(BK.COBBLE), hasTorch: has(BK.TORCH),
+    moved: guidedFrom ? Math.hypot(player.pos.x - guidedFrom.x, player.pos.z - guidedFrom.z) : 0,
+    guideOpened, hunger, health, air, day,
+    dusk: lightUniforms.uDay.value < 0.5 && world.skyAt(ex, ey, ez) >= 12,
+    dark: world.skyAt(ex, ey, ez) < 3 && world.lightAt(ex, ey, ez) < 4,
+  };
+}
+function renderGuided() {
+  const card = $('start-card');
+  const going = guided.step < GUIDED_STEPS.length;
+  const show = !!settings.guided && worldReady && !creative && !photoMode && (going || guidedDoneT > 0 || !!guidedTip);
+  card.classList.toggle('hidden', !show);
+  if (!show) { $('sc-tip').classList.add('hidden'); return; }
+  $('sc-count').textContent = going ? `${guided.step + 1} of ${GUIDED_STEPS.length}` : '';
+  const text = going ? GUIDED_STEPS[guided.step].text(guidedCtx()) : guidedDoneT > 0 ? 'That\'s everything. Have fun!' : '';
+  $('sc-text').textContent = text;
+  $('sc-text').classList.toggle('hidden', !text);
+  $('sc-tip').textContent = guidedTip ?? '';
+  $('sc-tip').classList.toggle('hidden', !guidedTip);
+}
+// once a second, from tickProgress
+function tickGuidedStart() {
+  if (!settings.guided || creative) return;
+  guidedFrom ??= player.pos.clone();
+  const before = guided.step;
+  const r = tickGuided(guided, guidedCtx());
+  if (r.tip) { guidedTip = r.tip; guidedTipT = 14; sound.pop(); }
+  else if (guidedTipT > 0 && --guidedTipT <= 0) guidedTip = null;
+  if (r.finished) { guidedDoneT = 8; sound.levelUp?.() ?? sound.pop(); }
+  else if (guided.step !== before) sound.pop();
+  else if (guidedDoneT > 0) guidedDoneT--;
+  renderGuided();
+}
+// ✕ on the card: no more guiding in this world (the menu's Guided start setting turns it off everywhere)
+$('sc-close').addEventListener('click', () => {
+  guided.step = GUIDED_STEPS.length; guided.tips = GUIDED_TIPS.map((t) => t.id);
+  guidedTip = null; guidedDoneT = 0;
+  renderGuided();
+  toast('Guided start closed for this world. Turn it back on for new worlds from the menu.', 3000);
+});
 // (v38) your character's colours: each button steps through its part's colours
 function updateLookButtons() {
   for (const part of Object.keys(LOOKS)) {
@@ -6455,6 +6587,7 @@ controls = null;
     toggleFly,
     throwItem: (all) => !photoMode && throwHeld(all),
     quickHold: () => inventory.heldId() === BOW,
+    onToggle: () => renderToggles(),
     isPaused: () => paused,
     toggleMenu: () => { if ($('menu').classList.contains('hidden')) { if (!paused) $('btn-menu').click(); } else $('btn-close-menu').click(); },
     back: () => {
@@ -6476,6 +6609,7 @@ controls = null;
   controls.lookSens = settings.sens / 1000;
   controls.doubleTapBreak = settings.doubleTap;
   applyKeys();
+  applyAccess();
 }
 renderHotbar();
 
@@ -6629,6 +6763,7 @@ function tickProgress(dt) {
   if (day >= 7) achieve('week');
   tickLands();
   tickGuidebook();
+  tickGuidedStart(); // (next D)
 }
 
 // (gaps A) The first time you come into each of the new lands, a word about it; all four for "Wanderer".
@@ -7085,6 +7220,7 @@ $('skills').addEventListener('click', (e) => { if (e.target.id === 'skills') clo
 
 function openGuidebook() {
   if (paused || dead || photoMode) return;
+  guideOpened = true;
   paused = true; controls.reset(); document.exitPointerLock?.();
   // open at the first chapter with something to claim, or else still to do
   const open = GUIDE.map((_, i) => chapterOpen(i, guideDone));
@@ -10263,6 +10399,7 @@ function stepGame(now, dt) {
     tickSwitches(dt);
     tickProgress(dt);
     tickEffects(dt);
+    captions.update(dt);
     tickBoss(dt);
     tickFinale(dt);
     tickSettlement(dt); tickIsles(dt);
@@ -10407,6 +10544,7 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').ca
 
 // expose for debugging in the console
 window.minicraft = {
+  get guided() { return guided; }, captions, applyAccess, tickGuidedStart, renderGuided, // (next D)
   gfx, highlight, get target() { return target; }, get controls() { return controls; }, farLand, viewmodel, avatar, swingArm, ripples, waterSurfaceAt, net, ownsSpot, get activeSlot() { return activeSlot; }, mpLeave, pendingEdits, get viewMode() { return viewMode; },
   get world() { return world; }, player, inventory, saveGame, sky, sound, breakBlock, mobs,
   get hunger() { return hunger; }, set hunger(v) { hunger = v; renderHunger(); },
