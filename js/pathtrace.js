@@ -15,7 +15,7 @@
 //               as the frame (so the hand you hold things in still draws on top)
 import * as THREE from 'three';
 import { CHUNK, H } from './terrain.js';
-import { chunkKey, World } from './world.js';
+import { DEEP_Y, World } from './world.js';
 import { BLOCKS, isWaterId, isLeaves, LAVA } from './blocks.js';
 
 const VOX = 128, COLS = VOX / CHUNK, COL_U16 = CHUNK * CHUNK * H;
@@ -139,9 +139,9 @@ fn unpack(c: u32) -> vec3f { return pow(vec3f(f32(c & 255u), f32((c >> 8u) & 255
 // the block at c: 0xffffffff outside the traced area
 fn voxId(c: vec3i) -> u32 {
   let r = c - vec3i(u.voxO);
-  if (c.y < 0 || c.y >= ${H} || r.x < 0 || r.z < 0 || r.x >= ${VOX} || r.z >= ${VOX}) { return 0xffffffffu; }
+  if (r.y < 0 || r.y >= ${H} || r.x < 0 || r.z < 0 || r.x >= ${VOX} || r.z >= ${VOX}) { return 0xffffffffu; }
   let slot = u32((c.x >> 4) & ${COLS - 1}) + u32((c.z >> 4) & ${COLS - 1}) * ${COLS}u;
-  let i = slot * ${COL_U16}u + (u32(c.x & 15) | (u32(c.z & 15) << 4u) | (u32(c.y) << 8u));
+  let i = slot * ${COL_U16}u + (u32(c.x & 15) | (u32(c.z & 15) << 4u) | (u32(r.y) << 8u));
   let w = vox[i >> 1u];
   return select(w & 0xffffu, w >> 16u, (i & 1u) == 1u);
 }
@@ -664,13 +664,14 @@ export class PathTracer {
   }
 
   // the blocks around you: copy in chunk columns that changed (nearest first)
-  updateWorld(world, px, pz) {
+  updateWorld(world, px, pz, py = 64) {
     const pcx = Math.floor(px / CHUNK), pcz = Math.floor(pz / CHUNK), ocx = pcx - COLS / 2, ocz = pcz - COLS / 2;
-    this.voxO = [ocx * CHUNK, 0, ocz * CHUNK];
+    const y0 = py < 0 && world.minY < 0 ? DEEP_Y : 0; // (Cb1: the layer the camera is in, as voxels.js)
+    this.voxO = [ocx * CHUNK, y0, ocz * CHUNK];
     const todo = [];
     for (let cx = ocx; cx < ocx + COLS; cx++) for (let cz = ocz; cz < ocz + COLS; cz++) {
-      const slot = (cx & (COLS - 1)) + (cz & (COLS - 1)) * COLS, c = world.chunks.get(chunkKey(cx, cz));
-      const tag = c ? `${cx},${cz}:${c.rev ?? 0}` : `${cx},${cz}:-`;
+      const slot = (cx & (COLS - 1)) + (cz & (COLS - 1)) * COLS, c = world.chunkAt(cx * CHUNK, cz * CHUNK, y0);
+      const tag = c ? `${cx},${cz},${y0}:${c.rev ?? 0}` : `${cx},${cz},${y0}:-`;
       if (this.tags[slot] !== tag) todo.push([(cx - pcx) ** 2 + (cz - pcz) ** 2, slot, tag, c]);
     }
     todo.sort((a, b) => a[0] - b[0]);

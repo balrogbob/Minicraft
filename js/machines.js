@@ -244,7 +244,7 @@ export class Machines {
       const to = this.pads.get(key(x, y, z));
       if (!to || !this.electric) return 0;
       const [px, py, pz] = unkey(to);
-      if (!world.chunkAt(px, pz) || !BLOCKS[world.get(px, py, pz)]?.pad) return 0;
+      if (!world.chunkAt(px, pz, py) || !BLOCKS[world.get(px, py, pz)]?.pad) return 0;
       const k = Math.min(n, Math.floor((this.electric.store.get(key(x, y, z)) ?? 0) / PAD_ITEM + 1e-6));
       if (k <= 0 || !this.electric.drawPad(x, y, z, k * PAD_ITEM)) return 0;
       const below = this.insert(world, stations, px, py - 1, pz, item, k, false, depth + 1);
@@ -324,10 +324,10 @@ export class Machines {
     // gather the machines in the loaded world
     this.world = world; this.kinetics = kinetics;
     const pumps = [], drills = [], lamps = [], hoppers = [], sensors = [], harvesters = [], engines = [], ejectors = [], collectors = [], farms = [], quarries = [], spawners = [];
-    for (const c of world.chunks.values()) {
+    for (const c of world.allChunks()) {
       for (const li of c.machines) {
         const id = c.data[li], def = BLOCKS[id];
-        const x = c.cx * CHUNK + (li & 15), z = c.cz * CHUNK + ((li >> 4) & 15), y = li >> 8;
+        const x = c.cx * CHUNK + (li & 15), z = c.cz * CHUNK + ((li >> 4) & 15), y = (li >> 8) + c.y0;
         if (id === PUMP) pumps.push([x, y, z]);
         else if (def.quarry) quarries.push([x, y, z, def]);
         else if (def.spawner) spawners.push([x, y, z]);
@@ -408,9 +408,9 @@ export class Machines {
     // on to the next block there's something to dig (looking at a fair few cells each tick)
     for (let tries = 0; tries < 40; tries++) {
       if (q.i >= QUARRY_SIZE * QUARRY_SIZE) { q.i = 0; q.y--; }
-      if (q.y < 1) { q.done = true; q.status = 'Finished: it has dug all the way down'; return; }
+      if (q.y < world.minY + 1) { q.done = true; q.status = 'Finished: it has dug all the way down'; return; }
       const [cx, cy, cz] = this.quarryCell(x, z, def, q);
-      if (!world.chunkAt(cx, cz)) { q.status = 'Waiting: the area it digs isn\'t loaded'; return; }
+      if (!world.chunkAt(cx, cz, cy)) { q.status = 'Waiting: the area it digs isn\'t loaded'; return; }
       if (this.quarryable(world.get(cx, cy, cz))) break;
       q.i++; q.progress = 0;
       if (tries === 39) return;
@@ -666,7 +666,7 @@ export class Machines {
   tickLifts(dt, world, kinetics, stations, light) {
     for (const [k, items] of this.lifts) {
       const [x, y, z] = unkey(k);
-      if (!world.chunkAt(x, z)) continue;
+      if (!world.chunkAt(x, z, y)) continue;
       if (!BLOCKS[world.get(x, y, z)]?.elevator || BLOCKS[world.get(x, y - 1, z)]?.elevator) {
         // the column was broken up: what it held spills out
         for (const it of items) { this.dropSprite(it); this.throwItem?.({ id: it.id, count: 1, ...stateOf(it) }, { x: x + 0.5, y: y + it.h + 0.5, z: z + 0.5 }, { x: 0, y: 1, z: 0 }); }
@@ -769,7 +769,7 @@ export class Machines {
     for (const [k, liquid] of this.spoutWater) {
       if (active.get(k) === liquid) continue;
       const [x, y, z] = unkey(k);
-      if (!world.chunkAt(x, z)) continue;
+      if (!world.chunkAt(x, z, y)) continue;
       if (world.get(x, y, z) === liquid) world.setBlock(x, y, z, AIR);
       this.spoutWater.delete(k);
     }
@@ -1000,7 +1000,7 @@ export class Machines {
   tickBelts(dt, world, kinetics, stations, light) {
     for (const [k, items] of this.belts) {
       const [x, y, z] = unkey(k);
-      if (!world.chunkAt(x, z)) continue;
+      if (!world.chunkAt(x, z, y)) continue;
       const def = BLOCKS[world.get(x, y, z)];
       if (!def?.belt) { for (const it of items) this.dropSprite(it); this.belts.delete(k); continue; }
       const [dx, , dz] = pointing(def);

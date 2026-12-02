@@ -135,11 +135,11 @@ export class Paintings {
     if ((this.timer -= dt) <= 0) {
       this.timer = 0.3;
       const seen = new Set();
-      for (const c of world.chunks.values()) {
+      for (const c of world.allChunks()) {
         for (const li of c.machines) {
           const id = c.data[li], def = BLOCKS[id];
           if (!def?.painting) continue;
-          const x = c.cx * CHUNK + (li & 15), z = c.cz * CHUNK + ((li >> 4) & 15), y = li >> 8, k = key(x, y, z);
+          const x = c.cx * CHUNK + (li & 15), z = c.cz * CHUNK + ((li >> 4) & 15), y = (li >> 8) + c.y0, k = key(x, y, z);
           seen.add(k);
           const p = this.panels.get(k);
           if (p?.id === id) continue;

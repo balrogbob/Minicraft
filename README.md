@@ -334,6 +334,20 @@ mountains to 50, snow from 46), and they get 64 more blocks of room to build in 
 exported world files load into either kind as before. In multiplayer, the server's world is tall if it was
 started fresh with version 43 or later.
 
+### The deep layer
+
+New tall worlds go down another 128 blocks, to bedrock at -128. Height 0 is solid stone, and below it lies
+**the deep**: great caverns of dark stone, rich in iron, gold, silver, tungsten, uranium and sulphur, lit only by
+**glowing mushrooms**, with a sea of **lava** on its floor (the lava that sat at the bottom of the world above now
+lives down here). There's no sky in the deep: the view fades to black as you go down.
+
+The deep is a layer of its own, so it costs nothing while you're up top. It starts loading when you go below
+height 10 and is let go again once you're back above 15. On the way down, the ground above is let go once you're
+10 blocks below height 0, and comes back above -5 (chunks kept loaded by a drone pad stay loaded either way).
+Until the deep is loaded, a shaft dug through height 0 ends in black. Light, water and lava pass between the
+layers, and so do machines, creatures and everything you build. Worlds made before this keep their bottom at 0.
+In multiplayer, the server's world has the deep layer if it was started fresh with this version or later.
+
 ### Trees
 
 - With any axe in hand, breaking a log brings down every log joined to it above (up to 64), and they all go
@@ -354,7 +368,7 @@ sandstone, with cactus (it hurts to touch) and no trees. Tundra is snowy grass w
 lakes and seas: break ice and it melts back into water. Yaks and alpacas graze the snow. Peaks above
 height 46 are capped with snow everywhere.
 
-The deepest caves (below height 7) are flooded with **lava**, which glows and burns anyone who falls in.
+The deepest caves (below height 7, or the floor of the deep in a world with the deep layer) are flooded with **lava**, which glows and burns anyone who falls in.
 Water poured onto lava, or lava onto water, cools into **obsidian**: very hard, blast-proof, and only
 mined with a stainless steel pickaxe or better.
 

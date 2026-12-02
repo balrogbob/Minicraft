@@ -427,8 +427,8 @@ int gfxVoxMarch(vec3 o, vec3 d, int steps, out float t, out vec3 hn, out vec4 hp
     else if (tm.y < tm.z) { c.y += st.y; t = tm.y; tm.y += dd.y; hn = vec3(0.0, -s.y, 0.0); }
     else { c.z += st.z; t = tm.z; tm.z += dd.z; hn = vec3(0.0, 0.0, -s.z); }
     vec3 rel = vec3(c) - uVoxO;
-    if (c.y < 0 || c.y >= ${VOX} || rel.x < 0.0 || rel.z < 0.0 || rel.x >= ${VOX}.0 || rel.z >= ${VOX}.0) return 1;
-    uint id = texelFetch(uVox, ivec3(c.x & ${VOX - 1}, c.z & ${VOX - 1}, c.y), 0).r;
+    if (rel.y < 0.0 || rel.y >= ${VOX}.0 || rel.x < 0.0 || rel.z < 0.0 || rel.x >= ${VOX}.0 || rel.z >= ${VOX}.0) return 1;
+    uint id = texelFetch(uVox, ivec3(c.x & ${VOX - 1}, c.z & ${VOX - 1}, int(rel.y)), 0).r;
     if (id == 0u) continue;
     hp = texelFetch(uVoxPal, ivec2(int(id & 63u), int(id >> 6u)), 0);
     if (hp.a > 0.5) return 2;
@@ -1148,7 +1148,7 @@ void main() {
     const U = gfxUniforms;
     if (!this.voxels) { this.voxels = new VoxelVolume(this.renderer); U.uVox.value = this.voxels.tex; }
     U.uVoxPal.value = this.voxPalette;
-    this.voxels.update(this.voxWorld(), camera.position.x, camera.position.z);
+    this.voxels.update(this.voxWorld(), camera.position.x, camera.position.z, camera.position.y);
     U.uVoxO.value.copy(this.voxels.origin);
     U.uVoxOn.value = this.opts.traced;
     U.uVoxStr.value = 0.5 * sun;
@@ -1219,7 +1219,7 @@ void main() {
     camera.updateMatrixWorld();
     const cp = camera.getWorldPosition(this._ptCam ??= new THREE.Vector3());
     const world = this.voxWorld?.();
-    if (world) pt.updateWorld(world, cp.x, cp.z);
+    if (world) pt.updateWorld(world, cp.x, cp.z, cp.y);
     pt.updateMobs(this.ptObjects?.() ?? [], cp);
     const now = performance.now();
     if (now >= this.ptLightT) { this.ptLightT = now + 250; pt.setLights(this.findPTLights?.(64) ?? this.findLights?.(32) ?? []); }

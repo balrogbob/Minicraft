@@ -61,10 +61,10 @@ export class Logic {
   update(dt, world, hooks) {
     this.time += dt;
     // a chunk that's just loaded: its logic blocks catch up (a clock saved mid-tick starts again)
-    for (const c of world.chunks.values()) {
+    for (const c of world.allChunks()) {
       if (c.logicSeen) continue;
       c.logicSeen = true;
-      for (const li of c.logic) this.mark(c.cx * CHUNK + (li & 15), li >> 8, c.cz * CHUNK + ((li >> 4) & 15));
+      for (const li of c.logic) this.mark(c.cx * CHUNK + (li & 15), (li >> 8) + c.y0, c.cz * CHUNK + ((li >> 4) & 15));
     }
     if ((this.timer -= dt) > 0) return;
     this.timer = LOGIC_TICK;
@@ -82,7 +82,7 @@ export class Logic {
     for (const k of todo) {
       if (done.has(k)) continue;
       const [x, y, z] = k.split(',').map(Number);
-      if (!world.chunkAt(x, z)) continue;
+      if (!world.chunkAt(x, z, y)) continue;
       const d = BLOCKS[world.get(x, y, z)];
       if (!d?.logic) continue;
       if (d.logic === 'wire') { this.wire(world, hooks, x, y, z, done); continue; }

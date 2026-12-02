@@ -4,7 +4,7 @@
 // Also the shapes of joined blocks (fences, walls, panes, wires, stairs) and water surfaces, which the world
 // uses for collision as well (see World in world.js, which shares these methods).
 import {
-  BLOCKS, AIR, isLeaves, WATER, MAX_LIGHT, WATER_FALL, WATER_WHEEL, isWaterId, waterLevel, PUMP, SPOUT, T, FACING_DIRS, isWetId,
+  BLOCKS, AIR, isLeaves, WATER, MAX_LIGHT, WATER_FALL, WATER_WHEEL, isWaterId, waterLevel, PUMP, SPOUT, T, FACING_DIRS, isWetId, STONE,
 } from './blocks.js';
 import { TILE, ATLAS_COLS } from './textures.js';
 import { CHUNK, H } from './terrain.js';
@@ -204,13 +204,17 @@ export class MeshSource extends BlockShapes {
     for (let i = 0; i < job.wheels.length; i += 2) this.wheelAt.set(job.wheels[i], job.wheels[i + 1]);
   }
 
-  // the index of a cell in the snapshot, or -1 outside it
+  // the index of a cell in the snapshot, or -1 outside it. (next Cb) Row 0 is the layer just below the chunk
+  // (y -1: the top of the deep layer under a chunk of the world, when it's loaded: `lo`), and a deep chunk can
+  // have the layer just above it too (y = ny: the bottom of the world's chunk over it, when that's loaded: `hi`).
   at(x, y, z) {
     const px = x - this.x0 + 1, pz = z - this.z0 + 1;
-    if (y < 0 || y >= this.ny || px < 0 || pz < 0 || px >= PW || pz >= PW) return -1;
-    return px + pz * PW + y * PL;
+    if (y < -1 || y > this.ny || px < 0 || pz < 0 || px >= PW || pz >= PW) return -1;
+    if ((y === -1 && !this.lo) || (y === this.ny && !this.hi)) return -1;
+    return px + pz * PW + (y + 1) * PL;
   }
-  get(x, y, z) { const i = this.at(x, y, z); return i < 0 ? AIR : this.data[i]; }
+  // (a deep chunk with nothing loaded over it is closed over with stone, dark: `cap`)
+  get(x, y, z) { const i = this.at(x, y, z); return i < 0 ? (this.cap && y >= this.ny ? STONE : AIR) : this.data[i]; }
   waterAt(x, y, z) {
     const i = this.at(x, y, z);
     if (i < 0) return AIR;
@@ -220,7 +224,7 @@ export class MeshSource extends BlockShapes {
   lightAt(x, y, z) { const i = this.at(x, y, z); return i < 0 ? 0 : this.light[i]; }
   tintAt(x, y, z) { const i = this.at(x, y, z); return i < 0 ? 0 : this.tint[i]; }
   skyAt(x, y, z) {
-    if (y >= this.ny) return MAX_LIGHT; // (above anything in the chunk; the world's top is open sky)
+    if (y >= this.ny && !(this.hi && y === this.ny)) return this.cap ? 0 : MAX_LIGHT; // (above anything in the chunk; the world's top is open sky)
     const i = this.at(x, y, z);
     return i < 0 ? 0 : this.sky[i];
   }
@@ -233,14 +237,14 @@ export class MeshSource extends BlockShapes {
     const tileUV = 1 / ATLAS_COLS;
     const eps = 0.5 / (TILE * ATLAS_COLS); // half-texel inset to avoid atlas bleeding
     const opaque = (x, y, z) => {
-      if (y < 0) return true;
+      if (y < 0 && !(this.lo && y === -1)) return true;
       const id = this.get(x, y, z);
       return id !== AIR && !BLOCKS[id].transparent;
     };
     const x0 = c.cx * CHUNK, z0 = c.cz * CHUNK;
     const waterU = x0 % 64, waterV = z0 % 64; // keeps water UVs small but seamless across chunks
-    for (let y = 0, yTop = Math.min(H - 1, c.top); y <= yTop; y++) for (let lz = 0; lz < CHUNK; lz++) for (let lx = 0; lx < CHUNK; lx++) {
-      let id = this.data[lx + 1 + (lz + 1) * PW + y * PL];
+    for (let y = this.floor ? -1 : 0, yTop = Math.min(H - 1, c.top); y <= yTop; y++) for (let lz = 0; lz < CHUNK; lz++) for (let lx = 0; lx < CHUNK; lx++) {
+      let id = this.data[lx + 1 + (lz + 1) * PW + (y + 1) * PL];
       if (id === AIR) continue;
       const x = x0 + lx, z = z0 + lz;
       const wheel = isWheel(id);
@@ -358,7 +362,7 @@ export class MeshSource extends BlockShapes {
       }
       for (const f of FACES) {
         const nx = x + f.n[0], ny = y + f.n[1], nz = z + f.n[2];
-        if (ny < 0) continue;
+        if (ny < 0 && !(this.lo && ny === -1)) continue;
         const nid = this.get(nx, ny, nz);
         if (nid !== AIR) {
           const ndef = BLOCKS[nid];
@@ -384,7 +388,7 @@ export class MeshSource extends BlockShapes {
           const cc = opaque(x + cr.c[0], y + cr.c[1], z + cr.c[2]) ? 1 : 0;
           const a = s1 && s2 ? 0 : 3 - (s1 + s2 + cc);
           ao[k] = a;
-          const b = toLinear(f.shade * AO_LEVELS[a]);
+          const b = y < 0 && this.floor ? 0 : toLinear(f.shade * AO_LEVELS[a]); // (Cb1: the stand-in floor over an unloaded deep layer is black)
           col.push(b, b, b);
           // smooth light: average the open cells around this corner, in front of the face
           let sum = this.lightAt(nx, ny, nz), sun = this.skyAt(nx, ny, nz), n = 1;

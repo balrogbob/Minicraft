@@ -10,7 +10,7 @@
 import * as THREE from 'three';
 import { BLOCKS } from './blocks.js';
 import { CHUNK, H } from './terrain.js';
-import { chunkKey } from './world.js';
+import { DEEP_Y } from './world.js';
 import { TILE, ATLAS_COLS } from './textures.js';
 
 export const VOX = 128; // blocks across (and the world is H = 128 high)
@@ -80,15 +80,17 @@ export class VoxelVolume {
   }
 
   // copy in the columns that changed, nearest first (a few each frame)
-  update(world, px, pz) {
+  update(world, px, pz, py = 64) {
     const r = this.renderer, gl = r.getContext();
     if (!this.ready) { r.initTexture(this.tex); this.ready = true; }
     const pcx = Math.floor(px / CHUNK), pcz = Math.floor(pz / CHUNK), ocx = pcx - COLS / 2, ocz = pcz - COLS / 2;
-    this.origin.set(ocx * CHUNK, 0, ocz * CHUNK);
+    // (Cb1) the picture holds the layer the camera is in: the deep layer (y -128 to -1) below y 0, else the surface
+    const y0 = py < 0 && world.minY < 0 ? DEEP_Y : 0;
+    this.origin.set(ocx * CHUNK, y0, ocz * CHUNK);
     const todo = [];
     for (let cx = ocx; cx < ocx + COLS; cx++) for (let cz = ocz; cz < ocz + COLS; cz++) {
-      const slot = (cx & (COLS - 1)) + (cz & (COLS - 1)) * COLS, c = world.chunks.get(chunkKey(cx, cz));
-      const tag = c ? `${cx},${cz}:${c.rev ?? 0}` : `${cx},${cz}:-`;
+      const slot = (cx & (COLS - 1)) + (cz & (COLS - 1)) * COLS, c = world.chunkAt(cx * CHUNK, cz * CHUNK, y0);
+      const tag = c ? `${cx},${cz},${y0}:${c.rev ?? 0}` : `${cx},${cz},${y0}:-`;
       if (this.tags[slot] !== tag) todo.push([(cx - pcx) ** 2 + (cz - pcz) ** 2, slot, tag, c, cx, cz]);
     }
     if (!todo.length) return;

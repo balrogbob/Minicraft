@@ -73,7 +73,7 @@ export class Logistics {
   rebuild() {
     for (const [k, c] of this.pipes) {
       const [x, y, z] = unkey(k);
-      if (!this.world.chunkAt(x, z)) continue;
+      if (!this.world.chunkAt(x, z, y)) continue;
       const role = BLOCKS[this.world.get(x, y, z)]?.lpipe;
       if (!role) this.pipes.delete(k); else c.role = role;
     }
@@ -336,7 +336,7 @@ export class Logistics {
     this.expect(dest, t.id, -t.count);
     if (t.fluid) { this.arriveFluid(t, c); return; }
     const fuel = c?.role === 'supplier' && isFuel(t.id);
-    let k = this.world.chunkAt(dest.x, dest.z) ? this.machines.insert(this.world, this.stations, dest.x, dest.y, dest.z, t.id, t.count, fuel) : 0;
+    let k = this.world.chunkAt(dest.x, dest.z, dest.y) ? this.machines.insert(this.world, this.stations, dest.x, dest.y, dest.z, t.id, t.count, fuel) : 0;
     if (k > 0 && dest.table) this.onArrive?.(dest, t.id, k);
     const left = t.count - k;
     if (left > 0) this.reroute(t.id, left, t.path[t.path.length - 1]);
@@ -469,7 +469,7 @@ export class Logistics {
     for (const [pk, c] of this.pipes) {
       if (c.role !== 'sensor') continue;
       const [x, y, z] = unkey(pk);
-      if (!this.world.chunkAt(x, z)) continue;
+      if (!this.world.chunkAt(x, z, y)) continue;
       const net = this.netOf.get(pk), want = this.sensed(net, c);
       if (want !== !!BLOCKS[this.world.get(x, y, z)]?.on) this.onSwitch?.(x, y, z, want);
     }
@@ -505,7 +505,7 @@ export class Logistics {
   }
   // Something that holds liquid: a tank, or a bottler. { t: { liquid, amount }, cap } or null.
   vessel(x, y, z) {
-    if (!this.world.chunkAt(x, z)) return null;
+    if (!this.world.chunkAt(x, z, y)) return null;
     const d = BLOCKS[this.world.get(x, y, z)];
     if (d?.tank) return { t: this.machines.tank(x, y, z), cap: TANK_CAP };
     if (d?.station === 'bottler') return { t: this.machines.tank(x, y, z), cap: BOTTLER_CAP };
@@ -624,7 +624,7 @@ export class Logistics {
     for (const [k, st] of this.stations.map) {
       if (st.kind !== 'bottler') continue;
       const [x, y, z] = unkey(k);
-      if (!this.world.chunkAt(x, z)) continue;
+      if (!this.world.chunkAt(x, z, y)) continue;
       const t = this.machines.tanks.get(k);
       if (!t || t.amount < 1 - 1e-6) continue;
       const empty = t.liquid === LAVA ? LEAD_BUCKET : BUCKET, full = t.liquid === LAVA ? LAVA_BUCKET : WATER_BUCKET;

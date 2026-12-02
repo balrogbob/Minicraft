@@ -6,24 +6,26 @@ import {
   PUMPKIN, isWheat, WATER_FLOW, WATER_FALL, WATER_WHEEL, isWaterId, isFlowing, waterLevel, LAVA, OBSIDIAN, COBBLE, FLOWERS, isFlower, isWetId,
   COLORS, STAINED_GLASS, STAINED_PANE,
 } from './blocks.js';
-import { PALM_SAPLING, PALM_FRONDS, PALM_CROWN, SAND } from './blocks.js';
+import { PALM_SAPLING, PALM_FRONDS, PALM_CROWN, SAND, STONE } from './blocks.js';
 
 // Water wheels let water run through their cell (and over them); see waterAt().
 const isWheel = (id) => id === WATER_WHEEL || id === WATER_WHEEL + 1;
 const MOULD_SECONDS = 60; // (v33) seconds, on average, for each step of chocolate setting in a mould
 const TAP_SECONDS = 90; // (v32) seconds, on average, for a tree tap to fill another level of latex
-import { Generator, CHUNK, H, SEA_LEVEL, WORLD_SIZE, WORLD_CHUNKS, CHUNK_VOLUME, localIndex } from './terrain.js';
+import { Generator, CHUNK, H, SEA_LEVEL, WORLD_SIZE, WORLD_CHUNKS, CHUNK_VOLUME, cellIndex, DEEP_Y, DEEP_KEY, MIN_Y } from './terrain.js';
 import { lightBrightness, skyBrightness, shareShapes, meshJob, PW, PL } from './mesher.js';
 export { lightBrightness, skyBrightness };
 
-export { CHUNK, H, SEA_LEVEL, WORLD_SIZE, WORLD_CHUNKS };
+export { CHUNK, H, SEA_LEVEL, WORLD_SIZE, WORLD_CHUNKS, DEEP_Y, DEEP_KEY };
 
 
 export const chunkKey = (cx, cz) => cx * WORLD_CHUNKS + cz;
 
-// Light-propagation queues hold packed global coordinates.
+// Light-propagation queues hold packed global coordinates ((next Cb) y lifted by 128, so the deep layer's are
+// positive too: see unpackY).
 const S1 = WORLD_SIZE, S2 = WORLD_SIZE * WORLD_SIZE;
-const pack = (x, y, z) => x + z * S1 + y * S2;
+const pack = (x, y, z) => x + z * S1 + (y + 128) * S2;
+const unpackY = (p) => Math.floor(p / S2) - 128;
 
 
 // Sunlight level after one step into a block of type `id`. Full sunlight shining straight down
@@ -64,10 +66,12 @@ const GLASS_TINT = new Map();
 COLORS.forEach((c, i) => { GLASS_TINT.set(STAINED_GLASS + i, i + 1); GLASS_TINT.set(STAINED_PANE + i, i + 1); });
 
 class Chunk {
-  constructor(cx, cz, data) {
+  // y0: (next Cb) the world y of its bottom layer: 0, or DEEP_Y for a chunk of the deep layer
+  constructor(cx, cz, data, y0 = 0) {
     this.cx = cx;
     this.cz = cz;
-    this.key = chunkKey(cx, cz);
+    this.y0 = y0;
+    this.key = chunkKey(cx, cz) + (y0 ? DEEP_KEY : 0);
     this.data = data;
     this.light = new Uint8Array(CHUNK_VOLUME); // torch light
     this.tint = new Uint8Array(CHUNK_VOLUME); // the colour of that light (see TINTS in blocks.js)
@@ -133,6 +137,9 @@ export class World {
     this.generator = new Generator(seed, this.tall);
     this.store = store;
     this.chunks = new Map();
+    this.deep = new Map(); // (next Cb) the deep layer's loaded chunks, by key (see DEEP_KEY)
+    this.lastDeep = null;
+    this.layers = { deep: false, surface: true }; // (next Cb) which layers are loaded around the player (see update)
     this.dirty = new Set(); // chunk keys needing a (re)mesh
     this.pending = new Set(); // chunk keys being loaded from storage
     this.unsaved = new Set(); // chunk keys edited since the last save
@@ -163,31 +170,46 @@ export class World {
 
   // ---------- block access ----------
 
-  chunkAt(x, z) {
+  // The loaded chunk holding column (x, z), or null. (next Cb) With a y below 0, the deep layer's chunk there;
+  // without one (or at y 0 and up), the chunk of the world above.
+  chunkAt(x, z, y = 0) {
     if (x < 0 || z < 0 || x >= WORLD_SIZE || z >= WORLD_SIZE) return null;
     const cx = x >> 4, cz = z >> 4;
+    if (y < 0) {
+      const ld = this.lastDeep;
+      if (ld && ld.cx === cx && ld.cz === cz) return ld;
+      const d = this.deep.get(chunkKey(cx, cz) + DEEP_KEY);
+      if (d) this.lastDeep = d;
+      return d ?? null;
+    }
     const lc = this.lastChunk;
     if (lc && lc.cx === cx && lc.cz === cz) return lc;
     const c = this.chunks.get(chunkKey(cx, cz));
     if (c) this.lastChunk = c;
     return c ?? null;
   }
+  // (next Cb) a loaded chunk by its key (a deep chunk's is its column's plus DEEP_KEY)
+  byKey(key) { return key >= DEEP_KEY ? this.deep.get(key) : this.chunks.get(key); }
+  // (next Cb) every loaded chunk: the world's, then the deep layer's
+  *allChunks() { yield* this.chunks.values(); yield* this.deep.values(); }
+  // (next Cb) the bottom of the world: 0, or DEEP_Y in a world with its deep layer
+  get minY() { return MIN_Y; }
 
-  inBounds(x, y, z) { return x >= 0 && z >= 0 && x < WORLD_SIZE && z < WORLD_SIZE && y >= 0 && y < H; }
+  inBounds(x, y, z) { return x >= 0 && z >= 0 && x < WORLD_SIZE && z < WORLD_SIZE && y >= MIN_Y && y < H; }
 
   get(x, y, z) {
-    if (y < 0 || y >= H) return AIR;
-    const c = this.chunkAt(x, z);
-    return c ? c.data[localIndex(x, y, z)] : AIR;
+    if (y < MIN_Y || y >= H) return AIR;
+    const c = this.chunkAt(x, z, y);
+    return c ? c.data[cellIndex(x, y, z)] : AIR;
   }
 
   // Used for player collision: the floor, world edges and not-yet-loaded chunks are solid.
   isSolid(x, y, z) {
-    if (y < 0) return true;
+    if (y < MIN_Y) return true;
     if (y >= H) return false;
-    const c = this.chunkAt(x, z);
+    const c = this.chunkAt(x, z, y);
     if (!c) return true;
-    return BLOCKS[c.data[localIndex(x, y, z)]]?.solid ?? false;
+    return BLOCKS[c.data[cellIndex(x, y, z)]]?.solid ?? false;
   }
 
   isWater(x, y, z) { return isWaterId(this.waterAt(x, y, z)); }
@@ -200,16 +222,16 @@ export class World {
   }
 
   lightAt(x, y, z) {
-    if (y < 0 || y >= H) return 0;
-    const c = this.chunkAt(x, z);
-    return c ? c.light[localIndex(x, y, z)] : 0;
+    if (y < MIN_Y || y >= H) return 0;
+    const c = this.chunkAt(x, z, y);
+    return c ? c.light[cellIndex(x, y, z)] : 0;
   }
 
   // The colour of the torch light in a cell (an index into TINTS).
   tintAt(x, y, z) {
-    if (y < 0 || y >= H) return 0;
-    const c = this.chunkAt(x, z);
-    return c ? c.tint[localIndex(x, y, z)] : 0;
+    if (y < MIN_Y || y >= H) return 0;
+    const c = this.chunkAt(x, z, y);
+    return c ? c.tint[cellIndex(x, y, z)] : 0;
   }
 
   // Torch light for a vertex: its brightness (0..1), plus twice its colour index (decoded by the shader).
@@ -217,9 +239,9 @@ export class World {
 
   skyAt(x, y, z) {
     if (y >= H) return MAX_LIGHT;
-    if (y < 0) return 0;
-    const c = this.chunkAt(x, z);
-    return c ? c.sky[localIndex(x, y, z)] : 0;
+    if (y < MIN_Y) return 0;
+    const c = this.chunkAt(x, z, y);
+    return c ? c.sky[cellIndex(x, y, z)] : 0;
   }
 
   heightAt(x, z) {
@@ -229,8 +251,8 @@ export class World {
 
   // Player edit: records the change, updates light and marks chunks for remeshing.
   setBlock(x, y, z, id) {
-    if (y < 0 || y >= H) return;
-    const c = this.chunkAt(x, z);
+    if (y < MIN_Y || y >= H) return;
+    const c = this.chunkAt(x, z, y);
     if (!c) return;
     // lava and water that touch cool into obsidian
     // (v28: running water that reaches lava turns to cobblestone and leaves the lava be: break it and more
@@ -243,7 +265,7 @@ export class World {
         if (id !== LAVA && n === LAVA) this.setBlock(x + dx, y + dy, z + dz, OBSIDIAN);
       }
     }
-    const li = localIndex(x, y, z), old = c.data[li];
+    const li = cellIndex(x, y, z), old = c.data[li];
     if (id === AIR && isWetId(old)) id = WATER; // (v44) a sea plant broken leaves its water behind
     c.data[li] = id;
     if (id !== AIR && y > c.top) c.top = y; // (see lightChunk)
@@ -252,7 +274,7 @@ export class World {
     if (old === LOG && id !== LOG) this.checkLeavesAround(x, y, z, LEAF_REACH);
     else if (isLeaves(old) && !isLeaves(id)) this.checkLeavesAround(x, y, z, 1);
     this.unsaved.add(c.key);
-    this.markCellDirty(x, z);
+    this.markCellDirty(x, z, y);
     this.updateLight(x, y, z);
     // water nearby may now flow in, or drain away
     this.flow.push([x, y, z], [x + 1, y, z], [x - 1, y, z], [x, y + 1, z], [x, y - 1, z], [x, y, z + 1], [x, y, z - 1]);
@@ -265,7 +287,7 @@ export class World {
     if (def?.logic) c.logic.add(li); else c.logic.delete(li);
     // this cell, and the one below (a sugar cane that's no longer, or now is, the top), may start or stop growing
     this.refreshGrowth(c, x, y, z);
-    if (y > 0) this.refreshGrowth(c, x, y - 1, z);
+    if (y > MIN_Y) this.refreshGrowth(this.chunkAt(x, z, y - 1) ?? c, x, y - 1, z);
   }
 
   // ---------- fences, panes and collision ----------
@@ -279,11 +301,11 @@ export class World {
   // What the player bumps into in a cell, as [x0, y0, z0, x1, y1, z1] boxes in world units (or null).
   // Unloaded chunks and the world floor are solid.
   collisionBoxes(x, y, z) {
-    if (y < 0) return [[x, y, z, x + 1, y + 1, z + 1]];
+    if (y < MIN_Y) return [[x, y, z, x + 1, y + 1, z + 1]];
     if (y >= H) return null;
-    const c = this.chunkAt(x, z);
+    const c = this.chunkAt(x, z, y);
     if (!c) return [[x, y, z, x + 1, y + 1, z + 1]];
-    const def = BLOCKS[c.data[localIndex(x, y, z)]];
+    const def = BLOCKS[c.data[cellIndex(x, y, z)]];
     if (!def || !def.solid) return null;
     let boxes = def.stair ? this.stairModel(x, y, z, def).map((b) => b.slice(0, 6)) : def.boxes;
     if (def.shape === 'fence' || def.shape === 'pane' || def.shape === 'wall') boxes = this.joinBoxes(def, x, y, z, def.shape === 'pane' ? 16 : 24);
@@ -333,25 +355,25 @@ export class World {
   // ---------- plant growth ----------
 
   canGrow(c, x, y, z) {
-    const id = c.data[localIndex(x, y, z)];
+    const id = c.data[cellIndex(x, y, z)];
     const grows = BLOCKS[id]?.grows;
     if (!grows) return false;
     if (grows === 'kelp') { // (v44) kelp: the top of a strand, with water above it and above that
-      if (y + 2 >= H || c.data[localIndex(x, y + 1, z)] !== WATER || c.data[localIndex(x, y + 2, z)] !== WATER) return false;
+      if (y + 2 >= c.y0 + H || c.data[cellIndex(x, y + 1, z)] !== WATER || c.data[cellIndex(x, y + 2, z)] !== WATER) return false;
       let height = 1;
-      while (y - height >= 0 && c.data[localIndex(x, y - height, z)] === id) height++;
+      while (y - height >= c.y0 && c.data[cellIndex(x, y - height, z)] === id) height++;
       return height < 12;
     }
     if (grows !== 'up') return true;
     // sugar cane: only the top of a column shorter than the maximum, with air above
-    if (y + 1 >= H || c.data[localIndex(x, y + 1, z)] !== AIR) return false;
+    if (y + 1 >= c.y0 + H || c.data[cellIndex(x, y + 1, z)] !== AIR) return false;
     let height = 1;
-    while (y - height >= 0 && c.data[localIndex(x, y - height, z)] === SUGAR_CANE) height++;
+    while (y - height >= c.y0 && c.data[cellIndex(x, y - height, z)] === SUGAR_CANE) height++;
     return height < MAX_CANE_HEIGHT;
   }
 
   refreshGrowth(c, x, y, z) {
-    const li = localIndex(x, y, z);
+    const li = cellIndex(x, y, z);
     if (this.canGrow(c, x, y, z)) c.growing.add(li); else c.growing.delete(li);
   }
 
@@ -365,12 +387,12 @@ export class World {
     const hives = this.hiveList();
     const nearHive = (x, y, z) => hives.some(([hx, hy, hz]) => Math.abs(hx - x) + Math.abs(hz - z) <= 10 && Math.abs(hy - y) <= 6);
     const season = this.growthRate ?? 1;
-    for (const c of this.chunks.values()) {
+    for (const c of this.allChunks()) {
       if (!c.growing.size) continue;
       for (const li of [...c.growing]) {
         const id = c.data[li];
         const def = BLOCKS[id];
-        const x = c.cx * CHUNK + (li & 15), z = c.cz * CHUNK + ((li >> 4) & 15), y = li >> 8;
+        const x = c.cx * CHUNK + (li & 15), z = c.cz * CHUNK + ((li >> 4) & 15), y = (li >> 8) + c.y0;
         if (def.grows === 'fill') {
           // a cauldron out in the rain slowly fills up
           if (this.raining && this.skyAt(x, y + 1, z) >= MAX_LIGHT && Math.random() < elapsed / 25) this.setBlock(x, y, z, id + 1);
@@ -463,7 +485,7 @@ export class World {
   // Every loaded bee hive, as [x, y, z].
   hiveList() {
     const out = [];
-    for (const c of this.chunks.values()) for (const li of c.hives) out.push([c.cx * CHUNK + (li & 15), li >> 8, c.cz * CHUNK + ((li >> 4) & 15)]);
+    for (const c of this.allChunks()) for (const li of c.hives) out.push([c.cx * CHUNK + (li & 15), (li >> 8) + c.y0, c.cz * CHUNK + ((li >> 4) & 15)]);
     return out;
   }
 
@@ -533,7 +555,7 @@ export class World {
       for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
         const corner = Math.abs(dx) === r && Math.abs(dz) === r;
         if (corner && (ly === top + 1 || Math.random() < 0.5)) continue;
-        if (this.get(x + dx, ly, z + dz) === AIR && this.chunkAt(x + dx, z + dz)) this.setBlock(x + dx, ly, z + dz, leaf);
+        if (this.get(x + dx, ly, z + dz) === AIR && this.chunkAt(x + dx, z + dz, ly)) this.setBlock(x + dx, ly, z + dz, leaf);
       }
     }
     return true;
@@ -548,7 +570,7 @@ export class World {
     for (let ty = y + 1; ty <= top + 1; ty++) if (this.get(x, ty, z) !== AIR) return false;
     if (ground === GRASS) this.setBlock(x, y - 1, z, DIRT);
     for (let ty = y; ty <= top; ty++) this.setBlock(x, ty, z, LOG);
-    for (const [dx, dy, dz] of PALM_CROWN) if (this.get(x + dx, top + dy, z + dz) === AIR && this.chunkAt(x + dx, z + dz)) this.setBlock(x + dx, top + dy, z + dz, PALM_FRONDS);
+    for (const [dx, dy, dz] of PALM_CROWN) if (this.get(x + dx, top + dy, z + dz) === AIR && this.chunkAt(x + dx, z + dz, top + dy)) this.setBlock(x + dx, top + dy, z + dz, PALM_FRONDS);
     return true;
   }
 
@@ -580,7 +602,7 @@ export class World {
           const key = `${nx},${ny},${nz}`;
           if (seen.has(key)) continue;
           seen.add(key);
-          if (ny >= 0 && ny < H && this.inBounds(nx, ny, nz) && !this.chunkAt(nx, nz)) return true;
+          if (ny >= MIN_Y && ny < H && this.inBounds(nx, ny, nz) && !this.chunkAt(nx, nz, ny)) return true;
           const id = this.get(nx, ny, nz);
           if (id === LOG) return true;
           if (isLeaves(id)) next.push([nx, ny, nz]);
@@ -606,13 +628,17 @@ export class World {
   }
 
   // A cell's mesh (and AO/light sampling) can affect the chunks next door when it's on a border.
-  markCellDirty(x, z) {
+  // (next Cb) y says which layer (the world's when it isn't given); a cell at the seam between the layers
+  // (y 0 or -1) is in the border of the chunk on the other side too.
+  markCellDirty(x, z, y = 0) {
     const cx = x >> 4, cz = z >> 4, lx = x & 15, lz = z & 15;
     const xs = lx === 0 ? [cx, cx - 1] : lx === 15 ? [cx, cx + 1] : [cx];
     const zs = lz === 0 ? [cz, cz - 1] : lz === 15 ? [cz, cz + 1] : [cz];
+    const deep = y < 0, seam = y === 0 || y === -1;
     for (const a of xs) for (const b of zs) {
       const k = chunkKey(a, b);
-      if (this.chunks.has(k)) this.dirty.add(k);
+      if (deep || seam) { if (this.deep.has(k + DEEP_KEY)) this.dirty.add(k + DEEP_KEY); }
+      if (!deep || seam) { if (this.chunks.has(k)) this.dirty.add(k); }
     }
   }
 
@@ -633,9 +659,9 @@ export class World {
     this.flowing = true; // (v39: multiplayer games each run their own water)
     try {
       for (const [x, y, z] of batch) {
-        if (y < 0 || y >= H) continue;
+        if (y < MIN_Y || y >= H) continue;
         const k = pack(x, y, z);
-        if (seen.has(k) || !this.chunkAt(x, z)) continue;
+        if (seen.has(k) || !this.chunkAt(x, z, y)) continue;
         seen.add(k);
         this.updateWater(x, y, z);
       }
@@ -670,7 +696,7 @@ export class World {
     }
     // and where it runs from here: down if it can, otherwise out to the sides.
     // (Water wheels in the way work out their own water when their neighbours change.)
-    const below = y > 0 ? this.get(x, y - 1, z) : -1;
+    const below = y > MIN_Y ? this.get(x, y - 1, z) : -1;
     if (below === AIR || (isFlowing(below) && below !== WATER_FALL)) {
       this.setBlock(x, y - 1, z, WATER_FALL);
     } else if (this.isFloor(x, y - 1, z)) {
@@ -678,7 +704,7 @@ export class World {
       if (next < 1) return;
       for (const [dx, dz] of SIDES) {
         const nid = this.get(x + dx, y, z + dz);
-        if (!this.chunkAt(x + dx, z + dz)) continue;
+        if (!this.chunkAt(x + dx, z + dz, y)) continue;
         if (nid === AIR || (isFlowing(nid) && nid !== WATER_FALL && waterLevel(nid) < next)) this.setBlock(x + dx, y, z + dz, WATER_FLOW + next - 1);
       }
     }
@@ -690,7 +716,7 @@ export class World {
     const k = pack(x, y, z);
     if ((this.wheelWater.get(k) ?? AIR) === id) return;
     if (id === AIR) this.wheelWater.delete(k); else this.wheelWater.set(k, id);
-    this.markCellDirty(x, z);
+    this.markCellDirty(x, z, y);
     this.flow.push([x + 1, y, z], [x - 1, y, z], [x, y + 1, z], [x, y - 1, z], [x, y, z + 1], [x, y, z - 1]);
   }
 
@@ -698,7 +724,7 @@ export class World {
   // (water runs on through those; the bottom of the world counts as a floor). Water running onto still
   // water just joins it.
   isFloor(x, y, z) {
-    if (y < 0) return true;
+    if (y < MIN_Y) return true;
     const id = this.get(x, y, z);
     return id !== AIR && !isWaterId(id) && !isWheel(id) && !isWetId(id);
   }
@@ -713,25 +739,25 @@ export class World {
     const isSky = channel === 'sky';
     for (let h = 0; h < queue.length; h++) {
       const p = queue[h];
-      const y = Math.floor(p / S2), r = p - y * S2, z = Math.floor(r / S1), x = r - z * S1;
-      const c = this.chunkAt(x, z);
+      const y = unpackY(p), r = p - (y + 128) * S2, z = Math.floor(r / S1), x = r - z * S1;
+      const c = this.chunkAt(x, z, y);
       if (!c) continue;
-      const level = c[channel][localIndex(x, y, z)];
+      const level = c[channel][cellIndex(x, y, z)];
       if (level <= 1) continue;
       for (const [dx, dy, dz] of NEIGHBOURS) {
         const ny = y + dy;
-        if (ny < 0 || ny >= H) continue;
+        if (ny < MIN_Y || ny >= H) continue;
         const nx = x + dx, nz = z + dz;
-        const nc = this.chunkAt(nx, nz);
+        const nc = this.chunkAt(nx, nz, ny);
         if (!nc) continue;
-        const li = localIndex(nx, ny, nz);
+        const li = cellIndex(nx, ny, nz);
         const id = nc.data[li];
         if (!passes(id)) continue;
         const next = isSky ? skyStep(level, dy === -1, id) : level - 1;
         if (next > nc[channel][li]) {
           nc[channel][li] = next;
-          if (!isSky) nc.tint[li] = GLASS_TINT.get(id) ?? c.tint[localIndex(x, y, z)]; // coloured light stays its colour as it spreads (and stained glass colours it)
-          this.markCellDirty(nx, nz);
+          if (!isSky) nc.tint[li] = GLASS_TINT.get(id) ?? c.tint[cellIndex(x, y, z)]; // coloured light stays its colour as it spreads (and stained glass colours it)
+          this.markCellDirty(nx, nz, ny);
           queue.push(pack(nx, ny, nz));
         }
       }
@@ -741,27 +767,27 @@ export class World {
   // Darken everything lit through (x, y, z), then re-spread from brighter light at the edge of the dark area.
   remove(channel, x, y, z) {
     const isSky = channel === 'sky';
-    const c0 = this.chunkAt(x, z);
-    const dark = [[pack(x, y, z), c0[channel][localIndex(x, y, z)]]];
+    const c0 = this.chunkAt(x, z, y);
+    const dark = [[pack(x, y, z), c0[channel][cellIndex(x, y, z)]]];
     const relight = [];
-    c0[channel][localIndex(x, y, z)] = 0;
-    this.markCellDirty(x, z);
+    c0[channel][cellIndex(x, y, z)] = 0;
+    this.markCellDirty(x, z, y);
     for (let h = 0; h < dark.length; h++) {
       const [p, level] = dark[h];
-      const cy = Math.floor(p / S2), r = p - cy * S2, cz = Math.floor(r / S1), cx = r - cz * S1;
+      const cy = unpackY(p), r = p - (cy + 128) * S2, cz = Math.floor(r / S1), cx = r - cz * S1;
       for (const [dx, dy, dz] of NEIGHBOURS) {
         const ny = cy + dy;
-        if (ny < 0 || ny >= H) continue;
+        if (ny < MIN_Y || ny >= H) continue;
         const nx = cx + dx, nz = cz + dz;
-        const nc = this.chunkAt(nx, nz);
+        const nc = this.chunkAt(nx, nz, ny);
         if (!nc) continue;
-        const li = localIndex(nx, ny, nz);
+        const li = cellIndex(nx, ny, nz);
         const nl = nc[channel][li];
         if (!nl) continue;
         // for sunlight, a full-strength column below was lit by us even though it's just as bright
         if (nl < level || (isSky && dy === -1 && level === MAX_LIGHT && nl === MAX_LIGHT)) {
           nc[channel][li] = 0;
-          this.markCellDirty(nx, nz);
+          this.markCellDirty(nx, nz, ny);
           dark.push([pack(nx, ny, nz), nl]);
         } else {
           relight.push(pack(nx, ny, nz));
@@ -773,8 +799,8 @@ export class World {
 
   // Recompute both channels after the block at (x, y, z) changed.
   updateLight(x, y, z) {
-    const c = this.chunkAt(x, z);
-    const li = localIndex(x, y, z);
+    const c = this.chunkAt(x, z, y);
+    const li = cellIndex(x, y, z);
     const id = c.data[li];
     // sunlight
     if (c.sky[li] > 0) this.remove('sky', x, y, z);
@@ -802,62 +828,77 @@ export class World {
     const q = [];
     for (const [dx, dy, dz] of NEIGHBOURS) {
       const nx = x + dx, ny = y + dy, nz = z + dz;
-      if (ny < 0 || ny >= H) continue;
-      const nc = this.chunkAt(nx, nz);
-      if (nc && nc[channel][localIndex(nx, ny, nz)] > 0) q.push(pack(nx, ny, nz));
+      if (ny < MIN_Y || ny >= H) continue;
+      const nc = this.chunkAt(nx, nz, ny);
+      if (nc && nc[channel][cellIndex(nx, ny, nz)] > 0) q.push(pack(nx, ny, nz));
     }
     return q;
   }
 
   // Light a freshly loaded chunk: sunlight down its columns, its own torches, plus whatever
   // flows in across the borders from neighbours that are already loaded.
+  // (next Cb) A deep chunk gets no sunlight of its own (only what comes down a shaft from the world above), and
+  // light flows in across the seam between the layers as well as across the sides.
   lightChunk(c) {
-    const x0 = c.cx * CHUNK, z0 = c.cz * CHUNK;
+    const x0 = c.cx * CHUNK, z0 = c.cz * CHUNK, deep = c.y0 < 0;
+    const same = deep ? this.deep : this.chunks, kOff = deep ? DEEP_KEY : 0;
     const skyQ = [], lightQ = [];
-    // (v43) Chunks are 128 high, mostly empty air at the top. Above the highest block here and in the loaded
-    // chunks around it, the light is full everywhere and nothing needs spreading, so it's just filled in.
     let top = H - 1;
-    while (top > 0) {
-      let empty = true;
-      for (let i = top << 8, e = i + 256; i < e; i++) if (c.data[i] !== AIR) { empty = false; break; }
-      if (!empty) break;
-      top--;
-    }
-    c.top = top;
-    let reach = top;
-    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) reach = Math.max(reach, this.chunks.get(chunkKey(c.cx + dx, c.cz + dz))?.top ?? top); // (one not loaded yet does this itself, when it is)
-    const open = Math.min(H, reach + 2); // the layers from here up are open sky, all full light
-    if (open < H) c.sky.fill(MAX_LIGHT, open << 8);
-    for (let lz = 0; lz < CHUNK; lz++) for (let lx = 0; lx < CHUNK; lx++) {
-      let level = MAX_LIGHT; // open sky above the world
-      for (let y = open - 1; y >= 0; y--) {
-        const li = localIndex(lx, y, lz);
-        const id = c.data[li];
-        if (!passes(id)) break;
-        level = skyStep(level, true, id);
-        if (level <= 0) break;
-        c.sky[li] = level;
-        skyQ.push(pack(x0 + lx, y, z0 + lz));
+    if (!deep) {
+      // (v43) Chunks are 128 high, mostly empty air at the top. Above the highest block here and in the loaded
+      // chunks around it, the light is full everywhere and nothing needs spreading, so it's just filled in.
+      while (top > 0) {
+        let empty = true;
+        for (let i = top << 8, e = i + 256; i < e; i++) if (c.data[i] !== AIR) { empty = false; break; }
+        if (!empty) break;
+        top--;
       }
-    }
+      c.top = top;
+      let reach = top;
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) reach = Math.max(reach, this.chunks.get(chunkKey(c.cx + dx, c.cz + dz))?.top ?? top); // (one not loaded yet does this itself, when it is)
+      const open = Math.min(H, reach + 2); // the layers from here up are open sky, all full light
+      if (open < H) c.sky.fill(MAX_LIGHT, open << 8);
+      for (let lz = 0; lz < CHUNK; lz++) for (let lx = 0; lx < CHUNK; lx++) {
+        let level = MAX_LIGHT; // open sky above the world
+        for (let y = open - 1; y >= 0; y--) {
+          const li = cellIndex(lx, y, lz);
+          const id = c.data[li];
+          if (!passes(id)) break;
+          level = skyStep(level, true, id);
+          if (level <= 0) break;
+          c.sky[li] = level;
+          skyQ.push(pack(x0 + lx, y, z0 + lz));
+        }
+      }
+    } else c.top = top;
     for (let li = 0; li < CHUNK_VOLUME; li++) {
       const e = BLOCKS[c.data[li]]?.light;
       if (e) {
         c.light[li] = e;
         c.tint[li] = BLOCKS[c.data[li]].tint;
-        lightQ.push(pack(x0 + (li & 15), li >> 8, z0 + ((li >> 4) & 15)));
+        lightQ.push(pack(x0 + (li & 15), (li >> 8) + c.y0, z0 + ((li >> 4) & 15)));
       }
     }
     // the border cells of each loaded neighbour that face this chunk
     for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      const n = this.chunks.get(chunkKey(c.cx + dx, c.cz + dz));
+      const n = same.get(chunkKey(c.cx + dx, c.cz + dz) + kOff);
       if (!n) continue;
       for (let i = 0; i < CHUNK; i++) for (let y = 0; y < Math.min(H, Math.max(n.top ?? H, top) + 2); y++) {
         const gx = dx === 1 ? x0 + CHUNK : dx === -1 ? x0 - 1 : x0 + i;
         const gz = dz === 1 ? z0 + CHUNK : dz === -1 ? z0 - 1 : z0 + i;
-        const li = localIndex(gx, y, gz);
-        if (n.sky[li] > 1) skyQ.push(pack(gx, y, gz));
-        if (n.light[li] > 1) lightQ.push(pack(gx, y, gz));
+        const li = cellIndex(gx, y, gz);
+        if (n.sky[li] > 1) skyQ.push(pack(gx, y + c.y0, gz));
+        if (n.light[li] > 1) lightQ.push(pack(gx, y + c.y0, gz));
+      }
+    }
+    // (next Cb) and across the seam: the layer of the chunk over (or under) this one that touches it
+    const o = deep ? this.chunks.get(chunkKey(c.cx, c.cz)) : this.deep.get(chunkKey(c.cx, c.cz) + DEEP_KEY);
+    if (o) {
+      const oy = deep ? 0 : -1, li0 = (deep ? 0 : H - 1) << 8;
+      for (let i = 0; i < 256; i++) {
+        const p = pack(x0 + (i & 15), oy, z0 + (i >> 4));
+        if (o.sky[li0 + i] > 1) skyQ.push(p);
+        if (o.light[li0 + i] > 1) lightQ.push(p);
       }
     }
     this.spread('sky', skyQ);
@@ -866,10 +907,11 @@ export class World {
 
   // ---------- streaming ----------
 
-  addChunk(cx, cz, data) {
-    const c = new Chunk(cx, cz, data);
+  // y0: (next Cb) DEEP_Y for a chunk of the deep layer
+  addChunk(cx, cz, data, y0 = 0) {
+    const c = new Chunk(cx, cz, data, y0);
     c.meshSeq = c.shownSeq = this.meshSeq; // (results for an earlier copy of this chunk don't belong to it)
-    this.chunks.set(c.key, c);
+    (y0 ? this.deep : this.chunks).set(c.key, c);
     this.lightChunk(c);
     const x0 = cx * CHUNK, z0 = cz * CHUNK;
     for (let li = 0; li < CHUNK_VOLUME; li++) {
@@ -878,11 +920,14 @@ export class World {
       const def = BLOCKS[id];
       if (def?.hive >= 0) c.hives.add(li);
       if (def?.logic) c.logic.add(li);
-      if (def?.grows && this.canGrow(c, li & 15, li >> 8, (li >> 4) & 15)) c.growing.add(li);
+      if (def?.grows && this.canGrow(c, x0 + (li & 15), (li >> 8) + y0, z0 + ((li >> 4) & 15))) c.growing.add(li);
       else if (def?.kinetic || def?.machine || def?.hopper || def?.sensor || def?.painting || def?.ejector || def?.farm || def?.electric || def?.spawner || def?.screen) { c.machines.add(li); this.machinesChanged = true; }
-      else if (isFlowing(id)) this.flow.push([x0 + (li & 15), li >> 8, z0 + ((li >> 4) & 15)]); // water left running
+      else if (isFlowing(id)) this.flow.push([x0 + (li & 15), (li >> 8) + y0, z0 + ((li >> 4) & 15)]); // water left running
     }
     this.dirty.add(c.key);
+    // (next Cb) the chunk on the other side of the seam shows its border with this one differently now
+    const ok = chunkKey(cx, cz) + (y0 ? 0 : DEEP_KEY);
+    if (this.byKey(ok)) this.dirty.add(ok);
     return c;
   }
 
@@ -899,50 +944,74 @@ export class World {
   inWorld(cx, cz) { return cx >= 0 && cz >= 0 && cx < WORLD_CHUNKS && cz < WORLD_CHUNKS; }
 
   // A chunk can be meshed once its 8 neighbours are loaded (for face culling, AO and light at the edges).
-  meshReady(cx, cz) {
+  // (next Cb) its neighbours in its own layer (kOff: DEEP_KEY for the deep layer)
+  meshReady(cx, cz, kOff = 0) {
+    const same = kOff ? this.deep : this.chunks;
     for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
-      if (this.inWorld(cx + dx, cz + dz) && !this.chunks.has(chunkKey(cx + dx, cz + dz))) return false;
+      if (this.inWorld(cx + dx, cz + dz) && !same.has(chunkKey(cx + dx, cz + dz) + kOff)) return false;
     }
     return true;
   }
 
+  // (next Cb) Which layers are loaded around a player at height py. In a world with its deep layer, that layer
+  // loads once you're down to y 10 and goes again above y 15; the world above goes once you're 10 blocks into
+  // the deep (y -10) and comes back above y -5. (Between the two, near the seam, both are there.)
+  layersAt(py) {
+    const L = this.layers;
+    if (MIN_Y >= 0) { L.deep = false; L.surface = true; return L; }
+    if (py < 10) L.deep = true; else if (py > 15) L.deep = false;
+    if (py < -10) L.surface = false; else if (py > -5) L.surface = true;
+    return L;
+  }
+
   // Load and mesh chunks around (px, pz) within a time budget; unload far ones.
-  update(px, pz, scene, materials, budgetMs = 6, dt = 0) {
+  // (next Cb) py: the player's height, for which layers to have loaded (see layersAt)
+  update(px, pz, scene, materials, budgetMs = 6, dt = 0, py = H) {
     const t0 = performance.now();
     this.scene = scene; this.materials = materials; // (for meshes coming back from the workers)
     const pcx = Math.floor(px / CHUNK), pcz = Math.floor(pz / CHUNK);
     const R = this.renderDistance;
+    const L = this.layersAt(py);
     // 1. load: one ring wider than we draw, so every drawn chunk has its neighbours
-    // (and the chunks something keeps loaded, wherever they are: drone pads' networks)
+    // (and the chunks something keeps loaded, wherever they are: drone pads' networks). The layer you're in first.
     const kept = [...this.keepLoaded].map((s) => s.split(',').map(Number)).map(([cx, cz]) => [cx - pcx, cz - pcz]);
-    for (const [dx, dz] of [...this.ring(R + 1), ...kept]) {
-      if (performance.now() - t0 > budgetMs * 0.5) break;
-      const cx = pcx + dx, cz = pcz + dz;
-      if (!this.inWorld(cx, cz)) continue;
-      const key = chunkKey(cx, cz);
-      if (this.chunks.has(key) || this.pending.has(key)) continue;
-      if (this.failed.has(key)) {
-        if (t0 - this.failed.get(key) < 5000) continue; // retry a failed chunk every 5 s
-        this.failed.delete(key);
-      }
-      if (this.store.has(key)) {
-        this.pending.add(key);
-        this.store.load(key).then((data) => {
-          this.pending.delete(key);
-          if (this.disposed || this.chunks.has(key)) return;
+    const order = [];
+    if (L.surface) order.push(0);
+    if (L.deep) order[py < 0 ? 'unshift' : 'push'](DEEP_Y);
+    if (!L.surface && kept.length) order.push(1); // (kept chunks of the world above, while you're down in the deep)
+    for (const layer of order) {
+      const y0 = layer === 1 ? 0 : layer, kOff = y0 ? DEEP_KEY : 0, map = y0 ? this.deep : this.chunks;
+      const spots = layer === 1 ? kept : y0 ? this.ring(R + 1) : [...this.ring(R + 1), ...kept];
+      for (const [dx, dz] of spots) {
+        if (performance.now() - t0 > budgetMs * 0.5) break;
+        const cx = pcx + dx, cz = pcz + dz;
+        if (!this.inWorld(cx, cz)) continue;
+        const key = chunkKey(cx, cz) + kOff;
+        if (map.has(key) || this.pending.has(key)) continue;
+        if (this.failed.has(key)) {
+          if (t0 - this.failed.get(key) < 5000) continue; // retry a failed chunk every 5 s
+          this.failed.delete(key);
+        }
+        const make = () => (y0 ? this.generator.generateDeep(cx, cz) : this.generator.generateChunk(cx, cz));
+        if (this.store.has(key)) {
+          this.pending.add(key);
+          this.store.load(key).then((data) => {
+            this.pending.delete(key);
+            if (this.disposed || map.has(key)) return;
+            try {
+              this.addChunk(cx, cz, data ?? make(), y0);
+            } catch (err) {
+              map.delete(key);
+              this.fail(key, err);
+            }
+          }, (err) => { this.pending.delete(key); this.fail(key, err); });
+        } else {
           try {
-            this.addChunk(cx, cz, data ?? this.generator.generateChunk(cx, cz));
+            this.addChunk(cx, cz, make(), y0);
           } catch (err) {
-            this.chunks.delete(key);
+            map.delete(key);
             this.fail(key, err);
           }
-        }, (err) => { this.pending.delete(key); this.fail(key, err); });
-      } else {
-        try {
-          this.addChunk(cx, cz, this.generator.generateChunk(cx, cz));
-        } catch (err) {
-          this.chunks.delete(key);
-          this.fail(key, err);
         }
       }
     }
@@ -950,11 +1019,12 @@ export class World {
     if (this.dirty.size) {
       const list = [];
       for (const key of this.dirty) {
-        const c = this.chunks.get(key);
+        const c = this.byKey(key);
         if (!c) { this.dirty.delete(key); continue; }
         const dx = c.cx - pcx, dz = c.cz - pcz;
-        if (Math.max(Math.abs(dx), Math.abs(dz)) > R || !this.meshReady(c.cx, c.cz)) continue;
-        list.push([dx * dx + dz * dz, c]);
+        if (Math.max(Math.abs(dx), Math.abs(dz)) > R || !this.meshReady(c.cx, c.cz, c.y0 ? DEEP_KEY : 0)) continue;
+        // (the layer you're in first)
+        list.push([dx * dx + dz * dz + ((c.y0 < 0) !== (py < 0) ? 1e4 : 0), c]);
       }
       list.sort((a, b) => a[0] - b[0]);
       for (const [, c] of list) {
@@ -970,13 +1040,16 @@ export class World {
       }
     }
     // 3. unload (and save) chunks well outside the loaded area, a couple of times a second
+    // (next Cb: and every chunk of a layer that isn't wanted now, but for the ones something keeps loaded)
     this.unloadTimer -= dt;
     if (this.unloadTimer <= 0) {
       this.unloadTimer = 0.5;
-      for (const c of this.chunks.values()) {
+      for (const c of [...this.allChunks()]) {
         const far = Math.max(Math.abs(c.cx - pcx), Math.abs(c.cz - pcz));
-        if (far > R + 3 && !this.keepLoaded.has(`${c.cx},${c.cz}`)) this.unloadChunk(c, scene);
-        else if (far > R && (c.solid || c.water)) this.dropMeshes(c, scene); // out of view: free GPU memory
+        const keep = !c.y0 && this.keepLoaded.has(`${c.cx},${c.cz}`);
+        const wanted = c.y0 ? L.deep : L.surface;
+        if ((far > R + 3 || !wanted) && !keep) this.unloadChunk(c, scene);
+        else if ((far > R || !wanted) && (c.solid || c.water)) this.dropMeshes(c, scene); // out of view: free GPU memory
       }
     }
   }
@@ -985,23 +1058,25 @@ export class World {
   stats(px, pz) {
     const pcx = Math.floor(px / CHUNK), pcz = Math.floor(pz / CHUNK), R = this.renderDistance;
     let drawn = 0, waiting = 0;
-    for (const c of this.chunks.values()) if (c.solid || c.water) drawn++;
+    for (const c of this.allChunks()) if (c.solid || c.water) drawn++;
     for (const key of this.dirty) {
-      const c = this.chunks.get(key);
+      const c = this.byKey(key);
       if (c && Math.max(Math.abs(c.cx - pcx), Math.abs(c.cz - pcz)) <= R) waiting++;
     }
-    return { loaded: this.chunks.size, drawn, waiting: waiting + this.inFlight.size, pending: this.pending.size, failed: this.failed.size };
+    return { loaded: this.chunks.size + this.deep.size, deep: this.deep.size, drawn, waiting: waiting + this.inFlight.size, pending: this.pending.size, failed: this.failed.size };
   }
 
   // Fraction of chunks within radius r of (px, pz) that are loaded and meshed (for the loading screen).
-  readiness(px, pz, r) {
+  // (next Cb) py: in the deep layer, its chunks
+  readiness(px, pz, r, py = H) {
     const pcx = Math.floor(px / CHUNK), pcz = Math.floor(pz / CHUNK);
+    const deep = py < 0 && MIN_Y < 0, map = deep ? this.deep : this.chunks, kOff = deep ? DEEP_KEY : 0;
     let ready = 0, total = 0;
     for (const [dx, dz] of this.ring(r)) {
       const cx = pcx + dx, cz = pcz + dz;
       if (!this.inWorld(cx, cz)) continue;
       total++;
-      const c = this.chunks.get(chunkKey(cx, cz));
+      const c = map.get(chunkKey(cx, cz) + kOff);
       if (c && !this.dirty.has(c.key) && !this.meshing(c)) ready++;
     }
     return total ? ready / total : 1;
@@ -1019,15 +1094,19 @@ export class World {
     if (this.unsaved.has(c.key)) { this.store.save(c.key, c.data); this.unsaved.delete(c.key); }
     this.dropMeshes(c, scene);
     this.dirty.delete(c.key);
-    this.chunks.delete(c.key);
+    (c.y0 ? this.deep : this.chunks).delete(c.key);
     if (this.lastChunk === c) this.lastChunk = null;
+    if (this.lastDeep === c) this.lastDeep = null;
+    // (next Cb) the chunk on the other side of the seam closes over (or under) where this one was
+    const ok = chunkKey(c.cx, c.cz) + (c.y0 ? 0 : DEEP_KEY);
+    if (this.byKey(ok)) this.dirty.add(ok);
   }
 
   // Write every edited chunk to storage.
   saveChunks() {
     const writes = [];
     for (const key of this.unsaved) {
-      const c = this.chunks.get(key);
+      const c = this.byKey(key);
       if (c) writes.push(this.store.save(key, c.data));
     }
     this.unsaved.clear();
@@ -1036,10 +1115,11 @@ export class World {
 
   dispose(scene) {
     this.disposed = true;
-    for (const c of this.chunks.values()) this.dropMeshes(c, scene);
+    for (const c of this.allChunks()) this.dropMeshes(c, scene);
     this.pool?.dispose();
     this.inFlight.clear();
     this.chunks.clear();
+    this.deep.clear();
     this.dirty.clear();
   }
 
@@ -1062,7 +1142,7 @@ export class World {
   // A worker has finished a job
   meshDone(msg) {
     this.inFlight.delete(msg.seq);
-    const c = this.chunks.get(msg.key);
+    const c = this.byKey(msg.key);
     if (this.disposed || !c) return;
     if (msg.error) {
       if (msg.seq > (c.shownSeq ?? 0)) c.shownSeq = msg.seq; // (as good as done: don't hold up the loading screen)
@@ -1075,7 +1155,7 @@ export class World {
   // The workers stopped working (or never started): mesh here from now on, starting with the jobs they had
   meshBroken(err) {
     console.warn('Meshing on the main thread:', err?.message ?? err);
-    for (const key of this.inFlight.values()) if (this.chunks.has(key)) this.dirty.add(key);
+    for (const key of this.inFlight.values()) if (this.byKey(key)) this.dirty.add(key);
     this.inFlight.clear();
   }
 
@@ -1107,7 +1187,7 @@ export class World {
       } else if (g) {
         mesh = new THREE.Mesh(g, materials[kind]);
         // vertices are chunk-local; the mesh sits at the chunk origin (keeps float precision far from 0)
-        mesh.position.set(c.cx * CHUNK, 0, c.cz * CHUNK);
+        mesh.position.set(c.cx * CHUNK, c.y0, c.cz * CHUNK);
         if (kind === 'water') { mesh.renderOrder = 1; mesh.layers.set(3); } // (water layer: see graphics.js)
         c[kind] = mesh;
         scene.add(mesh);
@@ -1116,27 +1196,42 @@ export class World {
   }
 
   // A copy of a chunk with a one-block border from its neighbours, up to a layer above its highest block: all
-  // the mesher needs (see MeshSource in mesher.js)
+  // the mesher needs (see MeshSource in mesher.js). (next Cb) Row 0 is the layer below it: the top of the deep
+  // layer under a chunk of the world (when that's loaded); a deep chunk gets the bottom of the world's chunk
+  // over it as its last row (when that's loaded: otherwise it's closed over, dark).
   snapshot(c) {
-    const ny = Math.min(H, c.top + 2), n = PL * ny;
+    const deep = c.y0 < 0, ny = deep ? H : Math.min(H, c.top + 2);
+    const same = deep ? this.deep : this.chunks, other = deep ? this.chunks : this.deep, kOff = deep ? DEEP_KEY : 0, oOff = deep ? 0 : DEEP_KEY;
+    const base = chunkKey(c.cx, c.cz);
+    const lo = !deep && other.has(base + oOff), hi = deep && other.has(base + oOff);
+    const rows = ny + 2, n = PL * rows;
     const data = new Uint16Array(n), light = new Uint8Array(n), sky = new Uint8Array(n), tint = new Uint8Array(n);
     for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
       if (!this.inWorld(c.cx + dx, c.cz + dz)) continue;
-      const nb = dx || dz ? this.chunks.get(chunkKey(c.cx + dx, c.cz + dz)) : c;
-      if (!nb) continue;
+      const k = chunkKey(c.cx + dx, c.cz + dz);
       const lx0 = dx < 0 ? 15 : 0, lx1 = dx > 0 ? 0 : 15, lz0 = dz < 0 ? 15 : 0, lz1 = dz > 0 ? 0 : 15;
-      const nd = nb.data, nl = nb.light, ns = nb.sky, nt = nb.tint;
-      for (let y = 0; y < ny; y++) for (let lz = lz0; lz <= lz1; lz++) {
-        const src = (lz << 4) | (y << 8), dst = (lz + 1 + dz * 16) * PW + y * PL + 1 + dx * 16;
-        for (let lx = lx0; lx <= lx1; lx++) { data[dst + lx] = nd[src + lx]; light[dst + lx] = nl[src + lx]; sky[dst + lx] = ns[src + lx]; tint[dst + lx] = nt[src + lx]; }
-      }
+      const copy = (nb, srcY, row) => {
+        const nd = nb.data, nl = nb.light, ns = nb.sky, nt = nb.tint;
+        for (let lz = lz0; lz <= lz1; lz++) {
+          const src = (lz << 4) | (srcY << 8), dst = (lz + 1 + dz * 16) * PW + row * PL + 1 + dx * 16;
+          for (let lx = lx0; lx <= lx1; lx++) { data[dst + lx] = nd[src + lx]; light[dst + lx] = nl[src + lx]; sky[dst + lx] = ns[src + lx]; tint[dst + lx] = nt[src + lx]; }
+        }
+      };
+      const nb = dx || dz ? same.get(k + kOff) : c;
+      if (nb) for (let y = 0; y < ny; y++) copy(nb, y, y + 1);
+      const ob = (lo || hi) && other.get(k + oOff);
+      if (ob) { if (lo) copy(ob, H - 1, 0); else copy(ob, 0, ny + 1); }
     }
+    // (Cb1) a chunk of the world in a deep world, with the deep layer under it not loaded: a black floor at y -1,
+    // so a shaft dug through y 0 shows black, not sky, until the deep layer is there
+    const floor = !deep && !lo && MIN_Y < 0;
+    if (floor) data.fill(STONE, 0, PL);
     const wheels = [], x0 = c.cx * CHUNK - 1, z0 = c.cz * CHUNK - 1;
     for (const [k, id] of this.wheelWater) {
-      const x = k % S1, z = Math.floor(k / S1) % S1, y = Math.floor(k / S2);
-      if (x >= x0 && z >= z0 && x < x0 + PW && z < z0 + PW && y < ny) wheels.push(x - x0 + (z - z0) * PW + y * PL, id);
+      const x = k % S1, z = Math.floor(k / S1) % S1, y = unpackY(k) - c.y0;
+      if (x >= x0 && z >= z0 && x < x0 + PW && z < z0 + PW && y >= -1 && y <= ny) wheels.push(x - x0 + (z - z0) * PW + (y + 1) * PL, id);
     }
-    return { cx: c.cx, cz: c.cz, top: c.top, ny, data, light, sky, tint, wheels };
+    return { cx: c.cx, cz: c.cz, top: c.top, ny, lo: lo || floor ? 1 : 0, floor: floor ? 1 : 0, hi: hi ? 1 : 0, cap: deep && !hi ? 1 : 0, data, light, sky, tint, wheels };
   }
 
   // Voxel DDA raycast. Returns { x, y, z, id, nx, ny, nz, t } for the first solid block hit (water is ignored);

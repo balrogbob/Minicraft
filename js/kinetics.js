@@ -109,9 +109,9 @@ export class Kinetics {
   solve(world) {
     world.machinesChanged = false;
     const nodes = new Map();
-    for (const c of world.chunks.values()) {
+    for (const c of world.allChunks()) {
       for (const li of c.machines) {
-        const x = c.cx * CHUNK + (li & 15), z = c.cz * CHUNK + ((li >> 4) & 15), y = li >> 8;
+        const x = c.cx * CHUNK + (li & 15), z = c.cz * CHUNK + ((li >> 4) & 15), y = (li >> 8) + c.y0;
         const id = c.data[li];
         const def = BLOCKS[id];
         if (def.kinetic) nodes.set(key(x, y, z), { x, y, z, id, ...def.kinetic, speed: 0, rel: null, net: null });
@@ -126,15 +126,15 @@ export class Kinetics {
     // drive belts whose parts are gone come off
     const linked = new Map();
     this.belts = this.belts.filter(([p, q]) => {
-      const [px, , pz] = p.split(',').map(Number), [qx, , qz] = q.split(',').map(Number);
-      if (!world.chunkAt(px, pz) || !world.chunkAt(qx, qz)) return true; // (can't tell yet)
+      const [px, py, pz] = p.split(',').map(Number), [qx, qy, qz] = q.split(',').map(Number);
+      if (!world.chunkAt(px, pz, py) || !world.chunkAt(qx, qz, qy)) return true; // (can't tell yet)
       const n = nodes.get(p), m = nodes.get(q);
       if (!n || !m || n.axis !== m.axis || n.axis < 0 || n.part === 'machine' || m.part === 'machine') { this.dropped.push(p.split(',').map(Number)); return false; }
       linked.set(p, [...(linked.get(p) ?? []), m]);
       linked.set(q, [...(linked.get(q) ?? []), n]);
       return true;
     });
-    for (const k of this.fly.keys()) if (nodes.get(k)?.part !== 'flywheel' && world.chunkAt(+k.split(',')[0], +k.split(',')[2])) this.fly.delete(k);
+    for (const k of this.fly.keys()) if (nodes.get(k)?.part !== 'flywheel' && world.chunkAt(+k.split(',')[0], +k.split(',')[2], +k.split(',')[1])) this.fly.delete(k);
     // a steam engine is a hub like a gearbox: every face drives a shaft or gear pointing into it
     const hub = (m) => m.part === 'gearbox' || m.part === 'engine';
     const open = (m) => m && m.part !== 'machine' && !(m.part === 'clutch' && !m.engaged);

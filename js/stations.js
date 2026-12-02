@@ -391,8 +391,8 @@ export class Stations {
   tick(dt, world, setLit, powerAt = () => 0, boostAt = () => 1, recipeAt = () => null) {
     for (const [k, st] of this.map) {
       const [x, y, z] = k.split(',').map(Number);
-      if (!world.chunkAt(x, z)) continue;
-      if (this.owns && !this.owns(x, z)) continue; // (v39: in multiplayer, the nearest player's game runs it)
+      if (!world.chunkAt(x, z, y)) continue;
+      if (this.owns && !this.owns(x, z, y)) continue; // (v39: in multiplayer, the nearest player's game runs it)
       const id = world.get(x, y, z);
       if (stationKind(id) !== st.kind) { this.map.delete(k); continue; }
       const K = STATION_KINDS[st.kind];

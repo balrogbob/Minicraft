@@ -25,7 +25,7 @@ const MAX_EDITS = 2_000_000;
 const WORLD_H = 256; // (above the game's world height; the game ignores anything out of range)
 
 // ---------- the world: seed + block edits ----------
-let world = { seed: Number.isFinite(+process.env.SEED) && process.env.SEED !== undefined ? +process.env.SEED | 0 : (Math.random() * 2 ** 31) | 0, id: crypto.randomBytes(6).toString('hex'), tall: true, villages: 2, biomes: 2, isles: 1, sea: 1, edits: {} }; // (tall: a v43 world; older saved ones stay classic. villages: 2, a v50 world; biomes: 2, with the new lands; isles: 1, with isles at sea; sea: 1, with the great sea)
+let world = { seed: Number.isFinite(+process.env.SEED) && process.env.SEED !== undefined ? +process.env.SEED | 0 : (Math.random() * 2 ** 31) | 0, id: crypto.randomBytes(6).toString('hex'), tall: true, villages: 2, biomes: 2, isles: 1, sea: 1, deep: 1, edits: {} }; // (tall: a v43 world; older saved ones stay classic. villages: 2, a v50 world; biomes: 2, with the new lands; isles: 1, with isles at sea; sea: 1, with the great sea; deep: 1, with the deep layer under it)
 try {
   const saved = JSON.parse(fs.readFileSync(DATA, 'utf8'));
   if (Number.isFinite(saved.seed) && saved.edits && typeof saved.edits === 'object') world = { ...saved, seed: saved.seed, id: saved.id || world.id, tall: !!saved.tall, edits: saved.edits };
@@ -181,14 +181,14 @@ function handle(id, me, m) {
       me.look = cleanLook(m.look);
       const edits = Object.entries(world.edits).map(([k, v]) => { const [x, y, z] = k.split(',').map(Number); return [x, y, z, v]; });
       if (!hostId) hostId = id;
-      me.ws.send({ t: 'welcome', id, host: hostId, pvp: !!world.pvp, clock: world.clock ?? null, kv: world.kv, seed: world.seed, tall: !!world.tall, villages: world.villages === 2 ? 2 : 1, biomes: world.biomes === 2 ? 2 : 0, isles: world.isles === 1 ? 1 : 0, sea: world.sea === 1 ? 1 : 0, world: world.id, edits, drops: (cleanDrops(), [...drops.values()]), players: [...players].filter(([pid, p]) => pid !== id && p.hello).map(([pid, p]) => ({ id: pid, name: p.name, look: p.look, state: p.state })) });
+      me.ws.send({ t: 'welcome', id, host: hostId, pvp: !!world.pvp, clock: world.clock ?? null, kv: world.kv, seed: world.seed, tall: !!world.tall, villages: world.villages === 2 ? 2 : 1, biomes: world.biomes === 2 ? 2 : 0, isles: world.isles === 1 ? 1 : 0, sea: world.sea === 1 ? 1 : 0, deep: world.deep === 1 ? 1 : 0, world: world.id, edits, drops: (cleanDrops(), [...drops.values()]), players: [...players].filter(([pid, p]) => pid !== id && p.hello).map(([pid, p]) => ({ id: pid, name: p.name, look: p.look, state: p.state })) });
       others(id, { t: 'join', id, name: me.name, look: me.look });
       console.log(`${me.name} joined (${players.size} playing)`);
       break;
     }
     case 'move': {
       if (!me.hello || !Array.isArray(m.p)) return;
-      const x = num(m.p[0], -1e6, 1e6), y = num(m.p[1], -64, 512), z = num(m.p[2], -1e6, 1e6);
+      const x = num(m.p[0], -1e6, 1e6), y = num(m.p[1], -200, 512), z = num(m.p[2], -1e6, 1e6);
       if (x === null || y === null || z === null) return;
       me.state = { p: [x, y, z], yaw: num(m.yaw, -1e4, 1e4) ?? 0, pitch: num(m.pitch, -2, 2) ?? 0, held: m.held | 0, sw: !!m.sw, sp: num(m.sp, 0, 50) ?? 0, g: !!m.g, ...(m.gl ? { gl: true } : {}) };
       others(id, { t: 'move', id, ...me.state });
@@ -197,7 +197,7 @@ function handle(id, me, m) {
     case 'block': {
       if (!me.hello) return;
       const x = m.x | 0, y = m.y | 0, z = m.z | 0, b = m.id | 0;
-      if (y < 0 || y >= WORLD_H || Math.abs(x) > 1e6 || Math.abs(z) > 1e6 || b < 0 || b > 65535) return;
+      if (y < (world.deep === 1 ? -128 : 0) || y >= WORLD_H || Math.abs(x) > 1e6 || Math.abs(z) > 1e6 || b < 0 || b > 65535) return;
       const k = `${x},${y},${z}`;
       if (!(k in world.edits)) { if (editCount >= MAX_EDITS) return; editCount++; }
       world.edits[k] = b; dirty = true;

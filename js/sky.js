@@ -191,6 +191,13 @@ export class Sky {
       }
     }
 
+    // (Cb1) the deep layer: no sky down there, so the view fades to black (and unloaded chunks show black, not sky)
+    const vk = this.voidK ?? 0;
+    if (vk > 0) {
+      this.scene.fog.color.multiplyScalar(1 - vk);
+      this.scene.background = this.scene.fog.color.clone();
+    }
+
     const lin = Math.pow(light, 2.2) * 0.85 + 0.15 * light; // keep nights dark but readable
     dayUniform.value = lin;
 
@@ -206,13 +213,14 @@ export class Sky {
     this.stars.rotation.z = a;
     const night = Math.max(0, Math.min(1, (0.3 - light) / 0.08 + 0.1));
     this.stars.material.opacity = underwater ? 0 : night * (1 - (w.overcast ?? 0));
-    this.sun.visible = this.moon.visible = (w.overcast ?? 0) < 0.6;
+    this.sun.visible = this.moon.visible = (w.overcast ?? 0) < 0.6 && vk < 0.5;
+    if (vk >= 0.5) this.stars.material.opacity = 0;
 
     // clouds: white by day, warm at sunrise and sunset, dim at night, grey and thicker when it's overcast
     const oc = w.overcast ?? 0;
     this.cloudDrift += dt * (0.8 + 1.6 * oc); // (blocks a second, east: faster in a storm)
     const cl = this.clouds, tex = cl.material.map, span = CLOUD_N * CLOUD_PX;
-    cl.visible = !underwater && (this.mistLevel ?? 0) < 0.3;
+    cl.visible = !underwater && (this.mistLevel ?? 0) < 0.3 && vk < 0.5;
     cl.position.set(camPos.x, CLOUD_Y, camPos.z);
     tex.offset.set((camPos.x - this.cloudDrift - CLOUD_SIZE / 2) / span, -(camPos.z + CLOUD_SIZE / 2) / span);
     const warm = Math.max(0, 1 - Math.abs(light - 0.6) / 0.25) * (light < 0.95 ? 1 : 0);

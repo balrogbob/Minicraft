@@ -17,6 +17,7 @@ import {
   CORAL, CORAL_FAN, SEA_GRASS, KELP,
   TERRACOTTA, TERRA_COL, MUD, DRY_GRASS, RED_SAND, CATTAIL, FERN, TOADSTOOL, DRY_BUSH, DRY_TUFT, HANGING_MOSS, LILY_PAD,
   PALM_FRONDS, PALM_CROWN, OYSTER_BED, LANTERN, BED, BED_FOOT,
+  IRON_ORE, GOLD_ORE, SILVER_ORE, SULPHUR_ORE,
 } from './blocks.js';
 import { planVillage, stampVillage, villageCovers, fitSize, SIZE_ORDER, SIZE_CHANCE, VILLAGE_SIZES } from './villages.js';
 
@@ -31,7 +32,7 @@ export let TALL = false, DEEP = 0, SEA_LEVEL = 24, SNOW_LINE = 46;
 let LAVA_LEVEL = 6; // deep cave floors at or below this height are flooded with lava
 let CAVE_LAKE_LEVEL = 13; // in some cave systems, everything up to here is flooded with water
 export function setTerrainProfile(tall) {
-  TALL = !!tall; DEEP = TALL ? DEEP_TALL : 0;
+  TALL = !!tall; DEEP = TALL ? DEEP_TALL : 0; MIN_Y = 0; // (next Cb: until the world says it has its deep layer)
   SEA_LEVEL = 24 + DEEP; SNOW_LINE = TALL ? 92 : 46;
   LAVA_LEVEL = TALL ? 8 : 6; CAVE_LAKE_LEVEL = TALL ? 22 : 13;
 }
@@ -45,6 +46,13 @@ export const CHUNK_VOLUME = CHUNK * CHUNK * H;
 
 // index of a block inside its chunk's arrays
 export const localIndex = (x, y, z) => (x & 15) | ((z & 15) << 4) | (y << 8);
+// (next Cb) the same from a world y, which may be in the deep layer (-128..-1: that chunk's layers 0..127)
+export const cellIndex = (x, y, z) => (x & 15) | ((z & 15) << 4) | ((y & 127) << 8);
+// (next Cb) The deep layer: in worlds made since, a second layer of chunks lies under the first, from y = -128 to
+// -1 (with the bedrock at its bottom, and plain stone at y = 0 above it). MIN_Y is the bottom of the world.
+export const DEEP_Y = -128;
+export const DEEP_KEY = 1 << 20; // a deep chunk's key: its column's chunk key plus this (see world.js)
+export let MIN_Y = 0;
 
 export function mulberry32(a) {
   return function () {
@@ -138,6 +146,8 @@ const TREE_SHARE = { forest: 4, swamp: 1.6, steppe: 0.3, isle: 0.45 }; // (gaps 
 const MARGIN = 4; // (gaps A: 4, for the wider trees of the new lands)
 // Pockets of gravel in the rock are rolled after the ores (so they didn't move any ore).
 const VEIN_KINDS = [...ORES, { id: GRAVEL, y: [4, 52], chance: 0.02, big: true }];
+const DEEP_CAVE = 0.012, DEEP_LAVA = 9; // (next Cb) how wide the deep layer's caves are, and the local layer its lava fills up to
+const DEEP_ORES = [[IRON_ORE, 0.03], [GOLD_ORE, 0.025], [SILVER_ORE, 0.025], [TUNGSTEN_ORE, 0.04], [URANIUM_ORE, 0.02], [SULPHUR_ORE, 0.02], [COAL_ORE, 0.03]];
 const DUNGEON_CHANCE = 0.025; // chunks with a dungeon room deep underground
 const LAIR_CHANCE = { tomb: 0.03, crypt: 0.03, fortress: 0.012 }; // chunks with a desert tomb, ice crypt or deep fortress
 const COCOA_TREE_CHANCE = 0.18; // (v33) trees in cocoa land that are cocoa trees
@@ -206,6 +216,17 @@ export class Generator {
     this.seaLayout = 1;
     this.seaSide = Math.floor(hash3(seed ^ 0x5ea51de, 1, 2, 3) * 4); // 0 west, 1 east, 2 north, 3 south
     this.isles = new Map(); // isle region key -> isle (or null)
+    // (next Cb) the deep layer under the world (see DEEP_Y). 1: there is one; 0: none (an older world, whose
+    // bottom is bedrock at y = 0). Classic (short) worlds never have one.
+    this.deepLayout = 0;
+    const rd = mulberry32(seed ^ 0x0dee9cae);
+    this.d1 = makePerlin3(rd); this.d2 = makePerlin3(rd); // (next Cb: the deep layer's caves, from their own noise)
+  }
+
+  // (next Cb) Whether the world has its deep layer: before any chunk is made.
+  setDeepLayout(layout) {
+    this.deepLayout = layout === 1 && TALL ? 1 : 0;
+    MIN_Y = this.deepLayout ? DEEP_Y : 0;
   }
 
   // (next Ca) Whether the world has its great sea (see seaLayout): before any chunk is made.
@@ -473,7 +494,7 @@ export class Generator {
       const band = land === 'canyon' ? Math.floor(this.mesa(x / 40 + 90, z / 40, 1) * 3) : 0; // (the bands wander up and down a little)
       for (let y = 0; y <= h; y++) {
         let id;
-        if (y === 0) id = BEDROCK;
+        if (y === 0) id = this.deepLayout ? STONE : BEDROCK; // (next Cb: the deep layer's bedrock is at its own bottom)
         else if (y < h - 3) {
           id = y < h - 5 && hash3(this.seed, x, y, z) < 0.012 ? COAL_ORE : STONE;
           if (id === STONE && y < h - 4) id = oreAt(x, y, z, lx, lz) || STONE;
@@ -487,7 +508,7 @@ export class Generator {
         else if (biome === 'desert') id = y === h - 3 ? SANDSTONE : SAND;
         else if (y < h) id = DIRT;
         else id = h >= SNOW_LINE ? SNOW : biome === 'tundra' ? SNOW_GRASS : land === 'steppe' ? DRY_GRASS : GRASS;
-        if (y > 0 && this.caveAt(x, y, z, hAt)) id = lake && y <= CAVE_LAKE_LEVEL ? WATER : y <= LAVA_LEVEL ? LAVA : AIR;
+        if (y > 0 && this.caveAt(x, y, z, hAt)) id = lake && y <= CAVE_LAKE_LEVEL ? WATER : y <= LAVA_LEVEL && !this.deepLayout ? LAVA : AIR; // (next Cb: the lava is down in the deep)
         data[localIndex(lx, y, lz)] = id;
       }
       for (let y = h + 1; y <= SEA_LEVEL; y++) data[localIndex(lx, y, lz)] = biome === 'tundra' && y === SEA_LEVEL ? ICE : WATER;
@@ -657,6 +678,45 @@ export class Generator {
     this.temple(data, cx, cz);
     this.island(data, cx, cz);
     this.isle(data, cx, cz, hAt);
+    return data;
+  }
+
+  // (next Cb) A chunk of the deep layer, from y = -128 (its local layer 0) to -1: bedrock at the bottom, deep stone
+  // with wide winding caves (lava pools in their lowest parts, and glowcaps here and there), and veins of the
+  // deepest ores. Everything here comes from its own noise and hashes, so it never changes the world above.
+  generateDeep(cx, cz) {
+    const data = new Uint16Array(CHUNK_VOLUME), x0 = cx * CHUNK, z0 = cz * CHUNK, seed = this.seed ^ 0x0dee9cae;
+    const S = 1 / 34, SY = 1 / 18;
+    for (let lz = 0; lz < CHUNK; lz++) for (let lx = 0; lx < CHUNK; lx++) {
+      const x = x0 + lx, z = z0 + lz;
+      for (let ly = 0; ly < H; ly++) {
+        let id = STONE;
+        if (ly === 0 || (ly <= 2 && hash3(seed, x, ly, z) < (ly === 1 ? 0.6 : 0.25))) id = BEDROCK;
+        else if (ly >= 4 && ly <= H - 4) {
+          const a = this.d1(x * S, ly * SY, z * S), b = this.d2(x * S + 31.7, ly * SY, z * S + 17.3);
+          if (a * a + b * b < DEEP_CAVE) id = ly <= DEEP_LAVA ? LAVA : AIR;
+        }
+        data[localIndex(lx, ly, lz)] = id;
+      }
+    }
+    // veins of deep ore: at most one small blob in each 4x4x4 cell of stone
+    for (let gy = 1; gy < H / 4 - 1; gy++) for (let gz = 0; gz < 4; gz++) for (let gx = 0; gx < 4; gx++) {
+      const wx = cx * 4 + gx, wz = cz * 4 + gz, roll = hash3(seed ^ 0x51ed, wx, gy, wz);
+      let acc = 0, ore = 0;
+      for (const [id, chance] of DEEP_ORES) { acc += chance; if (roll < acc) { ore = id; break; } }
+      if (!ore) continue;
+      const h = (k) => hash3(seed ^ k, wx, gy, wz), r = 0.9 + h(0x3c6e) * 0.8, r2 = r * r;
+      const ox = gx * 4 + 1 + h(0x1f83) * 2, oy = gy * 4 + 1 + h(0x5be0) * 2, oz = gz * 4 + 1 + h(0x6a09) * 2;
+      for (let ly = gy * 4; ly < gy * 4 + 4; ly++) for (let lz = gz * 4; lz < gz * 4 + 4; lz++) for (let lx = gx * 4; lx < gx * 4 + 4; lx++) {
+        const i = localIndex(lx, ly, lz), dx = lx + 0.5 - ox, dy = ly + 0.5 - oy, dz = lz + 0.5 - oz;
+        if (data[i] === STONE && dx * dx + dy * dy + dz * dz <= r2) data[i] = ore;
+      }
+    }
+    // glowcaps on some cave floors, so the deep isn't all dark
+    for (let lz = 0; lz < CHUNK; lz++) for (let lx = 0; lx < CHUNK; lx++) for (let ly = DEEP_LAVA + 1; ly < H - 4; ly++) {
+      const i = localIndex(lx, ly, lz);
+      if (data[i] === AIR && data[i - 256] === STONE && hash3(seed ^ 0x2f1e, x0 + lx, ly, z0 + lz) < 0.035) data[i] = GLOW_MUSHROOM;
+    }
     return data;
   }
 
