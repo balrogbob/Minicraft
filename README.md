@@ -10,7 +10,7 @@ image or audio files.
 
 ## Contents
 
-- [Running it](#running-it) ([fancy graphics](#fancy-graphics), [playing together](#playing-together))
+- [Running it](#running-it) ([fancy graphics](#fancy-graphics), [playing together](#playing-together), [running a server](#running-a-server))
 - [Controls](#controls) ([accessibility](#accessibility))
 - [Getting started](#getting-started)
 - [Basics](#basics)
@@ -184,9 +184,10 @@ server's world in a place of its own: your own worlds are left as they are, and 
 Everyone sees everyone else's character, with their name above it, walking, swimming and holding what they
 hold, and every block anyone places or breaks. Press **T** (or 💬) to chat.
 
-The host can switch **PvP** on in the Multiplayer window (it's off to start with): then players can hit each
-other with whatever they hold, as they would a creature, through each other's armour and shields, and a
-beating is announced in the chat. The server keeps the choice with its world.
+The host (or, on a server with operators, an operator) can switch **PvP** on in the Multiplayer window (it's
+off to start with): then players can hit each other with whatever they hold, as they would a creature, through
+each other's armour and shields, and a beating is announced in the chat. The server keeps the choice with its
+world.
 
 Options: `PORT=9000` (the port), `SEED=1234` (the world's seed, for a new world), `DATA=path/world.json`
 (where the world is kept; `server/world.json` by default), `MAX_PLAYERS=16`. The server saves every half
@@ -216,6 +217,60 @@ What's shared:
 
 Still each player's own: your inventory, health and hunger, your pets' saved state, and things riding conveyor
 belts (only the game that runs that part of the world sees those).
+
+### Running a server
+
+A server open to more than a few friends needs someone to look after it. The server has **operators** (ops) for
+that, and a few settings to keep it the way you want:
+
+```sh
+PASSWORD=sesame OPS=Alex,Sam MOTD="Welcome! Be kind." node server/server.js
+```
+
+- **A password**: everyone types it into the Multiplayer window's **Password** box to join (the game remembers
+  it). After five wrong tries from one address, that address waits ten minutes.
+- **Operators** can do everything below. Name them with `OPS` the first time, by typing `op <name>` into the
+  server's own window, or an operator can make another with `/op <name>`.
+- **Names belong to their players.** Each game has a key of its own, and the first game to join under a name
+  keeps it: nobody else can join as that player (or as an operator) from another game. Someone playing from a
+  new device asks an operator to `/forget <name>`, then joins as before.
+- **A whitelist**: with it on, only the players on it (and operators) can join. Turning it on adds everyone
+  playing at the time.
+
+Operators type commands into the chat (they start with `/`); the same commands, without the `/`, can be typed
+into the server's own window, where you're the operator. Everyone can use `/help` (what you can do), `/who`
+(who's playing), `/msg <name> <words>` (say something to just one player) and `/me <action>`.
+
+| Command | What it does |
+|---|---|
+| `/kick <name> [reason]` | Sends a player off the server (they can come back) |
+| `/ban <name> [30m, 2h or 3d] [reason]` | Keeps a player out, for good or for a while. `/unban <name>`, `/bans` |
+| `/mute <name> [time]` | Stops a player chatting, for good or for a while. `/unmute <name>` |
+| `/op <name>`, `/deop <name>` | Makes a player an operator, or stops them being one. `/ops` lists them |
+| `/whitelist on`, `off`, `add <name>`, `remove <name>`, `list` | The whitelist |
+| `/tp <name>` | Takes you to a player. `/tp <name> <to name>` moves one player to another; `/tp [name] <x> <y> <z>` to a place |
+| `/time day`, `noon`, `dusk`, `night`, `midnight`, `dawn` | Sets the time of day for everyone |
+| `/weather clear`, `rain`, `storm` | Sets the weather for everyone |
+| `/pvp on`, `off` | Lets players hurt each other, or stops it |
+| `/protect add <name> <radius>` | Protects a circle round where you stand, from the bottom of the world to the top (in the server window, give its middle too: `protect add spawn 50 0 0`). `/protect remove <name>`, `/protect list` |
+| `/protect allow <area> <player>` | Lets a player build in a protected area. `/protect disallow <area> <player>` |
+| `/say <words>` | Speaks as the server |
+| `/motd <words>` | The welcome message each player sees when they join (`/motd off` for none) |
+| `/password <new>` | Changes the password (`/password off` for none) |
+| `/forget <name>` | Frees a name for someone playing from a new device |
+| `/save` | Saves the world now |
+
+In a **protected area**, only operators and the players allowed in can place or break blocks; everyone else can
+still open its doors and gates, pull its levers and use its chests and machines. (A protected area is kept by
+everyone's game and checked by the server too. A changed copy of the game could still slip something past the
+server, so give the people you trust a place of their own.)
+
+As an operator, the Multiplayer window has a row for each player, with **Go to**, **Bring**, **Mute**, **Kick**,
+**Ban** and **Make op** (the last three ask once more), and buttons for day, night, clear skies and rain.
+
+The admin settings are kept next to the world in `server/world.admin.json` (or `ADMIN=path`), which is never
+sent to players; it holds only a scrambled form (a hash) of each player's key. Everything operators do is written
+to `server/world.admin.log`.
 
 ### Gamepad
 
@@ -2307,6 +2362,15 @@ guide to how everything works.
 
 ## Version history
 
+- **Server admin**: a password to join, **operators**, names that stay with their players, a **whitelist**,
+  **kick**, **ban** (for good or for a while), **mute**, **protected areas**, `/tp`, `/time`, `/weather`, `/pvp`,
+  a welcome message, commands typed into the server's window, and a log of what operators do. See
+  [Running a server](#running-a-server).
+- **Accessibility and a guided start**: sound captions, colour-blind friendly colours, three text sizes, hold or
+  toggle for sprint and sneak, and a card that walks new players through their first ten minutes. See
+  [Accessibility](#accessibility) and [Getting started](#getting-started).
+- **The deep**: a whole layer of world under the old bedrock, with 90-block caverns, moss and glowing fungus,
+  cobalt, lost halls and the creatures that live down there. See [The deep layer](#the-deep-layer).
 - **Sea voyages**: a **great sea** along one side of every new world, with large islands and their villages;
   **isles** out at sea (harbours with a harbourmaster, castaways' camps, and treasure isles
   with a chest buried under an X), **palm trees** and coconuts, **oyster beds** and pearls, **sea charts**, a
@@ -2472,7 +2536,8 @@ guide to how everything works.
 | `js/held.js` | What you hold: blocks and items as solid shapes, your arm (first person) and your character (third person, and other players) |
 | `js/ripples.js` | Rings, wakes and spray on the water |
 | `js/net.js` | Multiplayer: talking to the server and showing the other players |
-| `server/server.js` | The multiplayer server (Node.js, no packages): serves the game and keeps the shared world |
+| `server/server.js` | The multiplayer server (Node.js, no packages): serves the game and keeps the shared world, its admin settings and commands |
+| `js/admin.js` | Rules the server and the game share: protected areas, what counts as using a block, ban and mute times |
 | `js/player.js` | Player physics, collision (with half-height blocks and stepping up stairs) and swimming |
 | `js/mobs.js` | Animals, pets, the trader, night creatures and the Mossback King: box models, behaviour and hunting, physics, spawning, difficulty |
 | `js/arrows.js` | Arrows and thorns: flight, hits, sticking in blocks, pick-up |

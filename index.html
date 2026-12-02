@@ -277,11 +277,13 @@
           <p class="hint">Play together in a world kept on a Minicraft server. To run one, start <b>node server/server.js</b> in the game's folder; friends open the address it shows. Your own worlds stay as they are.</p>
           <label class="field"><span>Server</span> <input id="mp-url" type="text" autocomplete="off" spellcheck="false" /></label>
           <label class="field"><span>Your name</span> <input id="mp-name" type="text" maxlength="20" autocomplete="off" /></label>
+          <label class="field"><span>Password</span> <input id="mp-pass" type="password" maxlength="64" autocomplete="off" placeholder="only if the server has one" /></label>
           <button class="btn wide" id="btn-mp-join">Join</button>
           <button class="btn wide hidden" id="btn-mp-leave">Leave (back to your own world)</button>
           <button class="btn wide hidden" id="btn-mp-pvp">PvP: off</button>
           <p class="hint" id="mp-status">Not connected</p>
           <p class="hint" id="mp-players"></p>
+          <div id="mp-admin" class="hidden"></div>
         </div>
       </div>
     </div>
