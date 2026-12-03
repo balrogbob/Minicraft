@@ -9037,7 +9037,7 @@ function tickHerd(m, j, dt) {
     j.animal = a; j.at = 25;
   }
   const dx = a.pos.x - player.pos.x, dz = a.pos.z - player.pos.z, dp = Math.hypot(dx, dz) || 1;
-  if (dp < 5) { j.done++; j.herded.add(a); a.drive = null; j.animal = null; trainWolf(m, 'herd', 1); return; }
+  if (dp < 5) { j.done++; j.herded.add(a); a.drive = null; a.brisk = false; a.state = 'idle'; a.timer = 6 + Math.random() * 4; j.animal = null; trainWolf(m, 'herd', 1); return; } // (it settles there a while)
   // get round behind it (away from you, swinging wide rather than barging into it), then push it your way
   const ux = dx / dp, uz = dz / dp, wx = m.pos.x - a.pos.x, wz = m.pos.z - a.pos.z;
   const along = wx * ux + wz * uz, side = wx * uz - wz * ux >= 0 ? 1 : -1;
