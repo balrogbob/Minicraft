@@ -1371,8 +1371,8 @@ const toolType = (id) => ITEMS[id]?.tool?.type;
 export const ENCHANTS = {
   swift: { name: 'Swift', about: 'digs 40% faster', on: (id) => ['pick', 'axe', 'shovel'].includes(toolType(id)), cost: [[CRYSTAL_SHARD, 4]] },
   sturdy: { name: 'Sturdy', about: 'wears half as fast', on: (id) => maxWear(id) > 0, cost: [[CRYSTAL_SHARD, 4], [GOLD_INGOT, 1]] },
-  keen: { name: 'Keen', about: 'hits 3 harder', on: (id) => ['sword', 'axe'].includes(toolType(id)), cost: [[CRYSTAL_SHARD, 6], [SUN_SCARAB, 1]] },
-  flame: { name: 'Flame', about: 'sets creatures alight', on: (id) => ['sword', 'axe'].includes(toolType(id)), cost: [[CRYSTAL_SHARD, 6], [EMBER_CORE, 1]] },
+  keen: { name: 'Keen', about: 'hits 3 harder', on: (id) => ['sword', 'axe', 'spear'].includes(toolType(id)), cost: [[CRYSTAL_SHARD, 6], [SUN_SCARAB, 1]] },
+  flame: { name: 'Flame', about: 'sets creatures alight', on: (id) => ['sword', 'axe', 'spear'].includes(toolType(id)), cost: [[CRYSTAL_SHARD, 6], [EMBER_CORE, 1]] },
   warmth: { name: 'Warmth', about: 'keeps out the cold', on: (id) => { const p = ITEMS[id]?.armour?.piece; return p !== undefined && p < 4; }, cost: [[CRYSTAL_SHARD, 4], [FROST_HEART, 1]] },
 };
 export const hasEnch = (slot, e) => !!slot?.ench?.includes(e);
@@ -3923,4 +3923,22 @@ RECIPES.push(
   { out: [WAYGATE, 1], in: [[BRICKS, 6], [CRYSTAL_SHARD, 2], [OBSIDIAN, 1]], table: true },
   // (only shown, and only made, once you know the old ways)
   { out: [PORTAL_KEY, 1], in: [[GOLD_INGOT, 2], [CRYSTAL_SHARD, 2], [PEARL, 1]], table: true, secret: 'oldways' },
+);
+
+// ---------- (E5) combat depth ----------
+// A spear jabs further than a sword reaches, and can be thrown (hold to draw back, let go to throw); a thrown
+// spear sticks where it lands, to be picked up again. A crossbow is wound once (it takes an arrow then) and stays
+// loaded until you shoot: its bolt flies flat and fast, and goes straight through a bulwark's slab.
+export const FLINT_SPEAR = 3419, IRON_SPEAR = 3420, CROSSBOW = 3421;
+ITEMS[FLINT_SPEAR] = { name: 'Flint Spear', tool: { type: 'spear', speed: 1, tier: 0, damage: 6 }, throwDmg: 7, wearMax: 90, repair: FLINT,
+  about: 'jab from further off than a sword reaches, or hold to draw back and let go to throw it' };
+ITEMS[IRON_SPEAR] = { name: 'Iron Spear', tool: { type: 'spear', speed: 1, tier: 0, damage: 9 }, throwDmg: 11, wearMax: 260, repair: IRON_INGOT,
+  about: 'jab from further off than a sword reaches, or hold to draw back and let go to throw it' };
+ITEMS[CROSSBOW] = { name: 'Crossbow', stack: 1, wearMax: 300, repair: IRON_INGOT,
+  about: 'hold to wind it (it takes an arrow), then tap to shoot. The bolt flies flat and goes through shields' };
+export const isSpear = (id) => ITEMS[id]?.tool?.type === 'spear';
+RECIPES.push(
+  { out: [FLINT_SPEAR, 1], in: [[STICK, 2], [FLINT, 2]], table: true },
+  { out: [IRON_SPEAR, 1], in: [[STICK, 2], [IRON_INGOT, 2]], table: true, metal: IRON_INGOT },
+  { out: [CROSSBOW, 1], in: [[PLANKS, 3], [STRING, 2], [IRON_INGOT, 1], [STICK, 1]], table: true, metal: IRON_INGOT },
 );

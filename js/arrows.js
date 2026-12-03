@@ -53,6 +53,12 @@ export class ArrowManager {
     ];
     // silver arrows: the same, with a bright silver head
     this.silverParts = [this.parts[0], shadedBox([0.09, 0.09, 0.12], 0xf0f2fa, [0, 0, 0.36]), this.parts[2], this.parts[3]];
+    // (E5) a thrown spear: a long shaft with a leaf-shaped head (flint or iron)
+    const shaft = shadedBox([0.06, 0.06, 1.5], 0x8a6238, [0, 0, -0.1]);
+    this.spearParts = {
+      flint: [shaft, shadedBox([0.12, 0.05, 0.26], 0x50525c, [0, 0, 0.75])],
+      iron: [shaft, shadedBox([0.12, 0.05, 0.26], 0xd0d2da, [0, 0, 0.75])],
+    };
     this.thornParts = [
       shadedBox([0.05, 0.05, 0.34], 0x6b8f2e, [0, 0, 0]),
       shadedBox([0.03, 0.03, 0.14], 0xd9d2a8, [0, 0, 0.23]),
@@ -76,6 +82,18 @@ export class ArrowManager {
     return this.launch(origin, dir, speed, { power, thorn: false, silver });
   }
 
+  // (E5) Throw a spear (the item itself, wear and all, flies and is got back where it lands). power 0..1.
+  throwSpear(origin, dir, power, item, iron) {
+    this.sound?.swish?.();
+    return this.launch(origin, dir, 10 + 16 * Math.max(0, Math.min(1, power)), { power, thorn: false, spear: item, parts: this.spearParts[iron ? 'iron' : 'flint'], gravity: 14 });
+  }
+
+  // (E5) A crossbow bolt: fast and flat.
+  shootBolt(origin, dir, silver) {
+    this.sound?.bow(1);
+    return this.launch(origin, dir, 52, { power: 1, thorn: false, silver, bolt: true, gravity: 7 });
+  }
+
   // A thornspitter's thorn: slower, and it hurts the player for `damage` if it hits.
   shootThorn(origin, dir, damage) {
     return this.launch(origin, dir, THORN_SPEED, { damage, thorn: true, gravity: THORN_GRAVITY });
@@ -84,7 +102,7 @@ export class ArrowManager {
   launch(origin, dir, speed, extra) {
     const material = new THREE.MeshBasicMaterial({ vertexColors: true });
     const group = new THREE.Group();
-    for (const g of extra.thorn ? this.thornParts : extra.silver ? this.silverParts : this.parts) group.add(new THREE.Mesh(g, material));
+    for (const g of extra.parts ?? (extra.thorn ? this.thornParts : extra.silver ? this.silverParts : this.parts)) group.add(new THREE.Mesh(g, material));
     const a = {
       pos: origin.clone().addScaledVector(dir, extra.thorn ? 0.5 : 0.6),
       vel: dir.clone().multiplyScalar(speed),
@@ -105,9 +123,10 @@ export class ArrowManager {
     if (!a.stuck) a.group.lookAt(a.pos.x + a.vel.x, a.pos.y + a.vel.y, a.pos.z + a.vel.z);
   }
 
-  // Returns the stuck arrows the player picked up this frame, as a list of item ids.
+  // Returns the stuck arrows the player picked up this frame, as a list of item ids (a spear: the item itself).
   // onHitMob(mob, arrow, fromPos): an arrow hit an animal or creature. onHitPlayer(damage): a thorn hit.
-  update(dt, { world, mobs, player, light, onHitMob, onHitPlayer }) {
+  // onSpearLost(arrow): a spear lay too long, or its chunk went away (the game drops it as a loose item).
+  update(dt, { world, mobs, player, light, onHitMob, onHitPlayer, onSpearLost }) {
     const picked = [];
     const tmp = new THREE.Vector3();
     for (let i = this.arrows.length - 1; i >= 0; i--) {
@@ -118,10 +137,10 @@ export class ArrowManager {
       } else if (a.stuck) {
         // walk over a stuck arrow to pick it up
         const d = tmp.copy(a.pos).sub(player.pos).setY(a.pos.y - (player.pos.y + 0.9)).length();
-        if (d < PICKUP_RANGE) { picked.push(a.silver ? SILVER_ARROW : ARROW); this.remove(a); this.arrows.splice(i, 1); continue; }
-        if (a.age > STUCK_SECONDS || !world.chunkAt(Math.floor(a.pos.x), Math.floor(a.pos.z), Math.floor(a.pos.y))) { this.remove(a); this.arrows.splice(i, 1); continue; }
+        if (d < PICKUP_RANGE) { picked.push(a.spear ?? (a.silver ? SILVER_ARROW : ARROW)); this.remove(a); this.arrows.splice(i, 1); continue; }
+        if (a.age > STUCK_SECONDS || !world.chunkAt(Math.floor(a.pos.x), Math.floor(a.pos.z), Math.floor(a.pos.y))) { if (a.spear) onSpearLost?.(a); this.remove(a); this.arrows.splice(i, 1); continue; }
       } else {
-        if (a.age > FLY_SECONDS) { this.remove(a); this.arrows.splice(i, 1); continue; }
+        if (a.age > FLY_SECONDS) { if (a.spear) onSpearLost?.(a); this.remove(a); this.arrows.splice(i, 1); continue; }
         // water slows arrows down a lot
         if (world.isWater(Math.floor(a.pos.x), Math.floor(a.pos.y), Math.floor(a.pos.z))) a.vel.multiplyScalar(Math.max(0, 1 - 4 * dt));
         a.vel.y -= (a.gravity ?? GRAVITY) * dt;
@@ -156,7 +175,7 @@ export class ArrowManager {
           } else {
             a.pos.addScaledVector(dir, step);
           }
-          if (a.pos.y < -10) { this.remove(a); this.arrows.splice(i, 1); continue; }
+          if (a.pos.y < (world.minY ?? 0) - 10) { if (a.spear) onSpearLost?.(a); this.remove(a); this.arrows.splice(i, 1); continue; }
         }
         this.place(a);
       }

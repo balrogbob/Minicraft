@@ -386,6 +386,17 @@ export class Sound {
       const f = hurt ? p(52, 60) : p(34, 40);
       this.voice({ from: f, to: f * 0.7, dur: hurt ? 0.5 : 1.3, vol: 0.9 * gain, freq: 180, q: 3, attack: 0.15 });
       this.noiseBurst({ type: 'lowpass', freq: 200, q: 1, dur: hurt ? 0.4 : 1, vol: 0.6 * gain }, 1, 1);
+    } else if (kind === 'hornback') { // (E5) a snort and a low bellow
+      this.noiseBurst({ type: 'bandpass', freq: 600, q: 0.8, dur: 0.25, vol: 0.4 * gain }, 1, 1);
+      const f = hurt ? p(110, 130) : p(70, 85);
+      this.voice({ from: f, to: f * 0.75, dur: hurt ? 0.3 : 0.7, vol: 0.5 * gain, freq: 500, q: 2, attack: 0.05, delay: 0.12 });
+    } else if (kind === 'bulwark') { // (E5) a hollow, knocking groan
+      const f = hurt ? p(90, 100) : p(60, 70);
+      this.voice({ type: 'triangle', from: f, to: f * 0.85, dur: hurt ? 0.3 : 0.8, vol: 0.5 * gain, freq: 300, q: 4, attack: 0.08 });
+      for (const delay of [0, 0.14]) this.voice({ type: 'square', from: 180, to: 140, dur: 0.05, vol: 0.12 * gain, freq: 600, delay });
+    } else if (kind === 'stalker') { // (E5) a low hiss and a chirring growl
+      this.noiseBurst({ type: 'highpass', freq: 3000, q: 0.8, dur: hurt ? 0.15 : 0.4, vol: 0.22 * gain }, 1, 1);
+      if (!hurt) this.voice({ type: 'sawtooth', from: p(140, 160), to: p(120, 130), dur: 0.5, vol: 0.14 * gain, freq: 900, vibrato: 18 });
     } else if (kind === 'wolf') {
       // a yip, or a short howl
       if (hurt || Math.random() < 0.6) this.voice({ type: 'triangle', from: p(700, 800), to: p(1000, 1100), dur: 0.12, vol: 0.25 * gain, freq: 2500 });

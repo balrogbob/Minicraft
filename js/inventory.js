@@ -62,7 +62,7 @@ export class Inventory {
 
   // Add a whole stack (keeping how worn it is). Returns how many did not fit.
   fitItem(s) {
-    if (!s.wear && !s.ench && !s.pack && !s.doc && !s.pat) return this.fit(s.id, s.count);
+    if (!s.wear && !s.ench && !s.pack && !s.doc && !s.pat && !s.loaded) return this.fit(s.id, s.count);
     const i = this.slots.findIndex((x) => !x);
     if (i < 0) return s.count;
     this.slots[i] = { ...s };
