@@ -98,6 +98,7 @@ import { BANNER, BANNER_STAND, BANNER_WALL, FLAG, FLAGPOLE, LOOM, isBannerBlock 
 import { WAYGATE, WAYSTONE_SHARD, PORTAL_KEY } from './blocks.js';
 import { IRON_SPEAR, CROSSBOW, isSpear } from './blocks.js';
 import { WOLF_TREAT, WHISTLE } from './blocks.js';
+import { DRY_GRASS, DRY_BUSH, DRY_TUFT, RED_SAND, TERRA_COL } from './blocks.js';
 import { cleanPat, patProp, parsePat, makePat, drawBanner, describePat, PATTERNS, MAX_LAYERS } from './heraldry.js';
 
 // v2 = the 16k x 16k streaming world (player state here, edited chunks in IndexedDB).
@@ -396,7 +397,7 @@ const net = new Net({ scene, atlas, icons: icons.canvases, ITEMS, on: {
   drop: (m) => netDrop(m), got: (u) => netGot(u), gone: (u) => netGone(u), beds: (n, of, go) => netBeds(n, of, go),
   join: (name) => addChat(null, `${name} joined`), leave: (name) => addChat(null, `${name} left`), status: (st, why) => mpStatus(st, why),
   pvp: (on, by) => { addChat(null, on ? `${by ?? 'The host'} turned PvP on: players can hurt each other` : `${by ?? 'The host'} turned PvP off`); renderMp(); },
-  hit: (m, r) => netHit(m, r), finale: (m) => netFinale(m),
+  hit: (m, r) => netHit(m, r), finale: (m) => netFinale(m), hazard: (m) => netHazard(m),
 } });
 let viewMode = 0; // 0 first person, 1 behind you, 2 facing you
 const VIEW_NAMES = ['First person', 'Third person (behind)', 'Third person (front)'];
@@ -836,7 +837,7 @@ async function startWorld(save, opts = {}) {
     const drops = dropsFor(fruit ? fruit.bare : LEAVES, 0);
     if (drops.length) giveDrops(drops);
   };
-  mobs.reset(world); bees.clear(); crows.clear(); critters.clear(); sealife.clear(); fires.clear(); hearths.clear(); smoke.clear(); fireworks.clear(); exitPhotoMode(); clearChestMark(); openGates.clear(); lockJobs.length = 0; piles.length = 0; mangers.clear(); clearRocks(); strikeIn = 20; catGiftDay = -1; bellDay = -1; villageGrowth = new Map(); shownSeason = -1;
+  mobs.reset(world); bees.clear(); crows.clear(); critters.clear(); sealife.clear(); fires.clear(); hearths.clear(); smoke.clear(); fireworks.clear(); exitPhotoMode(); clearChestMark(); openGates.clear(); lockJobs.length = 0; piles.length = 0; mangers.clear(); clearRocks(); resetHazards(); strikeIn = 20; catGiftDay = -1; bellDay = -1; villageGrowth = new Map(); shownSeason = -1;
   kinetics.clear();
   kinetics.load(save?.kinetics);
   beltStart = null;
@@ -6324,6 +6325,9 @@ updateRefillLabel();
 $('btn-refill').addEventListener('click', () => { settings.autoRefill = settings.autoRefill === false; updateRefillLabel(); saveSettings(); });
 updateWearLabel();
 $('btn-wear').addEventListener('click', () => { settings.wear = !settings.wear; updateWearLabel(); saveSettings(); });
+function updateHazardsLabel() { $('btn-hazards').textContent = `Earthquakes, floods and wildfires: ${settings.hazards === false ? 'off' : 'on'}`; } // (E7)
+updateHazardsLabel();
+$('btn-hazards').addEventListener('click', () => { settings.hazards = settings.hazards === false; updateHazardsLabel(); saveSettings(); });
 $('btn-save').addEventListener('click', () => toast(saveGame() ? 'World saved' : 'Could not save (storage unavailable)'));
 $('btn-worlds').addEventListener('click', openWorlds);
 $('btn-close-worlds').addEventListener('click', closeWorlds);
@@ -11441,9 +11445,10 @@ function tickFires(dt) {
     if (world.get(x, y, z) !== FIRE) { fires.delete(k); continue; }
     const wet = world.raining && world.skyAt(x, y + 1, z) >= MAX_LIGHT;
     const t = left - step * (wet ? 3 : 1);
-    if (t <= 0) { fires.delete(k); world.setBlock(x, y, z, AIR); continue; }
+    if (t <= 0) { fires.delete(k); world.setBlock(x, y, z, AIR); if (world.get(x, y - 1, z) === DRY_GRASS) world.setBlock(x, y - 1, z, DIRT); continue; } // (E7: scorched)
     fires.set(k, t);
     for (const [dx, dy, dz] of SIDES6) if (Math.random() < (wet ? 0.015 : 0.065) * step * 2) igniteAt(x + dx, y + dy, z + dz, true);
+    if (!wet && world.get(x, y - 1, z) === DRY_GRASS) spreadGrassFire(x, y, z, step); // (E7: a dry summer's grass burns)
     nearest = Math.min(nearest, Math.hypot(x + 0.5 - player.pos.x, y + 0.5 - player.pos.y, z + 0.5 - player.pos.z));
     // standing in it burns
     if (Math.floor(player.pos.x) === x && Math.floor(player.pos.z) === z && (Math.floor(player.pos.y) === y || Math.floor(player.pos.y + 1) === y)) damage(1, 'Burned');
@@ -11602,7 +11607,7 @@ function stepGame(now, dt) {
     world.tickPlants(dt);
     world.tickLeaves(dt);
     tickLamps(dt);
-    tickExplore(dt); tickTreasure(dt); tickQuests(dt); tickGateArrive(dt); tickDodgeButton(dt); tickAmbush(dt); tickTeams(dt); tickLocks(dt); tickPiles(dt); tickStables(dt); tickStalactites(dt); tickSnow(dt); tickVillages(dt); tickStorm(dt); tickFires(dt); tickPuzzles(dt); tickHearths(dt);
+    tickExplore(dt); tickTreasure(dt); tickQuests(dt); tickGateArrive(dt); tickDodgeButton(dt); tickAmbush(dt); tickTeams(dt); tickLocks(dt); tickPiles(dt); tickStables(dt); tickStalactites(dt); tickSnow(dt); tickVillages(dt); tickStorm(dt); tickFires(dt); tickLandHazards(dt); tickPuzzles(dt); tickHearths(dt);
     crows.update(dt, world, player.pos, {
       day: lightUniforms.uDay.value,
       eat: (x, y, z) => world.setBlock(x, y, z, WHEAT_3 - 2), // back to green shoots
@@ -11708,6 +11713,7 @@ function stepGame(now, dt) {
 
   const eye = player.eye;
   camera.position.copy(photoMode ? photoCam : eye);
+  if (quakeShake > 0 && !photoMode) camera.position.add(new THREE.Vector3((Math.random() - 0.5) * quakeShake, (Math.random() - 0.5) * quakeShake, (Math.random() - 0.5) * quakeShake)); // (E7)
   camera.rotation.set(player.pitch, player.yaw, 0);
   if (!photoMode && viewMode > 0) thirdPersonCamera(eye);
   try { updateMe(paused ? 0 : dt); } catch (err) { reportError(err); }
@@ -12209,3 +12215,233 @@ window.minicraft.isles = () => world.generator.islesNear(player.pos.x, player.po
 Object.assign(window.minicraft, { windAngle, windFrom, tickIsles, readSeaChart, isleLoot, putVehicle });
 Object.assign(window.minicraft, { trainWolf, trackTargets, startHerd, startTrack, tickWolves, blowWhistle, openWolfPanel, closeWolfPanel, renderWolfPanel, teachWolf }); // (E6)
 Object.defineProperty(window.minicraft, 'wolfAt', { get: () => wolfAt });
+
+// ---------- (E7) hazards ----------
+// The land itself can turn on you. In the red canyons the ground now and then shakes: rock breaks off the cliffs and
+// comes down, and stalactites drop in caves. After a thunderstorm rivers and lakes rise over their banks for a while,
+// washing away crops on low ground, then go down again. And in summer the dry grassland and canyons burn: a grass
+// fire starts upwind and the wind drives it on; it burns over dry grass, leaves the ground scorched, and stops at
+// bare earth, sand, stone or water (dig a firebreak). Rain puts it out. They can be switched off in the menu.
+const QUAKE_SECS = 7, QUAKE_RUMBLE = 2.5, FLOOD_SECS = 150, FLOOD_RISE = 20, FLOOD_MAX = 60;
+const CANYON_ROCK = new Set([E2_TERRACOTTA, RED_SAND, SANDSTONE, ...Array.from({ length: 10 }, (_, i) => TERRA_COL + i)]);
+const DRY_FUEL = new Set([DRY_TUFT, DRY_BUSH]);
+const hazardsOn = () => settings.hazards !== false && !creative;
+let quake = null; // { t, x, z, rockIn, near }
+let quakeShake = 0;
+let quakeIn = 360 + Math.random() * 600, wildIn = 400 + Math.random() * 600;
+let flood = null; // { t, cells: [[x, y, z]], todo: [[x, y, z]], washIn }
+let stormSeen = false;
+let wildfire = null; // { x, z, quiet }
+const hazardRocks = []; // { mesh, x, y, z, vy, id }
+const hazardRockGeo = new THREE.BoxGeometry(0.9, 0.9, 0.9);
+const hazardRockMat = new THREE.MeshLambertMaterial({ color: 0xa4583a });
+const landHere = () => world.generator.landAt?.(Math.floor(player.pos.x), Math.floor(player.pos.z));
+
+function startQuake(x = player.pos.x, z = player.pos.z, tell = true) {
+  if (quake) return false;
+  quake = { t: QUAKE_SECS + QUAKE_RUMBLE, x, z, rockIn: QUAKE_RUMBLE, near: Math.hypot(x - player.pos.x, z - player.pos.z) < 48 };
+  sound.thunder?.(0.5, false);
+  toast('The ground rumbles under your feet…', 2200);
+  if (tell && mpOn()) net.send({ t: 'hazard', k: 'quake', x, z });
+  return true;
+}
+// A block of the canyon wall that could break away: natural canyon rock at the top of a cliff (a drop beside it).
+// [y, dx, dz]: its height, and which way the drop is.
+function cliffRock(x, z) {
+  const y = topBlock(x, z);
+  if (y === null || Math.abs(y - player.pos.y) > 24 || !CANYON_ROCK.has(world.get(x, y, z))) return null;
+  for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const ny = topBlock(x + dx, z + dz); if (ny !== null && ny <= y - 3) return [y, dx, dz]; }
+  return null;
+}
+// It breaks away and tips over the edge (dx, dz), then falls.
+function dropRock(x, y, z, dx = 0, dz = 0) {
+  const id = world.get(x, y, z);
+  world.setBlock(x, y, z, AIR);
+  x += dx; z += dz;
+  const mesh = new THREE.Mesh(hazardRockGeo, hazardRockMat);
+  mesh.position.set(x + 0.5, y + 0.5, z + 0.5);
+  scene.add(mesh);
+  hazardRocks.push({ mesh, x: x + 0.5, y: y + 0.5, z: z + 0.5, vy: 0, id });
+}
+function tickQuake(dt) {
+  if (!quake) { quakeShake = Math.max(0, quakeShake - dt); return; }
+  quake.t -= dt;
+  const shaking = quake.t < QUAKE_SECS;
+  const near = Math.max(0, 1 - Math.hypot(quake.x - player.pos.x, quake.z - player.pos.z) / 64);
+  quakeShake = (shaking ? 0.16 : 0.04) * near * (0.6 + 0.4 * Math.sin(quake.t * 7));
+  if (shaking && near > 0.2) {
+    // the ground jolts you about, and the cliffs let go of their loose rock
+    if (player.onGround && Math.random() < dt * 2) { player.kx += (Math.random() - 0.5) * 3 * near; player.kz += (Math.random() - 0.5) * 3 * near; }
+    if ((quake.rockIn -= dt) <= 0) {
+      quake.rockIn = 0.25;
+      for (let i = 0; i < 6; i++) {
+        const a = Math.random() * Math.PI * 2, d = 2 + Math.random() * 14, x = Math.floor(player.pos.x + Math.cos(a) * d), z = Math.floor(player.pos.z + Math.sin(a) * d);
+        const c = world.chunkAt(x, z) ? cliffRock(x, z) : null;
+        if (c) { dropRock(x, c[0], z, c[1], c[2]); break; }
+      }
+      if (Math.random() < 0.3) sound.breakBlock('stone');
+      // and in a cave, the stalactites overhead
+      const px = Math.floor(player.pos.x), py = Math.floor(player.pos.y + 1.6), pz = Math.floor(player.pos.z);
+      for (let k = 0; k < 4; k++) {
+        const sx = px + Math.floor(Math.random() * 9) - 4, sz = pz + Math.floor(Math.random() * 9) - 4;
+        for (let y = py + 1; y < py + 12; y++) { const id = world.get(sx, y, sz); if (id === AIR) continue; if (BLOCKS[id]?.stalactite) loosenStalactite(sx, y, sz, 0.3); break; }
+      }
+    }
+  }
+  if (quake.t <= 0) {
+    if (quake.near && !dead) { toast('The shaking stops. The dust settles.', 2000); achieve('quake'); }
+    quake = null;
+  }
+}
+function tickHazardRocks(dt) {
+  for (let i = hazardRocks.length - 1; i >= 0; i--) {
+    const r = hazardRocks[i];
+    r.vy -= 22 * dt; r.y += r.vy * dt;
+    r.mesh.position.y = r.y;
+    const p = player.pos, bottom = r.y - 0.45;
+    const hit = Math.abs(p.x - r.x) < 0.8 && Math.abs(p.z - r.z) < 0.8 && bottom <= p.y + 1.8 && bottom >= p.y - 0.2;
+    const bx = Math.floor(r.x), bz = Math.floor(r.z), by = Math.floor(bottom);
+    const landed = world.isSolid(bx, by, bz) || world.isWater(bx, by, bz) || bottom < (world.minY ?? 0);
+    if (!hit && !landed) continue;
+    scene.remove(r.mesh);
+    hazardRocks.splice(i, 1);
+    if (Math.hypot(r.x - p.x, r.y - p.y, r.z - p.z) < 24) sound.breakBlock('stone');
+    if (hit && !dead) damage(armoured(3), 'Crushed by falling rock');
+    // it comes to rest as a heap of rubble where it lands
+    if (landed && world.get(bx, by + 1, bz) === AIR && !(Math.floor(p.x) === bx && Math.floor(p.z) === bz && Math.abs(p.y - by - 1) < 2)) world.setBlock(bx, by + 1, bz, RED_SAND);
+  }
+}
+
+// Floods: after a thunderstorm, the water near you rises a block over its banks for a while.
+function startFlood() {
+  if (flood) return false;
+  const px = Math.floor(player.pos.x), py = Math.floor(player.pos.y), pz = Math.floor(player.pos.z), cells = [];
+  const top = Math.max(SEA_LEVEL + 8, py + 6), bottom = Math.min(SEA_LEVEL - 3, py - 8); // (rivers, and lakes up in the hills)
+  for (let dz = -28; dz <= 28; dz++) for (let dx = -28; dx <= 28; dx++) {
+    const x = px + dx, z = pz + dz;
+    if (!world.chunkAt(x, z)) continue;
+    for (let y = top; y >= bottom; y--) {
+      const id = world.get(x, y, z);
+      if (id === AIR) continue;
+      if (id === WATER && world.get(x, y + 1, z) === AIR) {
+        // water at a bank: the floodwater starts on the dry ground beside it, and runs on from there
+        for (const [ax, az] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (world.get(x + ax, y + 1, z + az) === AIR && world.isSolid(x + ax, y, z + az)) cells.push([x + ax, y + 1, z + az]);
+      }
+      break;
+    }
+  }
+  if (!cells.length) return false;
+  for (let i = cells.length - 1; i > 0; i--) if (cells.findIndex((c) => c[0] === cells[i][0] && c[1] === cells[i][1] && c[2] === cells[i][2]) < i) cells.splice(i, 1);
+  for (let i = cells.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [cells[i], cells[j]] = [cells[j], cells[i]]; }
+  flood = { t: FLOOD_SECS, todo: cells.slice(0, FLOOD_MAX), cells: [], washIn: 1 };
+  toast('After the storm the water is rising over its banks: keep to high ground, and watch your crops', 3500);
+  if (mpOn()) net.send({ t: 'hazard', k: 'flood', x: px, z: pz });
+  return true;
+}
+const washable = (id) => { const b = BLOCKS[id]; return b && !b.solid && b.shape === 'cross' && !b.liquid && id !== FIRE; };
+function tickFlood(dt) {
+  if (!weather.raining) {
+    if (stormSeen && hazardsOn()) { stormSeen = false; startFlood(); }
+  } else if (weather.storm) stormSeen = true;
+  if (!flood) return;
+  const f = flood;
+  f.t -= dt;
+  if (f.t > FLOOD_SECS - FLOOD_RISE) {
+    // rising: a few more places spill over each moment
+    const n = Math.ceil(f.todo.length * Math.min(1, dt / Math.max(0.05, f.t - (FLOOD_SECS - FLOOD_RISE))));
+    for (const c of f.todo.splice(0, n)) if (world.get(...c) === AIR) { world.setBlock(...c, WATER); f.cells.push(c); }
+  } else if (f.todo.length) {
+    for (const c of f.todo.splice(0)) if (world.get(...c) === AIR) { world.setBlock(...c, WATER); f.cells.push(c); }
+  }
+  // the floodwater carries off crops and plants on the low ground it reaches
+  if ((f.washIn -= dt) <= 0) {
+    f.washIn = 1;
+    for (const [x, y, z] of f.cells) {
+      for (let k = 0; k < 49; k++) {
+        const wx = x + (k % 7) - 3, wz = z + Math.floor(k / 7) - 3;
+        const id = world.get(wx, y, wz);
+        if (!washable(id) || ![[1, 0], [-1, 0], [0, 1], [0, -1]].some(([ax, az]) => world.isWater(wx + ax, y, wz + az))) continue;
+        const drops = BLOCKS[id].drop;
+        world.setBlock(wx, y, wz, AIR);
+        const got = typeof drops === 'function' ? drops() : drops ? [[drops, 1]] : [[id, 1]];
+        for (const [did, n] of got) if (did) loose.spawn({ id: did, count: n }, { x: wx + 0.5, y: y + 0.3, z: wz + 0.5 }, { x: 0, y: 1, z: 0 }, 0.3);
+      }
+    }
+  }
+  if (f.t <= 0) {
+    for (const c of f.cells) if (world.get(...c) === WATER) world.setBlock(...c, AIR);
+    const was = f.cells.length;
+    flood = null;
+    if (was) { toast('The floodwater is going down', 2200); achieve('flood'); }
+  }
+}
+
+// Wildfires: in summer, out in the dry grassland or the canyons, a fire starts upwind of you now and then.
+function startWildfire() {
+  const a = windAngle(), wx = Math.sin(a), wz = Math.cos(a); // (the way the wind blows)
+  for (let tries = 0; tries < 12; tries++) {
+    const d = 22 + Math.random() * 18, side = (Math.random() - 0.5) * 16;
+    const x = Math.floor(player.pos.x - wx * d + wz * side), z = Math.floor(player.pos.z - wz * d - wx * side);
+    if (!world.chunkAt(x, z)) continue;
+    const y = topBlock(x, z);
+    if (y === null) continue;
+    let fx = x, fy = y, fz = z;
+    if (DRY_FUEL.has(world.get(x, y, z)) && world.get(x, y - 1, z) === DRY_GRASS) fy = y;
+    else if (world.get(x, y, z) === DRY_GRASS && world.get(x, y + 1, z) === AIR) fy = y + 1;
+    else continue;
+    world.setBlock(fx, fy, fz, FIRE); fires.set(`${fx},${fy},${fz}`, 4 + Math.random() * 3);
+    wildfire = { x: fx, z: fz, quiet: 0 };
+    toast(`Smoke on the wind to the ${pointName(fx - player.pos.x, fz - player.pos.z)}: a grass fire, and the wind is bringing it this way. Get clear, or dig a firebreak`, 4500);
+    if (mpOn()) net.send({ t: 'hazard', k: 'fire', x: fx, z: fz });
+    return true;
+  }
+  return false;
+}
+// In a dry summer a fire on dry grass runs on to the grass around it, fastest with the wind behind it.
+function spreadGrassFire(x, y, z, step) {
+  if (seasonOf(day) !== 1 || fires.size > 400) return;
+  const a = windAngle(), wx = Math.sin(a), wz = Math.cos(a);
+  if (Math.random() < 0.12) smoke.puff(x + 0.5, y + 1, z + 0.5, { grey: 0.4, size: 0.8, life: 6, rise: 1.5, spread: 0.6 });
+  for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    const p = 0.35 * step * (1 + 1.6 * (dx * wx + dz * wz));
+    if (p <= 0 || Math.random() > p) continue;
+    for (const dy of [0, 1, -1]) {
+      const cx = x + dx, cy = y + dy, cz = z + dz, id = world.get(cx, cy, cz);
+      if (world.get(cx, cy - 1, cz) !== DRY_GRASS || !(id === AIR || DRY_FUEL.has(id))) continue;
+      world.setBlock(cx, cy, cz, FIRE); fires.set(`${cx},${cy},${cz}`, 2 + Math.random() * 3);
+      break;
+    }
+  }
+}
+function tickWildfire(dt) {
+  const dry = hazardsOn() && seasonOf(day) === 1 && !weather.raining && sky.light > 0.5 && ['steppe', 'canyon'].includes(landHere());
+  if (dry && !wildfire && (wildIn -= dt) <= 0) { wildIn = 500 + Math.random() * 700; startWildfire(); }
+  if (!wildfire) return;
+  let near = false;
+  for (const k of fires.keys()) { const [x, , z] = k.split(',').map(Number); if (Math.hypot(x - wildfire.x, z - wildfire.z) < 96) { near = true; break; } }
+  wildfire.quiet = near ? 0 : wildfire.quiet + dt;
+  if (wildfire.quiet > 4) {
+    if (!dead && Math.hypot(player.pos.x - wildfire.x, player.pos.z - wildfire.z) < 96) { toast('The fire has burned itself out', 2000); achieve('wildfire'); }
+    wildfire = null;
+  }
+}
+
+function resetHazards() {
+  for (const r of hazardRocks) scene.remove(r.mesh);
+  hazardRocks.length = 0; quake = null; quakeShake = 0; flood = null; wildfire = null; stormSeen = false;
+}
+function tickLandHazards(dt) {
+  if (hazardsOn() && !quake && landHere() === 'canyon' && (quakeIn -= dt) <= 0) { quakeIn = 420 + Math.random() * 700; startQuake(); }
+  tickQuake(dt);
+  tickHazardRocks(dt);
+  tickFlood(dt);
+  tickWildfire(dt);
+}
+// Someone else's earthquake shakes your ground too, if you're near.
+function netHazard(m) {
+  if (m.k === 'quake' && Math.hypot(m.x - player.pos.x, m.z - player.pos.z) < 64 && settings.hazards !== false) startQuake(m.x, m.z, false);
+}
+Object.assign(window.minicraft, { startQuake, startFlood, startWildfire, spreadGrassFire, tickLandHazards, resetHazards, dropRock, cliffRock, hazardRocks, landHere }); // (E7)
+Object.defineProperty(window.minicraft, 'quake', { get: () => quake });
+Object.defineProperty(window.minicraft, 'flood', { get: () => flood });
+Object.defineProperty(window.minicraft, 'wildfire', { get: () => wildfire });
