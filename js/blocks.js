@@ -3906,3 +3906,21 @@ RECIPES.push(
   { out: [FLAGPOLE, 4], in: [[IRON_INGOT, 1], [STICK, 2]], table: true, metal: IRON_INGOT },
   { out: [LOOM, 1], in: [[PLANKS, 4], [STRING, 3], [STICK, 2]], table: true },
 );
+
+// ---------- (E4) waygates ----------
+// A waygate is a carved plinth with a stone ring over it (drawn by frames.js). Each placed one is kept with the
+// item frames as 'W' + facing (0..3) + attuned (0/1), then '|' + its name once it's attuned. An attuned gate sends you
+// to any other attuned gate. Attuning one uses up a portal key, and the key's recipe is only known once you've
+// followed "The Old Ways" (three waystone shards, brought back to a gate).
+Object.assign(T, { GATE_SIDE: 556, GATE_TOP: 557 });
+export const WAYGATE = 1751;
+export const WAYSTONE_SHARD = 3417, PORTAL_KEY = 3418;
+block(WAYGATE, { name: 'Waygate', side: T.GATE_SIDE, top: T.GATE_TOP, bottom: T.BRICKS, hardness: 4, tool: 'pick', needsTool: true, sound: 'stone' });
+ITEMS[WAYGATE] = { name: 'Waygate', about: 'a ring of carved stone. Attune it with a portal key and it links up with every other attuned waygate' };
+ITEMS[WAYSTONE_SHARD] = { name: 'Waystone Shard', about: 'a sliver of an old gate, still faintly warm. Bring three to a waygate' };
+ITEMS[PORTAL_KEY] = { name: 'Portal Key', stack: 16, about: 'set it into a waygate to attune it. The old stories say keys like it opened other doors too' };
+RECIPES.push(
+  { out: [WAYGATE, 1], in: [[BRICKS, 6], [CRYSTAL_SHARD, 2], [OBSIDIAN, 1]], table: true },
+  // (only shown, and only made, once you know the old ways)
+  { out: [PORTAL_KEY, 1], in: [[GOLD_INGOT, 2], [CRYSTAL_SHARD, 2], [PEARL, 1]], table: true, secret: 'oldways' },
+);

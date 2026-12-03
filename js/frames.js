@@ -3,7 +3,7 @@
 // What each frame holds is kept here by position (and saved with the world); the item is drawn as a
 // flat picture in the frame, lit like the blocks around it.
 import * as THREE from 'three';
-import { BLOCKS, ITEMS, FACING_DIRS, isFrame, SHELF, FURN_TABLE, isStand, isMonitor, isLectern, isMusicBox, isBannerBlock, bannerKind, COLORS } from './blocks.js';
+import { BLOCKS, ITEMS, FACING_DIRS, isFrame, SHELF, FURN_TABLE, isStand, isMonitor, isLectern, isMusicBox, isBannerBlock, bannerKind, COLORS, WAYGATE } from './blocks.js';
 import { drawBanner } from './heraldry.js';
 
 // Shelves and tables show one thing standing on top of them.
@@ -53,6 +53,7 @@ export class Frames {
   update(dt, world, light) {
     this.clock += dt;
     this.wave(light.wind ?? 1);
+    this.swirl(dt);
     this.timer -= dt;
     if (this.timer <= 0) {
       this.timer = 0.25;
@@ -65,7 +66,8 @@ export class Frames {
         const [x, y, z] = k.split(',').map(Number);
         if (!world.chunkAt(x, z, y)) continue;
         const id = world.get(x, y, z);
-        if (!isFrame(id) && !isDisplay(id) && !isStand(id) && !isMonitor(id) && !isLectern(id) && !isMusicBox(id) && !isBannerBlock(id)) { this.items.delete(k); continue; }
+        if (!isFrame(id) && !isDisplay(id) && !isStand(id) && !isMonitor(id) && !isLectern(id) && !isMusicBox(id) && !isBannerBlock(id) && id !== WAYGATE) { this.items.delete(k); continue; }
+        if (id === WAYGATE) { if (typeof item === 'string' && item[0] === 'W') this.panels.set(k, this.makeGate(x, y, z, item)); continue; }
         if (isMonitor(id) || isLectern(id) || isMusicBox(id)) continue; // (E2: a lectern's book, a music box's roll: 'H' + { i, d })
         if (isBannerBlock(id)) { if (typeof item === 'string' && item[0] === 'B') this.panels.set(k, this.makeBanner(x, y, z, id, item)); continue; }
         if (isStand(id) !== (typeof item === 'string')) continue; // (not yet in step)
@@ -110,6 +112,39 @@ export class Frames {
     g.rotation.y = Math.atan2(fx, fz);
     this.scene.add(g);
     return { mesh: g, item, id, mats, geos, top: true, tex, cloth: { geo, base: Float32Array.from(geo.attributes.position.array), flag, w, h, phase: (x * 7 + z * 13) % 10 } };
+  }
+
+  // (E4) A waygate: a ring of carved stone standing over its plinth, facing the way it was set, and (once it's
+  // attuned) a slow violet swirl filling it.
+  makeGate(x, y, z, item) {
+    const g = new THREE.Group(), mats = [], geos = [];
+    const mat = (c) => { const m = new THREE.MeshBasicMaterial({ color: c, vertexColors: true }); m.userData.base = new THREE.Color(c); mats.push(m); return m; };
+    const stone = mat(0x5c5a6a);
+    const ring = new THREE.TorusGeometry(0.98, 0.14, 8, 28);
+    const n = ring.attributes.position.count, col = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { const v = 0.7 + 0.3 * Math.max(0, ring.attributes.position.getY(i)); col[i * 3] = col[i * 3 + 1] = col[i * 3 + 2] = v; }
+    ring.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    geos.push(ring);
+    const rm = new THREE.Mesh(ring, stone); rm.position.y = 2.02; g.add(rm);
+    for (const sx of [-0.78, 0.78]) { const geo = shadedBox(0.3, 0.32, 0.36); geos.push(geo); const b = new THREE.Mesh(geo, stone); b.position.set(sx, 1.16, 0); g.add(b); }
+    let disc = null;
+    if (item[2] === '1') {
+      const geo = new THREE.CircleGeometry(0.86, 32); geos.push(geo);
+      const dm = new THREE.MeshBasicMaterial({ color: 0x9a70ff, transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending });
+      disc = new THREE.Mesh(geo, dm); disc.position.y = 2.02; g.add(disc);
+    }
+    const [fx, fz] = FACING_DIRS[+item[1] || 0];
+    g.position.set(x + 0.5, y, z + 0.5);
+    g.rotation.y = Math.atan2(fx, fz);
+    this.scene.add(g);
+    return { mesh: g, item, id: WAYGATE, mats, geos, top: true, disc, phase: (x * 3 + z * 5) % 7 };
+  }
+  swirl(dt) {
+    for (const p of this.panels.values()) {
+      if (!p.disc) continue;
+      p.disc.rotation.z += dt * 0.8;
+      p.disc.material.opacity = 0.42 + 0.14 * Math.sin(this.clock * 2.2 + p.phase);
+    }
   }
 
   // the cloth of every banner moves a little in the wind (and more in a storm)
@@ -185,7 +220,7 @@ export class Frames {
   }
 
   drop(k, p) {
-    if (p.mats) { this.scene.remove(p.mesh); for (const m of p.mats) m.dispose(); for (const geo of p.geos) geo.dispose(); p.tex?.dispose(); this.panels.delete(k); return; }
+    if (p.mats) { this.scene.remove(p.mesh); for (const m of p.mats) m.dispose(); for (const geo of p.geos) geo.dispose(); p.tex?.dispose(); p.disc?.material.dispose(); this.panels.delete(k); return; }
     this.scene.remove(p.mesh);
     if (!p.top) p.mesh.geometry.dispose(); // (sprites share one geometry)
     p.mesh.material.dispose();
@@ -201,6 +236,6 @@ export class Frames {
 
   load(list) {
     this.clear();
-    for (const [k, id] of list ?? []) if (typeof k === 'string' && ((Number.isInteger(id) && id > 0) || (typeof id === 'string' && (id[0] === 'A' || id[0] === 'M' || id[0] === 'H' || id[0] === 'B')))) this.items.set(k, id);
+    for (const [k, id] of list ?? []) if (typeof k === 'string' && ((Number.isInteger(id) && id > 0) || (typeof id === 'string' && (id[0] === 'A' || id[0] === 'M' || id[0] === 'H' || id[0] === 'B' || id[0] === 'W')))) this.items.set(k, id);
   }
 }

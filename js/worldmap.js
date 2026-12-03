@@ -224,6 +224,14 @@ export class WorldMap {
       ctx.fillStyle = `rgb(${b.rgb.join(',')})`; ctx.fillRect(bx + 1, by - 12, 9, 7);
       ctx.font = 'bold 11px sans-serif'; label(ctx, b.name, bx, by - 16); ctx.font = 'bold 13px sans-serif';
     }
+    // (E4) attuned waygates: a violet ring
+    for (const g of this.hooks.gates?.() ?? []) {
+      const [gx, gy] = this.toScreen(g.x + 0.5, g.z + 0.5);
+      ctx.beginPath(); ctx.arc(gx, gy, 6, 0, Math.PI * 2);
+      ctx.lineWidth = 5; ctx.strokeStyle = '#000'; ctx.stroke();
+      ctx.lineWidth = 3; ctx.strokeStyle = '#a07cff'; ctx.stroke();
+      ctx.font = 'bold 11px sans-serif'; label(ctx, g.name, gx, gy - 10); ctx.font = 'bold 13px sans-serif';
+    }
     // waypoints
     this.hooks.marks().forEach((w, i) => {
       const [mx, my] = this.toScreen(w.x + 0.5, w.z + 0.5);

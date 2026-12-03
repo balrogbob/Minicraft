@@ -4097,3 +4097,32 @@ ITEM_PAINTERS[BANNER] = (ctx) => { // a white banner on its crossbar
   rect(ctx, 3, 2, 1, 12, [200, 200, 196]);
   for (const x of [3, 6, 9, 12]) rect(ctx, x, 14, 1, 1, [236, 236, 232]);
 };
+
+// ---------- (E4) waygates ----------
+import { WAYSTONE_SHARD, PORTAL_KEY } from './blocks.js';
+P[T.GATE_SIDE] = (t) => { // dark carved stone with a band of runes cut into it
+  for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) {
+    const edge = y < 2 || y > 13;
+    t.set(x, y, t.vary(edge ? [92, 90, 104] : [70, 68, 82], 0.07));
+  }
+  const runes = [[2, 5, 1, 6], [4, 5, 2, 1], [4, 8, 2, 1], [8, 5, 1, 6], [9, 7, 2, 1], [12, 5, 2, 1], [13, 6, 1, 5], [12, 10, 1, 1]];
+  for (const [x0, y0, w, h] of runes) for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) t.set(x, y, [150, 120, 230]);
+};
+P[T.GATE_TOP] = (t) => { // a circle cut into the top, with a glow in its groove
+  for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) {
+    const d = Math.hypot(x - 7.5, y - 7.5);
+    t.set(x, y, Math.abs(d - 5) < 0.9 ? [150, 120, 230] : t.vary(d < 4 ? [84, 82, 98] : [70, 68, 82], 0.07));
+  }
+};
+ITEM_PAINTERS[WAYSTONE_SHARD] = (ctx) => { // a jagged sliver of dark stone with a glowing rune
+  const rows = [[7, 2], [6, 4], [6, 5], [5, 6], [5, 6], [4, 7], [4, 7], [4, 7], [5, 6], [5, 5], [6, 4], [6, 3], [7, 2]];
+  rows.forEach(([x, w], i) => rect(ctx, x, 2 + i, w, 1, i % 3 ? [76, 74, 90] : [96, 94, 110]));
+  rect(ctx, 7, 5, 1, 6, [170, 140, 240]); rect(ctx, 8, 7, 2, 1, [170, 140, 240]);
+};
+ITEM_PAINTERS[PORTAL_KEY] = (ctx) => { // a gold key with a pearl set in its bow
+  rect(ctx, 3, 2, 6, 6, [214, 170, 50]); rect(ctx, 4, 3, 4, 4, [250, 214, 90]);
+  rect(ctx, 5, 4, 2, 2, [236, 232, 246]);
+  rect(ctx, 6, 8, 2, 7, [214, 170, 50]);
+  rect(ctx, 8, 11, 3, 1, [214, 170, 50]); rect(ctx, 8, 13, 2, 1, [214, 170, 50]);
+  rect(ctx, 7, 8, 1, 7, [250, 214, 90]);
+};

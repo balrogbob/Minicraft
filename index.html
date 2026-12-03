@@ -196,6 +196,14 @@
       </div>
     </div>
     <!-- (E3) the loom: colours, patterns and a name for a banner -->
+    <div id="gates" class="overlay hidden">
+      <div class="panel gates-panel" role="dialog" aria-labelledby="gates-head">
+        <div class="panel-head"><h2 id="gates-head">Waygate</h2><button class="btn small" id="btn-close-gates" aria-label="Close">✕</button></div>
+        <input id="gate-name" type="text" maxlength="20" spellcheck="false" placeholder="Name this gate" aria-label="This gate's name">
+        <div class="loom-label">Step through to</div>
+        <div id="gate-list" class="gate-list"></div>
+      </div>
+    </div>
     <div id="loom" class="overlay hidden">
       <div class="panel loom-panel" role="dialog" aria-labelledby="loom-head">
         <div class="panel-head"><h2 id="loom-head">Loom</h2><button class="btn small" id="btn-close-loom" aria-label="Close">✕</button></div>

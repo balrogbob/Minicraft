@@ -71,7 +71,7 @@ import { LILY_PAD } from './blocks.js';
 import * as BK from './blocks.js';
 import { GRAVE, FOUNDING_STONE, STARFALL_STONE, STAR_GLASS, STAR_ALTAR, STAR_KEY, STARLIGHT_BLADE } from './blocks.js';
 import { SKILL_BOOK_OF, skillBookFor, PARCEL, HEIRLOOMS, SIGNPOST, WAGON, WAGON_FRONT, BIG_WAGON, BIG_WAGON_PARTS, VEG_STEW, PORK_PIE, TAVERN_COUNTER, BARREL, FENCE, isOre, COAL_ORE, SALTPETRE_ORE, CACTUS } from './blocks.js';
-import { questOffers, questTarget, loadQuest, periodOf, MAX_QUESTS, HUNT_KINDS, QUEST_DAYS, taleFor, taleStep, loadTale, bountyOffers } from './quests.js';
+import { questOffers, questTarget, loadQuest, periodOf, MAX_QUESTS, HUNT_KINDS, QUEST_DAYS, taleFor, taleStep, loadTale, bountyOffers, oldWaysSpots, oldWaysStep, loadOldWays } from './quests.js';
 import { MobManager, DIFFICULTY, DIFFICULTY_ORDER, SPECIES, JOB_NAMES, villageFolk, CHILD_TIME, creatureModel } from './mobs.js';
 import { ArrowManager } from './arrows.js';
 import { Stations, STATION_KINDS, isFuel, inCellar, wetAt, upgradeStacks, upgradeRefusal } from './stations.js';
@@ -95,6 +95,7 @@ import { BOOK_QUILL, WRITTEN_BOOK, BLANK_ROLL, MUSIC_ROLL, INK, NOTE_BLOCK, NOTE
 import { cleanDoc, hashDoc, docProp, cleanDraft, LORE_DOCS, INSTRUMENT_NAMES, MAX_PAGES, PAGE_CHARS, MAX_NOTES, MAX_TIME, NOTE_SPAN, DOC_RE } from './writing.js';
 import { Tunes, RollPlayer } from './tunes.js';
 import { BANNER, BANNER_STAND, BANNER_WALL, FLAG, FLAGPOLE, LOOM, isBannerBlock } from './blocks.js';
+import { WAYGATE, WAYSTONE_SHARD, PORTAL_KEY } from './blocks.js';
 import { cleanPat, patProp, parsePat, makePat, drawBanner, describePat, PATTERNS, MAX_LAYERS } from './heraldry.js';
 
 // v2 = the 16k x 16k streaming world (player state here, edited chunks in IndexedDB).
@@ -706,7 +707,7 @@ const crafterRecipe = (x, y, z) => {
   if (piped) return piped;
   if (world.get(x, y, z) === PROG_CRAFTER) return progRecipe(x, y, z);
   const want = frames.around(world, x, y, z)[0];
-  return want ? RECIPES.find((r) => r.out[0] === want) ?? null : null;
+  return want ? RECIPES.find((r) => r.out[0] === want && !r.secret) ?? null : null;
 };
 kinetics.engineOn = (x, y, z) => machines.engineOn(x, y, z);
 kinetics.motorShare = (x, y, z) => electric.speedAt(x, y, z); // an electric motor turns on its share of the grid
@@ -721,7 +722,7 @@ machines.teleported = (x, y, z) => {
 // a programmable crafter makes what the frame it's stepped to shows
 const progRecipe = (x, y, z) => {
   const want = machines.progFrame(x, y, z, frames.around(world, x, y, z), signalAt(x, y, z));
-  return want ? RECIPES.find((r) => r.out[0] === want) ?? null : null;
+  return want ? RECIPES.find((r) => r.out[0] === want && !r.secret) ?? null : null;
 };
 kinetics.engineStatus = (x, y, z) => machines.engineStatus(x, y, z);
 // Bellows blowing into an oven or smelter (while they're turned) make it work half as fast again.
@@ -889,6 +890,7 @@ async function startWorld(save, opts = {}) {
   quests = (Array.isArray(save?.quests) ? save.quests : []).map(loadQuest).filter(Boolean).slice(0, MAX_QUESTS);
   questsDone = Number.isInteger(save?.questsDone) ? save.questsDone : 0;
   tale = loadTale(save?.tale);
+  oldWays = loadOldWays(save?.oldWays);
   talesDone = (Array.isArray(save?.talesDone) ? save.talesDone : []).filter((k) => typeof k === 'string').slice(-500);
   visited = (Array.isArray(save?.visited) ? save.visited : []).filter((e) => e && typeof e.key === 'string' && [e.x, e.z].every(Number.isFinite)).map((e) => ({ key: e.key, name: String(e.name ?? 'Village').slice(0, 40), x: e.x, z: e.z })).slice(0, 200);
   rumours = (Array.isArray(save?.rumours) ? save.rumours : []).map(loadRumour).filter(Boolean).slice(-RUMOURS_KEPT);
@@ -1100,7 +1102,7 @@ function saveGame() {
     weather: { raining: weather.raining, timer: Math.round(weather.timer) },
     pets: mobs.pets(),
     waypoints,
-    places, treasures, quests, questsDone, tale, talesDone, visited, rumours, beacons: [...beaconSpots], catGiftDay, villageGrowth: [...villageGrowth], bellDay, fires: [...fires], hearths: [...hearths], openGates: [...openGates], mangers: [...mangers], piles: piles.map((p) => ({ cells: p.cells, hole: p.hole, left: p.left, total: p.total })), soil: [...(world.soil ?? [])].slice(-4000),
+    places, treasures, quests, questsDone, tale, oldWays, talesDone, visited, rumours, beacons: [...beaconSpots], catGiftDay, villageGrowth: [...villageGrowth], bellDay, fires: [...fires], hearths: [...hearths], openGates: [...openGates], mangers: [...mangers], piles: piles.map((p) => ({ cells: p.cells, hole: p.hole, left: p.left, total: p.total })), soil: [...(world.soil ?? [])].slice(-4000),
     time: sky.time,
     creative,
     stakes, graves, ...(worldOver ? { over: true } : {}), companion: saveCompanion(), homes, finale, settlement, risen,
@@ -1759,6 +1761,7 @@ function renderInventory() {
   let count = 0;
   const guided = goalShown(guideDone); // recipes the open guidebook chapters ask for are never hidden
   shown.forEach((r) => {
+    if (r.secret && !knowsOldWays()) return; // (E4: the portal key, once you know the old ways)
     const haveAll = r.in.every(([id, n]) => countOf(id) >= n) && (r.tools ?? []).every((id) => inventory.count(id) > 0);
     // metal tools only show up once you have that metal (or its plates, or everything the recipe needs)
     if (r.metal && !(guided.has(r.out[0]) && !r.in.some(([id]) => idsOf(id).some((i) => CRATED[i]))) && countOf(r.metal) <= 0 && !haveAll && !idsOf(r.metal).some((id) => { const p = plateOf(id); return p >= PLATES && inventory.count(p) > 0; })) return;
@@ -1809,7 +1812,7 @@ function renderInventory() {
     btn.textContent = 'Craft';
     btn.disabled = !canMake;
     btn.addEventListener('click', () => {
-      if (!r.in.every(([id, n]) => countOf(id) >= n)) return;
+      if (!r.in.every(([id, n]) => countOf(id) >= n) || (r.secret && !knowsOldWays())) return;
       const charge = batteriesTaken(r);
       for (const [id, n] of r.in) takeOf(id, n);
       for (const id of r.tools ?? []) wearTool(id);
@@ -4971,6 +4974,7 @@ function placeInner() {
     if (isMusicBox(tid) && !(held && isBlock(held.id))) { useMusicBox(tx, ty, tz, tid, held); return; }
     if (tid === PRINTING_PRESS && !(held && isBlock(held.id))) { usePress(held); return; }
     if (tid === LOOM && !(held && isBlock(held.id))) { openLoom(held); return; }
+    if (tid === WAYGATE && !(held && isBlock(held.id))) { useGate(tx, ty, tz, held); return; }
     if (isStand(tid) && !(held && isBlock(held.id) && !ITEMS[held.id]?.armour)) { useStand(tx, ty, tz); return; }
     if (isDisplay(tid) && target.ny === 1 && (frames.get(tx, ty, tz) || (held && !isBlock(held.id)))) { useDisplay(tx, ty, tz, held); return; }
     if (isChair(tid) && !(held && isBlock(held.id))) { sitOn(tx, ty, tz); return; }
@@ -5178,6 +5182,7 @@ function placeInner() {
   }
   // what goes into the world: the block itself, or what an item plants (seeds -> young wheat)
   if (held.id === BANNER) { placeBanner(held); return; } // (E3)
+  if (held.id === WAYGATE) { placeGate(); return; } // (E4)
   let id = isBlock(held.id) ? held.id : ITEMS[held.id]?.places;
   if (!id) return;
   const x = target.x + target.nx, y = target.y + target.ny, z = target.z + target.nz;
@@ -5751,6 +5756,7 @@ function breakBlock(x, y, z) {
   if (isFrame(id) || isDisplay(id)) { const item = frames.remove(x, y, z); if (item) drops.push([item, 1]); }
   if (isLectern(id) || isMusicBox(id)) holderBroken(x, y, z);
   if (isBannerBlock(id)) bannerBroken(x, y, z);
+  if (id === WAYGATE) gateBroken(x, y, z);
   if (isStand(id)) drops.push(...standDrops(x, y, z));
   if (id === ZIP_POST) drops.push(...unlinkZips(x, y, z));
   if (id === LIGHTHOUSE_LAMP) beaconSpots.delete(`${x},${y},${z}`);
@@ -6091,7 +6097,7 @@ const KV = {
   },
   frame: {
     entries: () => frames.items,
-    apply: (k, v) => { if ((Number.isInteger(v) && v > 0) || (typeof v === 'string' && (v[0] === 'A' || v[0] === 'M' || v[0] === 'H' || (v[0] === 'B' && cleanPat(v.slice(1)))) && v.length < 4000)) frames.items.set(k, v); else frames.items.delete(k); return frames.items.get(k); },
+    apply: (k, v) => { if ((Number.isInteger(v) && v > 0) || (typeof v === 'string' && (v[0] === 'A' || v[0] === 'M' || v[0] === 'H' || (v[0] === 'B' && cleanPat(v.slice(1))) || (v[0] === 'W' && cleanGate(v))) && v.length < 4000)) frames.items.set(k, v); else frames.items.delete(k); return frames.items.get(k); },
   },
 };
 const kvKey = (v) => (v === undefined || v === null ? '' : JSON.stringify(v));
@@ -6715,6 +6721,7 @@ controls = null;
       else if (shown('station')) closeStation();
       else if (shown('book')) closeBook();
       else if (shown('loom')) closeLoom();
+      else if (shown('gates')) closeGatePanel();
       else if (worldMap.open) closeMap();
       else if (shown('guidebook')) closeGuidebook();
       else if (shown('skills')) closeSkills();
@@ -7698,6 +7705,183 @@ $('loom-base').addEventListener('click', () => { const { layers, name } = parseP
 $('loom-name').addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape' || e.key === 'Enter') closeLoom(); });
 $('loom-name').addEventListener('input', () => { if (!loomStack) return; const { base, layers } = parsePat(bannerPat(loomStack)); loomSet(makePat(base, layers, $('loom-name').value)); });
 
+
+// ---------- (E4) waygates ----------
+// A waygate is set down like a block, facing you, with an empty stone ring over it. Set a portal key into it and it's
+// attuned: give it a name, and from then on it sends you to any other attuned gate. You only know how to make a key,
+// and to work a gate, once you've followed "The Old Ways": three waystone shards, at two old ruins or wrecks and an old
+// dungeon, brought back to a gate. Each gate is kept with the item frames ('W' + facing + attuned + '|' + name), so
+// it's saved and shared like them; frames.js draws the ring.
+const GATE_RE = /^W[0-3][01](?:\|[^|<>]{1,20})?$/;
+function cleanGate(v) { return typeof v === 'string' && GATE_RE.test(v) && (v[2] === '0') === !v.includes('|') ? v : null; }
+let oldWays = null; // { step: 0..4, spots: [ruin or wreck, ruin or wreck, dungeon] }
+const knowsOldWays = () => creative || oldWays?.step === 4;
+const gateOf = (x, y, z) => { const v = frames.get(x, y, z); return typeof v === 'string' && v[0] === 'W' ? v : null; };
+const gateName = (v) => v.split('|')[1] ?? '';
+function placeGate() {
+  if (!target) return;
+  const x = target.x + target.nx, y = target.y + target.ny, z = target.z + target.nz;
+  if (!world.inBounds(x, y, z) || world.get(x, y, z) !== AIR || player.overlapsBlock(x, y, z)) { toast('There\'s no room for it there', 1500); return; }
+  world.setBlock(x, y, z, WAYGATE);
+  frames.set(x, y, z, `W${facingToward(x, z)}0`);
+  inventory.consumeHeld();
+  sound.place('stone');
+}
+// (broken: an attuned gate gives its key back, as well as itself)
+function gateBroken(x, y, z) {
+  const v = frames.remove(x, y, z);
+  if (v && v[2] === '1') inventory.add(PORTAL_KEY, 1);
+}
+// every attuned gate: [{ x, y, z, name, f }]
+function gateList() {
+  const out = [];
+  for (const [k, v] of frames.items) {
+    if (typeof v !== 'string' || v[0] !== 'W' || v[2] !== '1') continue;
+    const [x, y, z] = k.split(',').map(Number);
+    out.push({ x, y, z, name: gateName(v), f: +v[1] });
+    if (out.length >= 200) break;
+  }
+  return out;
+}
+function startOldWays() {
+  if (oldWays) return;
+  oldWays = { step: 0, spots: oldWaysSpots(world.generator, Math.floor(player.pos.x), Math.floor(player.pos.z)) };
+  sound.pop();
+  toast('The gate is dead stone. Cut around its ring are words in an old hand: "Three shards of the first stones, brought home, will wake the way." (It\'s in your quest log, J, and on your map)', 7000);
+  tickOldWays();
+}
+function oldWaysShard(at) {
+  inventory.add(WAYSTONE_SHARD, 1);
+  sound.ding(0.6);
+  const n = oldWays.step;
+  oldWays.step++;
+  toast(`${at} you find a waystone shard, still faintly warm (${n + 1} of 3).${oldWays.step < 3 ? ` ${oldWaysStep(oldWays)[0]}${oldWaysStep(oldWays)[1] ? ' (it\'s on your map)' : ''}.` : ' Bring them to a waygate.'}`, 5000);
+}
+function tickOldWays() {
+  if (!oldWays || oldWays.step > 2) return;
+  const s = oldWays.spots[oldWays.step];
+  if (!s) { oldWaysShard('Half buried under the gate\'s own plinth,'); return; }
+  if (Math.hypot(s.x + 0.5 - player.pos.x, s.z + 0.5 - player.pos.z) > 6 || Math.abs(s.y - player.pos.y) > (s.place === 'dungeon' ? 6 : 12)) return;
+  oldWaysShard(s.place === 'wreck' ? 'Wedged among the ship\'s timbers' : s.place === 'dungeon' ? 'Set into the shrine\'s old stones' : 'Among the fallen stones');
+}
+function finishOldWays() {
+  inventory.remove(WAYSTONE_SHARD, 3);
+  oldWays.step = 4;
+  sound.ding(0.9);
+  achieve('oldways');
+  toast('The three shards fit together in the ring, and the carvings light up one by one. You understand them now: how a portal key is made (it\'s in your crafting list), and how to set one into a gate.', 7000);
+  saveGame();
+}
+function oldWaysCard(el) {
+  if (!oldWays || oldWays.step > 3) return;
+  const [what, at] = oldWaysStep(oldWays);
+  const c = document.createElement('div');
+  c.className = 'qs-card';
+  c.innerHTML = '<div class="qs-head"><span class="qicon">◎</span><b></b></div><div class="qs-from"></div><div class="qs-prog"></div><div class="qs-way"></div>';
+  c.querySelector('b').textContent = `The Old Ways (step ${oldWays.step + 1} of 4)`;
+  c.querySelector('.qs-from').textContent = 'Carved around a waygate · reward: the portal key, and gates that work';
+  c.querySelector('.qs-prog').textContent = what + (oldWays.step === 3 ? ` (you have ${inventory.count(WAYSTONE_SHARD)})` : '');
+  const d = at ? Math.hypot(at[0] - player.pos.x, at[1] - player.pos.z) : 0;
+  c.querySelector('.qs-way').textContent = !at ? '' : d < 24 ? 'It\'s right here' : `${Math.round(d)} blocks ${wayTo(player.pos.x, player.pos.z, at[0], at[1])}`;
+  el.appendChild(c);
+}
+// Tapping a gate: start or finish the quest, attune it with a key, or (attuned, and knowing how) open the list of
+// places it can send you.
+let gateAt = null;
+function useGate(x, y, z, held) {
+  let v = gateOf(x, y, z);
+  if (!v) { v = `W${facingToward(x, z)}0`; frames.set(x, y, z, v); } // (a gate from before: give it a facing)
+  if (!knowsOldWays()) {
+    if (oldWays?.step === 3) {
+      if (inventory.count(WAYSTONE_SHARD) >= 3) finishOldWays();
+      else toast(`The ring wants three waystone shards: you have ${inventory.count(WAYSTONE_SHARD)}`, 2500);
+    } else if (oldWays) toast(`The gate is cold. ${oldWaysStep(oldWays)[0]}`, 3000);
+    else startOldWays();
+    return;
+  }
+  if (v[2] === '0') {
+    if (held?.id !== PORTAL_KEY) { toast('The ring is empty: set a portal key into it to attune it', 2500); return; }
+    inventory.consumeHeld();
+    let n = gateList().length + 1;
+    while (gateList().some((g) => g.name === `Waygate ${n}`)) n++;
+    frames.set(x, y, z, `W${v[1]}1|Waygate ${n}`);
+    sound.ding(0.8);
+    toast('The key sinks into the stone, and the ring fills with a slow violet light', 3000);
+  }
+  openGatePanel(x, y, z);
+}
+function openGatePanel(x, y, z) {
+  gateAt = { x, y, z };
+  const v = gateOf(x, y, z);
+  $('gate-name').value = gateName(v);
+  renderGatePanel();
+  $('gates').classList.remove('hidden');
+  paused = true; controls.reset(); document.exitPointerLock?.();
+}
+function closeGatePanel() {
+  if (gateAt) {
+    const v = gateOf(gateAt.x, gateAt.y, gateAt.z), name = $('gate-name').value.replace(/[\u0000-\u001f\u007f|<>]/g, '').trim().slice(0, 20);
+    if (v && v[2] === '1' && name && name !== gateName(v)) frames.set(gateAt.x, gateAt.y, gateAt.z, `W${v[1]}1|${name}`);
+  }
+  gateAt = null;
+  $('gates').classList.add('hidden');
+  $('gate-name').blur();
+  paused = false;
+}
+function renderGatePanel() {
+  const list = $('gate-list');
+  list.innerHTML = '';
+  const here = gateAt, others = gateList().filter((g) => !(g.x === here.x && g.y === here.y && g.z === here.z))
+    .map((g) => ({ ...g, d: Math.hypot(g.x - here.x, g.z - here.z) })).sort((a, b) => a.d - b.d);
+  if (!others.length) { list.innerHTML = '<p class="hint">No other gate is attuned yet. Build another waygate somewhere else and set a key into it.</p>'; return; }
+  for (const g of others) {
+    const row = document.createElement('div');
+    row.className = 'gate-row';
+    row.innerHTML = '<span class="gate-ring">◎</span><b></b><small></small>';
+    row.querySelector('b').textContent = g.name;
+    row.querySelector('small').textContent = `${Math.round(g.d)} blocks ${wayTo(here.x, here.z, g.x, g.z)}`;
+    const b = document.createElement('button');
+    b.className = 'btn small'; b.textContent = 'Step through';
+    b.addEventListener('click', () => travelGate(g));
+    row.appendChild(b);
+    list.appendChild(row);
+  }
+}
+// Off you go: a flash of violet, and you're standing in the other ring (once that part of the world has loaded,
+// it's checked: if the gate's gone, or blocked, you're set down on the ground beside it).
+let gateArrive = null;
+async function travelGate(g) {
+  closeGatePanel();
+  if (ridingMob) dismount();
+  if (riding) getOutOfCart();
+  if (boarded) leaveVehicle();
+  sound.ding(1.2);
+  $('sleep').classList.add('show', 'gate-flash');
+  await new Promise((r) => setTimeout(r, 700));
+  player.spawn(g.x + 0.5, g.y + 1.02, g.z + 0.5);
+  player.vel.set(0, 0, 0); fallTop = null;
+  const [fx, fz] = FACING_DIRS[g.f] ?? [0, 1];
+  player.yaw = Math.atan2(-fx, -fz); player.pitch = 0;
+  gateArrive = { ...g, t: 20 };
+  await new Promise((r) => setTimeout(r, 500));
+  $('sleep').classList.remove('show', 'gate-flash');
+  achieve('waygate');
+  toast(`You step out at ${g.name}`, 2000);
+}
+function tickGateArrive(dt) {
+  const a = gateArrive;
+  if (!a || !world.chunkAt(a.x, a.z, a.y)) { if (a && (a.t -= dt) < 0) gateArrive = null; return; }
+  gateArrive = null;
+  if (world.get(a.x, a.y, a.z) === WAYGATE && !world.isSolid(a.x, a.y + 1, a.z) && !world.isSolid(a.x, a.y + 2, a.z)) return;
+  const gy = groundAt(a.x + 2, a.z) ?? a.y;
+  player.spawn(a.x + 2.5, gy + 1.02, a.z + 0.5);
+  player.vel.set(0, 0, 0); fallTop = null;
+  toast('The far gate is gone, or blocked: you\'re set down beside where it was', 3000);
+}
+$('btn-close-gates').addEventListener('click', closeGatePanel);
+$('gates').addEventListener('click', (e) => { if (e.target.id === 'gates') closeGatePanel(); });
+$('gate-name').addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape' || e.key === 'Enter') closeGatePanel(); });
+
 // ---------- v29 B: music ----------
 // What the music should sound like here and now (see music.js).
 let moodTimer = 0, moodNow = 'day';
@@ -7961,7 +8145,9 @@ const worldMap = new WorldMap($('worldmap'), $('bigmap'), minimap, {
   banners: () => namedBanners(),
   places: () => [...places, ...treasures.filter((t) => !t.found).map((t) => ({ kind: 'treasure', x: t.x, z: t.z, name: 'X' })),
     ...quests.map(questTarget).filter(Boolean).map(([x, z, name]) => ({ kind: 'quest', x, z, name })),
-    ...(tale ? [taleStep(tale)[1]].map(([x, z, name]) => ({ kind: 'quest', x, z, name })) : [])],
+    ...(tale ? [taleStep(tale)[1]].map(([x, z, name]) => ({ kind: 'quest', x, z, name })) : []),
+    ...(oldWays && oldWays.step < 3 && oldWaysStep(oldWays)[1] ? [oldWaysStep(oldWays)[1]].map(([x, z, name]) => ({ kind: 'quest', x, z, name })) : [])],
+  gates: () => gateList(),
   home: () => bedSpawn ?? (world.spawnCache ??= world.generator.findSpawn()),
   toggleMark(x, z, near) {
     if (near) { waypoints = waypoints.filter((w) => w !== near); toast(`Removed ${near.name}`, 1200); sound.click(); return; }
@@ -8326,6 +8512,7 @@ function tickQuests(dt) {
   if ((questTimer -= dt) > 0) return;
   questTimer = 1;
   tickTale();
+  tickOldWays();
   for (const q of quests) {
     if ((q.kind !== 'lair' && q.kind !== 'dungeon') || q.got) continue;
     const s = q.spot;
@@ -8407,7 +8594,8 @@ function renderQuestLog() {
     el.appendChild(c);
   }
   finaleCard(el);
-  if (!quests.length && !tale && !(finale && finale.step < 5)) el.innerHTML = `<p class="qs-none">No quests yet. Every village has two jobs going, new every ${QUEST_DAYS} days: ask any of its villagers (they're at the bottom of the trade panel).</p>`;
+  oldWaysCard(el);
+  if (!quests.length && !tale && !(oldWays && oldWays.step < 4) && !(finale && finale.step < 5)) el.innerHTML = `<p class="qs-none">No quests yet. Every village has two jobs going, new every ${QUEST_DAYS} days: ask any of its villagers (they're at the bottom of the trade panel).</p>`;
   for (const q of quests) {
     const c = document.createElement('div');
     c.className = 'qs-card';
@@ -11060,7 +11248,7 @@ function stepGame(now, dt) {
     world.tickPlants(dt);
     world.tickLeaves(dt);
     tickLamps(dt);
-    tickExplore(dt); tickTreasure(dt); tickQuests(dt); tickAmbush(dt); tickTeams(dt); tickLocks(dt); tickPiles(dt); tickStables(dt); tickStalactites(dt); tickSnow(dt); tickVillages(dt); tickStorm(dt); tickFires(dt); tickPuzzles(dt); tickHearths(dt);
+    tickExplore(dt); tickTreasure(dt); tickQuests(dt); tickGateArrive(dt); tickAmbush(dt); tickTeams(dt); tickLocks(dt); tickPiles(dt); tickStables(dt); tickStalactites(dt); tickSnow(dt); tickVillages(dt); tickStorm(dt); tickFires(dt); tickPuzzles(dt); tickHearths(dt);
     crows.update(dt, world, player.pos, {
       day: lightUniforms.uDay.value,
       eat: (x, y, z) => world.setBlock(x, y, z, WHEAT_3 - 2), // back to green shoots
@@ -11241,7 +11429,7 @@ window.minicraft = {
   get riding() { return riding; }, explode, lightFuse, fuses, clockTime, compassText, place, editSign, closeSign, openInventory, closeInventory, chestMove, lamps, tickLamps, sleepUntilMorning, stations, openStation, closeStation,
   get caneToday() { return caneToday; }, get creative() { return creative; }, set creative(v) { creative = v; applyCreative(); }, toggleFly, wand, useWand, get achieved() { return achieved; }, achieve, worldMap, openMap, closeMap, openGuide, switchSlot, store, saveGame, renderWorlds, openWorlds, exportSlot, get target() { return target; }, set target(v) { target = v; }, applyKeys, renderKeys, camera, get controls() { return controls; }, loose, throwHeld, get waypoints() { return waypoints; }, toggleWaypoint, sortSlots, quickStack, dropMeteor, get meteors() { return meteors; }, weather, openTrade, closeTrade, mountMob, dismount, get ridingMob() { return ridingMob; }, effects, armourWear, useAnvil, rollLoot, settings,
   get skills() { return skills; }, set skills(v) { skills = loadSkills(v); skillsChanged(); }, train, skillPerk, openSkills, closeSkills, get reach() { return REACH; },
-  get bedSpawn() { return bedSpawn; }, fertilise, openJournal, closeJournal, get packs() { return packs; }, radiationAt, vehicles, boardVehicle, leaveVehicle, get boarded() { return boarded; }, get seated() { return seated; }, crows, onInvSlot, onStationSlot, quickMoveInv, quickMoveStation, usedIn, itemTipHTML, critters, tickPets, sealife, useRecordPlayer, recordNear, docs, docGet, docPut, openBookEdit, openBookRead, closeBook, signBook, takeLecternBook, openPlay, closePlay, playKey, keepRecording, stopRecording, get playing() { return playing; }, get bookView() { return bookView; }, tuneNoteBlock, noteInstrument, useLectern, usePress, useMusicBox, holderOf, boxPlayers, tunes, LORE_KEYS, placeBanner, bannerBroken, namedBanners, openLoom, closeLoom, get loomStack() { return loomStack; }, bannerIcon, useStand, undoEdit, undoStack, get catGiftDay() { return catGiftDay; }, get villageGrowth() { return villageGrowth; }, notePlanting, tickPuzzles, airPumpNear, useStable, stableNear, horseLabel, logistics, openLogistics, closeLogistics, placeOrder, get lpOpen() { return lpOpen; }, music, musicMood, get guideDone() { return guideDone; }, get guideClaimed() { return guideClaimed; }, tickGuidebook, openGuidebook, closeGuidebook, claimGoal, goalMet, fineChance, fineHarvest, showProduce, foodContest, specialTrades, trainerTrades, readSkillBook, get quests() { return quests; }, get visited() { return visited; }, readSignpost, postSpots, wagonSpots, tickTavern, tavernName, tavernSpots, oldVillagePlots, innPlots, pavilion, openTavern, closeTavern, standRound, rentRoom, rumourPlaces, get rumours() { return rumours; }, get tale() { return tale; }, set tale(t) { tale = t; }, get talesDone() { return talesDone; }, tickTale, renderTavern, get tavernAt() { return tavernAt; }, tickRoadside, bigWagonSpots, bigWagonFits, bigWagonCells, teams, openWagon, closeWagon, travelTo, get ambush() { return ambush; }, set nextRoadEvent(e) { nextRoadEvent = e; }, tickAmbush, hearRumour, bountyOffers, passTime, villagesAround, villageQuests, acceptQuest, finishQuest, questKill, tickQuests, openQuests, closeQuests, renderQuestLog, catchAt, stockStable, tickStables, mangers, openSaddlebags, honeyAt, apiculture, scoopHive, beeEnv, fitUpgrade, piles, lightCharcoalPile, tickPiles, searchChests, takeFromChest, markChest, get chestMark() { return chestMark; }, enterPhotoMode, exitPhotoMode, snapPhoto, get photoMode() { return photoMode; }, photoCam, get lastPhoto() { return lastPhoto; }, tickStalactites, loosenStalactite, fallingRocks, shaking, workLock, findLock, tickLocks, openGates, lockJobs, hangRopeLadder, layBridge, rollUpRope, fireworks, ringBell, requestFor, festivalToday, repOf, addRep, tradeCost, tickFestival, villageEntry, hearths, tickHearths, feedHearth, chimneyTop, smoke, renderPins, togglePin, lightning, igniteAt, fires, tickFires, tickStorm, growVillage, buildVillageHouse, startSite, fillBeds, roadEndPlots, siteColumnOk, stallPrice, tickStalls, tickVillages, set catGiftDay(v) { catGiftDay = v; }, get places() { return places; }, get treasures() { return treasures; }, readTreasureMap, tickTreasure, beams, tickBeams, beaconSpots: () => beaconSpots, mistNow, tickSnow, tickExplore, sitOn, standUp, useDisplay, zips, linkZip, startZip, get zipping() { return zipping; }, burnCoal, get health() { return health; }, set health(v) { health = v; }, paintings, screens, tuneMonitor, tiltCamera, placeSwitchRail, signalAt, ailments, armourEnch, openAltar, lairNear, useBed, eat, drinkTea,
+  get bedSpawn() { return bedSpawn; }, fertilise, openJournal, closeJournal, get packs() { return packs; }, radiationAt, vehicles, boardVehicle, leaveVehicle, get boarded() { return boarded; }, get seated() { return seated; }, crows, onInvSlot, onStationSlot, quickMoveInv, quickMoveStation, usedIn, itemTipHTML, critters, tickPets, sealife, useRecordPlayer, recordNear, docs, docGet, docPut, openBookEdit, openBookRead, closeBook, signBook, takeLecternBook, openPlay, closePlay, playKey, keepRecording, stopRecording, get playing() { return playing; }, get bookView() { return bookView; }, tuneNoteBlock, noteInstrument, useLectern, usePress, useMusicBox, holderOf, boxPlayers, tunes, LORE_KEYS, placeBanner, bannerBroken, namedBanners, renderInventory, placeGate, useGate, gateBroken, gateList, travelGate, closeGatePanel, tickOldWays, startOldWays, knowsOldWays, get oldWays() { return oldWays; }, set oldWays(o) { oldWays = o; }, openLoom, closeLoom, get loomStack() { return loomStack; }, bannerIcon, useStand, undoEdit, undoStack, get catGiftDay() { return catGiftDay; }, get villageGrowth() { return villageGrowth; }, notePlanting, tickPuzzles, airPumpNear, useStable, stableNear, horseLabel, logistics, openLogistics, closeLogistics, placeOrder, get lpOpen() { return lpOpen; }, music, musicMood, get guideDone() { return guideDone; }, get guideClaimed() { return guideClaimed; }, tickGuidebook, openGuidebook, closeGuidebook, claimGoal, goalMet, fineChance, fineHarvest, showProduce, foodContest, specialTrades, trainerTrades, readSkillBook, get quests() { return quests; }, get visited() { return visited; }, readSignpost, postSpots, wagonSpots, tickTavern, tavernName, tavernSpots, oldVillagePlots, innPlots, pavilion, openTavern, closeTavern, standRound, rentRoom, rumourPlaces, get rumours() { return rumours; }, get tale() { return tale; }, set tale(t) { tale = t; }, get talesDone() { return talesDone; }, tickTale, renderTavern, get tavernAt() { return tavernAt; }, tickRoadside, bigWagonSpots, bigWagonFits, bigWagonCells, teams, openWagon, closeWagon, travelTo, get ambush() { return ambush; }, set nextRoadEvent(e) { nextRoadEvent = e; }, tickAmbush, hearRumour, bountyOffers, passTime, villagesAround, villageQuests, acceptQuest, finishQuest, questKill, tickQuests, openQuests, closeQuests, renderQuestLog, catchAt, stockStable, tickStables, mangers, openSaddlebags, honeyAt, apiculture, scoopHive, beeEnv, fitUpgrade, piles, lightCharcoalPile, tickPiles, searchChests, takeFromChest, markChest, get chestMark() { return chestMark; }, enterPhotoMode, exitPhotoMode, snapPhoto, get photoMode() { return photoMode; }, photoCam, get lastPhoto() { return lastPhoto; }, tickStalactites, loosenStalactite, fallingRocks, shaking, workLock, findLock, tickLocks, openGates, lockJobs, hangRopeLadder, layBridge, rollUpRope, fireworks, ringBell, requestFor, festivalToday, repOf, addRep, tradeCost, tickFestival, villageEntry, hearths, tickHearths, feedHearth, chimneyTop, smoke, renderPins, togglePin, lightning, igniteAt, fires, tickFires, tickStorm, growVillage, buildVillageHouse, startSite, fillBeds, roadEndPlots, siteColumnOk, stallPrice, tickStalls, tickVillages, set catGiftDay(v) { catGiftDay = v; }, get places() { return places; }, get treasures() { return treasures; }, readTreasureMap, tickTreasure, beams, tickBeams, beaconSpots: () => beaconSpots, mistNow, tickSnow, tickExplore, sitOn, standUp, useDisplay, zips, linkZip, startZip, get zipping() { return zipping; }, burnCoal, get health() { return health; }, set health(v) { health = v; }, paintings, screens, tuneMonitor, tiltCamera, placeSwitchRail, signalAt, ailments, armourEnch, openAltar, lairNear, useBed, eat, drinkTea,
 };
 
 // ---------- v31: catching bees ----------
