@@ -525,6 +525,11 @@ function handle(id, me, m) {
       others(id, { t: 'tune', id, p: m.p.map((v) => Math.round(v * 10) / 10), i: m.i, n: Math.max(0, Math.min(36, m.n | 0)) });
       break;
     }
+    case 'hazard': { // (E7) an earthquake (or a fire, a flood) where a player is: those near feel it too
+      if (!me.hello || ![m.x, m.z].every(Number.isFinite) || !['quake', 'fire', 'flood'].includes(m.k)) return;
+      others(id, { t: 'hazard', id, k: m.k, x: Math.round(m.x), z: Math.round(m.z) });
+      break;
+    }
     case 'finale': { // (the Gloam is beaten at the altar at x, y, z: everyone near it shares the win)
       if (!me.hello || ![m.x, m.y, m.z].every(Number.isFinite)) return;
       others(id, { t: 'finale', id, name: me.name, x: Math.round(m.x), y: Math.round(m.y), z: Math.round(m.z), lv: Math.min(8, Math.max(0, m.lv | 0)) });

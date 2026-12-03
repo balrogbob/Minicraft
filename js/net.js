@@ -107,6 +107,7 @@ export class Net {
       case 'hit': if (this.pvp) this.d.on.hit?.(m, this.remotes.get(m.id)); break;
       case 'note': this.d.on.chat?.(null, m.text, false, m.sys); break;
       case 'finale': this.d.on.finale?.(m); break;
+      case 'hazard': this.d.on.hazard?.(m); break; // (E7)
       // (E1) admin
       case 'denied': this.ended = { st: 'denied', text: String(m.text ?? '') }; break;
       case 'kicked': this.ended = { st: 'kicked', text: String(m.text ?? '') }; break;

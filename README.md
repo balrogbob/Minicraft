@@ -35,6 +35,7 @@ image or audio files.
 - [Waygates](#waygates)
 - [Spears, crossbows, dodging and parrying](#spears-crossbows-dodging-and-parrying)
 - [Training wolves](#training-wolves)
+- [Earthquakes, floods and wildfires](#earthquakes-floods-and-wildfires)
 - [Skills](#skills)
 - [Worlds, creative mode, the map and achievements](#worlds-creative-mode-the-map-and-achievements)
 - [Recent fixes](#recent-fixes)
@@ -2390,6 +2391,44 @@ with practice.
 - New achievements: **Pack Leader** (a wolf reaches three stars in a skill) and **On the Scent** (follow your wolf
   to something it tracked down).
 
+## Earthquakes, floods and wildfires
+
+### Earthquakes
+
+- **Where**: only in the red canyons, now and then.
+- **What happens**:
+  - First the ground rumbles. Then it shakes for several seconds, and the shaking jostles you about.
+  - Rock breaks off the tops of nearby cliffs, tips over the edge and falls. Where it lands it leaves a heap of red sand rubble.
+  - A falling rock hurts (a helmet helps).
+  - In a cave, stalactites overhead come down too.
+- **Staying safe**: keep away from the foot of a cliff while it lasts.
+
+### Floods
+
+- **When**: after a thunderstorm.
+- **What happens**:
+  - Rivers and lakes near you rise over their banks for a couple of minutes, and the water runs out over the low ground beside them.
+  - Crops and plants it reaches are washed away (what they'd drop floats free).
+  - Then the water goes back down.
+- **Staying safe**: farm on raised beds or behind a low wall if your fields are by the water.
+
+### Wildfires
+
+- **When and where**: in summer, out in the dry grassland or the canyons, a grass fire now and then starts upwind of you. You get a warning saying which way the smoke is.
+- **How it spreads**:
+  - The wind drives it on over the dry grass.
+  - It leaves the ground scorched to bare earth.
+  - It stops at bare earth, sand, stone or water.
+  - Rain puts it out.
+- **Staying safe**: get out of its way, or dig a firebreak a couple of blocks wide across its path.
+- **Any fire**: in a dry summer, any fire on dry grass spreads the same way, wildfire or not.
+
+### Also
+
+- Switch all three off in the menu: **Earthquakes, floods and wildfires: on/off**. They don't happen in creative mode.
+- New achievements: **Still Standing** (live through an earthquake), **High Water** (see a river burst its banks after a storm) and **Smoke on the Wind** (live through a wildfire).
+- Playing together, everyone near an earthquake feels it. What the floods and fires do to the land is shared like any other change.
+
 ## Skills
 
 Doing things makes you better at them. Each of ten skills has a level from 1 to 20, raised by doing that thing.
@@ -2545,7 +2584,7 @@ The **world map** (M, ☰ → World map, or tap the corner map) shows all the la
 around, pinch or scroll to zoom, and tap to put down a waypoint (or tap one to take it away). Waypoints show
 on the hand-held map too.
 
-☰ → **Guide & achievements** lists 77 achievements for each world (with a pop-up as you earn them) and a short
+☰ → **Guide & achievements** lists 80 achievements for each world (with a pop-up as you earn them) and a short
 guide to how everything works.
 
 ## Recent fixes
@@ -2557,6 +2596,9 @@ guide to how everything works.
 
 ## Version history
 
+- **Hazards**: earthquakes shake the red canyons and bring rock down off the cliffs, rivers flood after
+  thunderstorms, and wildfires sweep the dry summer grassland with the wind. Each can be switched off. See
+  [Earthquakes, floods and wildfires](#earthquakes-floods-and-wildfires).
 - **Wolf training**: wolf treats and a whistle. Name your wolves and train them to guard a spot, round up animals
   and drive them to you, or track a scent (home, your grave, quests, treasure, villages) and lead you there. See
   [Training wolves](#training-wolves).

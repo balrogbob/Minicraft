@@ -76,6 +76,9 @@ export const ACHIEVEMENTS = [
   { id: 'bonk', icon: '🐂', name: 'Headlong', about: 'Make a hornback charge into a wall.' },
   { id: 'packleader', icon: '🐺', name: 'Pack Leader', about: 'Train one of your wolves to three stars in a skill.' },
   { id: 'scent', icon: '🐾', name: 'On the Scent', about: 'Follow your wolf to something it has tracked down.' },
+  { id: 'quake', icon: '🪨', name: 'Still Standing', about: 'Live through an earthquake in the canyons.' },
+  { id: 'flood', icon: '🌊', name: 'High Water', about: 'See a river burst its banks after a storm.' },
+  { id: 'wildfire', icon: '🔥', name: 'Smoke on the Wind', about: 'Live through a wildfire in the dry grassland.' },
   { id: 'herald', icon: '⚑', name: 'Raise the Flag', about: 'Fly a flag of your own design from a flagpole.' },
   { id: 'composer', icon: '🎼', name: 'Composer', about: 'Record a tune of your own onto a music roll.' },
 ];
