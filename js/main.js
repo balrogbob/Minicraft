@@ -72,7 +72,7 @@ import * as BK from './blocks.js';
 import { GRAVE, FOUNDING_STONE, STARFALL_STONE, STAR_GLASS, STAR_ALTAR, STAR_KEY, STARLIGHT_BLADE } from './blocks.js';
 import { SKILL_BOOK_OF, skillBookFor, PARCEL, HEIRLOOMS, SIGNPOST, WAGON, WAGON_FRONT, BIG_WAGON, BIG_WAGON_PARTS, VEG_STEW, PORK_PIE, TAVERN_COUNTER, BARREL, FENCE, isOre, COAL_ORE, SALTPETRE_ORE, CACTUS } from './blocks.js';
 import { questOffers, questTarget, loadQuest, periodOf, MAX_QUESTS, HUNT_KINDS, QUEST_DAYS, taleFor, taleStep, loadTale, bountyOffers, oldWaysSpots, oldWaysStep, loadOldWays } from './quests.js';
-import { MobManager, DIFFICULTY, DIFFICULTY_ORDER, SPECIES, JOB_NAMES, villageFolk, CHILD_TIME, creatureModel } from './mobs.js';
+import { MobManager, DIFFICULTY, DIFFICULTY_ORDER, SPECIES, JOB_NAMES, villageFolk, CHILD_TIME, creatureModel, wolfLevel } from './mobs.js';
 import { ArrowManager } from './arrows.js';
 import { Stations, STATION_KINDS, isFuel, inCellar, wetAt, upgradeStacks, upgradeRefusal } from './stations.js';
 import { Fishing } from './fishing.js';
@@ -97,6 +97,7 @@ import { Tunes, RollPlayer } from './tunes.js';
 import { BANNER, BANNER_STAND, BANNER_WALL, FLAG, FLAGPOLE, LOOM, isBannerBlock } from './blocks.js';
 import { WAYGATE, WAYSTONE_SHARD, PORTAL_KEY } from './blocks.js';
 import { IRON_SPEAR, CROSSBOW, isSpear } from './blocks.js';
+import { WOLF_TREAT, WHISTLE } from './blocks.js';
 import { cleanPat, patProp, parsePat, makePat, drawBanner, describePat, PATTERNS, MAX_LAYERS } from './heraldry.js';
 
 // v2 = the 16k x 16k streaming world (player state here, edited chunks in IndexedDB).
@@ -992,6 +993,11 @@ async function startWorld(save, opts = {}) {
       m.parts.gear?.(m.bags, m.armoured);
     }
     m.sitting = !!sitting && !far;
+    if (kind === 'wolf' && h) { // (E6) its name and training
+      if (typeof h.nm === 'string' && h.nm.trim()) m.petName = cleanWolfName(h.nm);
+      if (h.tr && typeof h.tr === 'object') m.train = Object.fromEntries(WOLF_SKILLS.map(([k]) => [k, Math.min(999, Math.max(0, +h.tr[k] || 0))]));
+    }
+    if (m.sitting) m.post = { x: m.pos.x, y: m.pos.y, z: m.pos.z };
   }
   loadCompanion(save?.companion);
   loadFinale(save?.finale);
@@ -1663,6 +1669,7 @@ function lookName() {
     const m = targetMob.mob;
     const name = m.spec.name ?? (m.kind === 'villager' ? villagerLabel(m) : capital(m.kind));
     if (m.spec.horse) return horseLabel(m);
+    if (m.petName) return `${m.petName} (${m.tame ? 'your ' : ''}${m.kind})`; // (E6) a named wolf
     return m.tame ? `${name} (tame)` : name;
   }
   if (target) {
@@ -2510,6 +2517,11 @@ function hitMob() {
       giveDrops(r.drops); achieve('butcher'); train('farming', 3);
     }
     wearOutHeld(1);
+    return;
+  }
+  // (E6) a whistle or a treat, used on your own wolf, opens its training and orders
+  if (targetMob.mob.kind === 'wolf' && targetMob.mob.tame && (inventory.heldId() === WHISTLE || inventory.heldId() === WOLF_TREAT)) {
+    if (targetMob.mob.puppet) toast('That wolf answers to someone else', 1500); else openWolfPanel(targetMob.mob);
     return;
   }
   const wasTame = targetMob.mob.tame;
@@ -4163,7 +4175,7 @@ function followMount() {
   player.onGround = true;
   player.updateWaterState();
 }
-mobs.onPetKill = (drops) => giveDrops(drops);
+mobs.onPetKill = (drops, m) => { giveDrops(drops); if (m?.kind === 'wolf') trainWolf(m, 'guard', 1); }; // (E6) guarding is learnt by doing
 // a hen's egg, or a truffle a pig has rooted up, left on the ground for you to pick up
 mobs.onLay = (m, id) => loose.spawn({ id, count: 1 }, { x: m.pos.x, y: m.pos.y + 0.3, z: m.pos.z }, { x: 0, y: 1.5, z: 0 }, 0.3);
 
@@ -4910,6 +4922,7 @@ function placeInner() {
   if (swatBat()) return;
   if (targetPlayer) { hitPlayer(); return; }
   if (targetMob) { hitMob(); return; }
+  if (held?.id === WHISTLE) { blowWhistle(); return; } // (E6)
   if (held?.id === LOCOMOTIVE && target && isRail(target.id)) {
     if (carts.add(world, target.x, target.y, target.z, player.lookDir(), false, true)) {
       inventory.consumeHeld(); sound.place('stone');
@@ -6738,6 +6751,7 @@ controls = null;
       else if (shown('book')) closeBook();
       else if (shown('loom')) closeLoom();
       else if (shown('gates')) closeGatePanel();
+      else if (shown('wolf')) closeWolfPanel();
       else if (worldMap.open) closeMap();
       else if (shown('guidebook')) closeGuidebook();
       else if (shown('skills')) closeSkills();
@@ -8884,7 +8898,7 @@ let catGiftDay = -1;
 const CAT_GIFTS = [[FEATHER, 1, 2], [STRING, 1, 2], [RAW_FISH, 1, 1], [SEEDS, 2, 4], [BERRIES, 1, 3], [OLD_BOOT, 1, 1], [CARROT, 1, 2], [POTATO, 1, 2]];
 function tickPets(dt) {
   for (const m of mobs.mobs) {
-    if (m.kind !== 'wolf' || !m.tame || m.puppet) continue;
+    if (m.kind !== 'wolf' || !m.tame || m.puppet || m.job) continue; // (E6: a wolf at work doesn't play fetch)
     if (m.sitting || m.dying) { if (m.fetch) { m.fetch = null; m.goal = null; } continue; }
     if (m.carrying) {
       // bring it back and drop it at your feet
@@ -8926,6 +8940,222 @@ function tickPets(dt) {
     }
   }
 }
+
+// ---------- (E6) wolf training ----------
+// A tame wolf can learn three things. Guard: it bites harder, and told to stay it keeps watch over the spot.
+// Herd: it rounds up the animals around you and drives them to you. Track: it follows a scent (home, your grave,
+// a quest, a village...) and leads you there, waiting when you fall behind. Treats teach the start of a skill (two
+// stars); the third star only comes from doing the work. A whistle calls every wolf of yours back to you.
+const WOLF_SKILLS = [
+  ['guard', 'Guard', '🛡', 'bites harder; told to stay, it keeps watch over the spot'],
+  ['herd', 'Herd', '🐑', 'rounds up the animals around you and drives them to you'],
+  ['track', 'Track', '🐾', 'follows a scent and leads you to it'],
+];
+const LESSON_XP = 3, LESSON_CAP = 10; // a treat's lesson: +3, but only up to the second star
+const HERDABLE = new Set(['duck', 'buffalo', 'alpaca', 'yak', 'pig', 'chicken']);
+const TRACK_RANGE = [0, 100, 250, 600];
+let wolfAt = null; // the wolf whose panel is open
+const cleanWolfName = (t) => String(t).replace(/[\u0000-\u001f\u007f|<>]/g, '').trim().slice(0, 16);
+const wolfLabel = (m) => m.petName ?? 'Your wolf';
+const myWolves = () => mobs.mobs.filter((m) => m.kind === 'wolf' && m.tame && !m.puppet && !m.dying);
+function trainWolf(m, skill, xp) {
+  m.train ??= { guard: 0, herd: 0, track: 0 };
+  const was = wolfLevel(m.train[skill]);
+  m.train[skill] = Math.min(999, (m.train[skill] ?? 0) + xp);
+  const now = wolfLevel(m.train[skill]);
+  if (now > was) {
+    sound.ding(0.4);
+    toast(`${wolfLabel(m)} gets better at ${WOLF_SKILLS.find(([k]) => k === skill)[1].toLowerCase()}ing: ${'★'.repeat(now)}${'☆'.repeat(3 - now)}`, 2400);
+    if (now >= 3) achieve('packleader');
+  }
+  if (wolfAt === m) renderWolfPanel();
+}
+function endWolfJob(m) { m.job = null; m.goal = null; m.hold = false; }
+
+// Where your wolf could follow a scent to, nearest first (within its tracking range).
+function trackTargets(m) {
+  const range = TRACK_RANGE[wolfLevel(m.train?.track)], out = [];
+  const add = (x, z, name) => { const d = Math.hypot(x - player.pos.x, z - player.pos.z); if (Number.isFinite(d) && d > 8 && d <= range) out.push({ x, z, name, d }); };
+  const home = bedSpawn ?? (world.spawnCache ??= world.generator.findSpawn());
+  if (home) add(home.x, home.z, bedSpawn ? 'your bed' : 'where you started');
+  for (const g of graves) if (g.x !== null) add(g.x, g.z, 'your grave');
+  for (const q of quests) {
+    if (q.kind === 'fetch' && !q.found) add(q.spot.x, q.spot.z, `the lost ${itemName(q.item).toLowerCase()}`);
+    else if ((q.kind === 'lair' || q.kind === 'dungeon') && !q.got) add(q.spot.x, q.spot.z, `the shrine in ${q.spot.name}`);
+  }
+  if (oldWays && oldWays.step < 3 && oldWaysStep(oldWays)[1]) { const [x, z, name] = oldWaysStep(oldWays)[1]; add(x, z, name); }
+  for (const t of treasures) if (t.placed && !t.found) add(t.x, t.z, 'buried treasure');
+  const v = villagesAround(player.pos.x, player.pos.z, range).find((e) => e.d > (e.v.radius ?? 30) + 10);
+  if (v) add(v.v.x, v.v.z, v.v.name);
+  return out.sort((a, b) => a.d - b.d);
+}
+
+function startHerd(m) {
+  const lv = wolfLevel(m.train?.herd);
+  if (!lv) { toast(`${wolfLabel(m)} doesn't know how to herd yet: teach it with a treat`, 2000); return; }
+  endWolfJob(m); m.sitting = false; m.post = null;
+  m.job = { kind: 'herd', t: 90, max: 3 * lv + 1, done: 0, animal: null, at: 0, herded: new Set(), bark: 0 };
+  sound.mob('wolf', 0.8);
+  toast(`${wolfLabel(m)} runs off to round up the animals`, 1800);
+}
+function startTrack(m, t) {
+  endWolfJob(m); m.sitting = false; m.post = null;
+  m.job = { kind: 'track', x: t.x, z: t.z, name: t.name, t: 900, bark: 0 };
+  sound.mob('wolf', 0.8);
+  toast(`${wolfLabel(m)} sniffs the ground, and sets off ${wayTo(player.pos.x, player.pos.z, t.x, t.z)}: follow it to ${t.name}`, 2600);
+}
+function tickWolves(dt) {
+  for (const m of mobs.mobs) {
+    if (m.kind !== 'wolf' || !m.job || m.puppet) continue;
+    if (m.dying || m.sitting || !m.tame) { endWolfJob(m); continue; }
+    const j = m.job;
+    j.t -= dt; j.bark -= dt;
+    if (j.kind === 'herd') tickHerd(m, j, dt); else tickTrack(m, j);
+  }
+}
+function tickHerd(m, j, dt) {
+  const lv = wolfLevel(m.train?.herd), range = 12 + 8 * lv;
+  const done = () => {
+    toast(j.done ? `${wolfLabel(m)} has brought in ${j.done} animal${j.done > 1 ? 's' : ''}` : `${wolfLabel(m)} found nothing to round up`, 2200);
+    sound.mob('wolf', 0.6); endWolfJob(m);
+  };
+  if (j.t <= 0 || j.done >= j.max) { done(); return; }
+  let a = j.animal;
+  if (a && (a.dying || !mobs.mobs.includes(a) || a === ridingMob || (j.at -= dt) <= 0)) { if (a) { a.drive = null; j.herded.add(a); } a = j.animal = null; }
+  if (!a) {
+    let best = range;
+    for (const o of mobs.mobs) {
+      if (!HERDABLE.has(o.kind) || o.tame || o.dying || o === ridingMob || o.spec.horse || j.herded.has(o) || (o.puppet && o.claimed)) continue;
+      const dp = Math.hypot(o.pos.x - player.pos.x, o.pos.z - player.pos.z);
+      if (dp > 5 && dp < best && Math.abs(o.pos.y - player.pos.y) < 12) { best = dp; a = o; }
+    }
+    if (!a) { done(); return; }
+    j.animal = a; j.at = 25;
+  }
+  const dx = a.pos.x - player.pos.x, dz = a.pos.z - player.pos.z, dp = Math.hypot(dx, dz) || 1;
+  if (dp < 5) { j.done++; j.herded.add(a); a.drive = null; j.animal = null; trainWolf(m, 'herd', 1); return; }
+  // get round behind it (away from you, swinging wide rather than barging into it), then push it your way
+  const ux = dx / dp, uz = dz / dp, wx = m.pos.x - a.pos.x, wz = m.pos.z - a.pos.z;
+  const along = wx * ux + wz * uz, side = wx * uz - wz * ux >= 0 ? 1 : -1;
+  const g = along < 1 ? { x: a.pos.x + uz * side * 3 + ux, y: a.pos.y, z: a.pos.z - ux * side * 3 + uz } : { x: a.pos.x + ux * 2, y: a.pos.y, z: a.pos.z + uz * 2 };
+  m.goal = g;
+  if (along > 0.5 && Math.hypot(wx, wz) < 3.2) {
+    if (mobs.take(a)) a.drive = { x: player.pos.x, z: player.pos.z, until: performance.now() + 1500 };
+    if (j.bark <= 0) { sound.mob('wolf', 0.5); j.bark = 2.5; }
+  }
+}
+function tickTrack(m, j) {
+  const toT = Math.hypot(j.x - m.pos.x, j.z - m.pos.z), dp = Math.hypot(player.pos.x - m.pos.x, player.pos.z - m.pos.z);
+  if (toT < 4 || Math.hypot(j.x - player.pos.x, j.z - player.pos.z) < 6) {
+    sound.howl();
+    toast(`${wolfLabel(m)} has tracked down ${j.name}!`, 2600);
+    trainWolf(m, 'track', 3); achieve('scent'); endWolfJob(m);
+    return;
+  }
+  if (j.t <= 0) { toast(`${wolfLabel(m)} has lost the scent`, 2000); endWolfJob(m); return; }
+  // it waits for you if you fall behind (barking now and then), and sets off again once you catch up
+  if (dp > 14) m.hold = true;
+  else if (m.hold && dp < 8) m.hold = false;
+  if (m.hold) { m.goal = null; m.yaw = Math.atan2(player.pos.x - m.pos.x, player.pos.z - m.pos.z); if (j.bark <= 0) { sound.mob('wolf', 0.6); j.bark = 3; } return; }
+  const k = Math.min(6, toT) / toT;
+  m.goal = { x: m.pos.x + (j.x - m.pos.x) * k, y: m.pos.y, z: m.pos.z + (j.z - m.pos.z) * k };
+}
+function blowWhistle() {
+  sound.whistle();
+  let n = 0;
+  for (const m of myWolves()) {
+    if (Math.hypot(m.pos.x - player.pos.x, m.pos.z - player.pos.z) > 96) continue;
+    endWolfJob(m); m.sitting = false; m.post = null; m.fetch = null; n++;
+  }
+  toast(n ? (n > 1 ? `${n} wolves come running` : `${wolfLabel(myWolves().find((m) => !m.sitting && !m.job))} comes running`) : 'No wolf of yours is near enough to hear it', 1600);
+}
+
+function openWolfPanel(m) {
+  wolfAt = m;
+  $('wolf-name').value = m.petName ?? '';
+  renderWolfPanel();
+  $('wolf').classList.remove('hidden');
+  paused = true; controls.reset(); document.exitPointerLock?.();
+}
+function closeWolfPanel() {
+  if (wolfAt) {
+    const name = cleanWolfName($('wolf-name').value);
+    wolfAt.petName = name || null;
+  }
+  wolfAt = null;
+  $('wolf').classList.add('hidden');
+  $('wolf-name').blur();
+  paused = false;
+}
+function renderWolfPanel() {
+  const m = wolfAt;
+  if (!m) return;
+  const treats = inventory.count(WOLF_TREAT);
+  const rows = $('wolf-skills');
+  rows.innerHTML = '';
+  for (const [k, label, icon, about] of WOLF_SKILLS) {
+    const xp = m.train?.[k] ?? 0, lv = wolfLevel(xp), next = [3, 10, 25][lv];
+    const row = document.createElement('div');
+    row.className = 'wolf-row';
+    row.innerHTML = '<span class="wolf-icon"></span><div class="wolf-skill"><b></b><span class="wolf-stars"></span><small></small><div class="bar"><div></div></div></div>';
+    row.querySelector('.wolf-icon').textContent = icon;
+    row.querySelector('b').textContent = label;
+    row.querySelector('.wolf-stars').textContent = '★'.repeat(lv) + '☆'.repeat(3 - lv);
+    row.querySelector('small').textContent = about;
+    const prev = [0, 3, 10, 25][lv];
+    row.querySelector('.bar > div').style.width = `${next ? Math.round(((xp - prev) / (next - prev)) * 100) : 100}%`;
+    const b = document.createElement('button');
+    b.className = 'btn small';
+    b.textContent = 'Teach (1 treat)';
+    b.disabled = !treats || xp >= LESSON_CAP;
+    b.title = xp >= LESSON_CAP ? 'The last star only comes from practice' : treats ? '' : 'You have no wolf treats';
+    b.addEventListener('click', () => teachWolf(m, k));
+    row.appendChild(b);
+    rows.appendChild(row);
+  }
+  $('wolf-treats').textContent = `Treats: ${treats}${treats ? '' : ' (make them from raw fish and wheat)'}`;
+  const orders = $('wolf-orders');
+  orders.innerHTML = '';
+  const order = (text, fn, ok = true) => {
+    const b = document.createElement('button');
+    b.className = 'btn small'; b.textContent = text; b.disabled = !ok;
+    b.addEventListener('click', () => { fn(); closeWolfPanel(); });
+    orders.appendChild(b);
+  };
+  const guard = wolfLevel(m.train?.guard);
+  if (m.sitting) order('Follow me', () => { m.sitting = false; m.post = null; toast(`${wolfLabel(m)} follows you again`, 1500); });
+  else order(guard ? 'Stay and guard here' : 'Stay here', () => { endWolfJob(m); m.sitting = true; m.state = 'idle'; m.post = { x: m.pos.x, y: m.pos.y, z: m.pos.z }; toast(guard ? `${wolfLabel(m)} stays here and keeps guard` : `${wolfLabel(m)} sits and waits here`, 1500); });
+  order(m.job?.kind === 'herd' ? 'Rounding up…' : 'Round up animals', () => startHerd(m), wolfLevel(m.train?.herd) > 0 && m.job?.kind !== 'herd');
+  if (m.job) order('Stop', () => { endWolfJob(m); toast(`${wolfLabel(m)} comes back to you`, 1500); });
+  const list = $('wolf-track');
+  list.innerHTML = '';
+  if (!wolfLevel(m.train?.track)) { list.innerHTML = '<p class="hint">Teach it to track, and it can lead you places.</p>'; return; }
+  const ts = trackTargets(m);
+  if (!ts.length) { list.innerHTML = '<p class="hint">There\'s no scent it can follow from here.</p>'; return; }
+  for (const t of ts.slice(0, 8)) {
+    const row = document.createElement('div');
+    row.className = 'gate-row';
+    row.innerHTML = '<span class="wolf-icon">🐾</span><b></b><small></small>';
+    row.querySelector('b').textContent = t.name;
+    row.querySelector('small').textContent = `${Math.round(t.d)} blocks ${wayTo(player.pos.x, player.pos.z, t.x, t.z)}`;
+    const b = document.createElement('button');
+    b.className = 'btn small'; b.textContent = 'Track';
+    b.addEventListener('click', () => { startTrack(m, t); closeWolfPanel(); });
+    row.appendChild(b);
+    list.appendChild(row);
+  }
+}
+function teachWolf(m, k) {
+  if ((m.train?.[k] ?? 0) >= LESSON_CAP || !inventory.count(WOLF_TREAT)) return;
+  inventory.remove(WOLF_TREAT, 1);
+  sound.eat?.();
+  sound.mob('wolf', 0.5);
+  trainWolf(m, k, Math.min(LESSON_XP, LESSON_CAP - (m.train?.[k] ?? 0)));
+  renderWolfPanel();
+}
+$('btn-close-wolf').addEventListener('click', closeWolfPanel);
+$('wolf').addEventListener('click', (e) => { if (e.target.id === 'wolf') closeWolfPanel(); });
+$('wolf-name').addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape' || e.key === 'Enter') closeWolfPanel(); });
 
 // ---------- v26 A: village life ----------
 // Villagers go home at dusk and come out again when the bell rings in the morning. Trading with them, and
@@ -11391,6 +11621,7 @@ function stepGame(now, dt) {
       });
     }
     tickPets(dt);
+    tickWolves(dt);
     tickFuses(dt);
     tickSwitches(dt);
     tickProgress(dt);
@@ -11976,3 +12207,5 @@ function readSeaChart() {
 }
 window.minicraft.isles = () => world.generator.islesNear(player.pos.x, player.pos.z, 400).map((t) => ({ ...t }));
 Object.assign(window.minicraft, { windAngle, windFrom, tickIsles, readSeaChart, isleLoot, putVehicle });
+Object.assign(window.minicraft, { trainWolf, trackTargets, startHerd, startTrack, tickWolves, blowWhistle, openWolfPanel, closeWolfPanel, renderWolfPanel, teachWolf }); // (E6)
+Object.defineProperty(window.minicraft, 'wolfAt', { get: () => wolfAt });

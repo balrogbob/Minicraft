@@ -34,6 +34,7 @@ image or audio files.
 - [Banners and flags](#banners-and-flags)
 - [Waygates](#waygates)
 - [Spears, crossbows, dodging and parrying](#spears-crossbows-dodging-and-parrying)
+- [Training wolves](#training-wolves)
 - [Skills](#skills)
 - [Worlds, creative mode, the map and achievements](#worlds-creative-mode-the-map-and-achievements)
 - [Recent fixes](#recent-fixes)
@@ -2357,6 +2358,38 @@ Ways for themselves, though. You can't work a gate, even someone else's, until y
 - Playing together, everyone sees a creature drawing back, charging or reeling, and a bulwark's slab stops anyone's
   blows.
 
+## Training wolves
+
+A tame wolf can learn three skills, each up to three stars. Treats teach the first two stars; the third only comes
+with practice.
+
+### Treats and the whistle
+
+- **Wolf Treat**: one raw fish and one wheat make four, no table needed.
+- **Whistle**: a stick and some string.
+- Use either one on your own tame wolf to open its panel. There you can:
+  - give it a name, which everyone playing with you sees;
+  - see its three skills, with stars and progress bars, and teach a lesson (one treat each);
+  - give it orders.
+- Blow the whistle anywhere else to call every wolf of yours within earshot (96 blocks). Each one drops whatever
+  it was doing and comes to you, even if it was told to stay.
+
+### Skills
+
+- **Guard**: each star adds 2 to its bite and lets it go for creatures a little further off. It gets better each
+  time it brings a creature down. Told to stay (tap it, or the "Stay and guard here" order), a trained guard keeps
+  watch over that spot. It sees off any creature that comes within 8, 10 or 12 blocks, then goes back to its spot.
+- **Herd**: "Round up animals" sends it after the ducks, buffalo, alpacas, yaks, pigs and chickens around you
+  (20, 28 or 36 blocks off). It gets behind each one and drives it to you, up to 4, 7 or 10 animals in a go. Then it
+  tells you how many it brought in. Each one counts as practice. Tame animals and horses are left alone.
+- **Track**: pick a scent from the list, and the wolf leads you there. The list can include home (your bed, or where
+  you started), your grave, a quest's lost item or shrine, the next step of The Old Ways, buried treasure, and the
+  nearest village. It can follow a scent 100, 250 or 600 blocks. If you fall more than 14 blocks behind, it stops and
+  barks until you catch up. When you reach the place it howls. Each find counts as a lot of practice.
+- Name and training are saved with the wolf.
+- New achievements: **Pack Leader** (a wolf reaches three stars in a skill) and **On the Scent** (follow your wolf
+  to something it tracked down).
+
 ## Skills
 
 Doing things makes you better at them. Each of ten skills has a level from 1 to 20, raised by doing that thing.
@@ -2512,7 +2545,7 @@ The **world map** (M, ☰ → World map, or tap the corner map) shows all the la
 around, pinch or scroll to zoom, and tap to put down a waypoint (or tap one to take it away). Waypoints show
 on the hand-held map too.
 
-☰ → **Guide & achievements** lists 75 achievements for each world (with a pop-up as you earn them) and a short
+☰ → **Guide & achievements** lists 77 achievements for each world (with a pop-up as you earn them) and a short
 guide to how everything works.
 
 ## Recent fixes
@@ -2524,6 +2557,9 @@ guide to how everything works.
 
 ## Version history
 
+- **Wolf training**: wolf treats and a whistle. Name your wolves and train them to guard a spot, round up animals
+  and drive them to you, or track a scent (home, your grave, quests, treasure, villages) and lead you there. See
+  [Training wolves](#training-wolves).
 - **Combat depth**: spears to jab or throw, a crossbow that stays loaded, a dodge and a timed parry, and three new
   night creatures that fight differently: hornbacks charge, bulwarks hide behind stone slabs, and stalkers circle and
   pounce. See [Spears, crossbows, dodging and parrying](#spears-crossbows-dodging-and-parrying).

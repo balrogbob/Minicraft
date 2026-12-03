@@ -300,6 +300,18 @@ export class Sound {
     this.voice({ type: 'sine', from: 300, to: 90, dur: 0.35, vol: 0.18, freq: 1000 });
   }
 
+  // (E6) a wolf whistle: two bright notes, up then down
+  whistle() {
+    if (!this.ready) return;
+    this.voice({ type: 'sine', from: 2100, to: 2600, dur: 0.35, vol: 0.12, freq: 6000 });
+    this.voice({ type: 'sine', from: 2600, to: 1900, dur: 0.4, vol: 0.1, freq: 6000, delay: 0.38 });
+  }
+
+  // (E6) a wolf's howl: a long rising wail
+  howl(gain = 1) {
+    if (this.ready && gain > 0.01) this.voice({ type: 'sine', from: 380, to: 620, dur: 1.4, vol: 0.12 * gain, freq: 1800, attack: 0.2, vibrato: 4 });
+  }
+
   // Three quick crunches.
   eat() {
     if (!this.ready) return;

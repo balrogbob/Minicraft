@@ -321,6 +321,18 @@ body.cb .recipe .ing.missing { text-decoration: underline wavy; }
 .gate-row small { opacity: 0.75; white-space: nowrap; }
 .gate-ring { color: #9a70ff; font-size: 18px; }
 @media (max-width: 520px) { .gate-row { flex-wrap: wrap; } .gate-row small { flex-basis: 100%; order: 3; } }
+/* (E6) a wolf's training and orders */
+.wolf-panel { width: min(460px, 100%); display: flex; flex-direction: column; gap: 8px; max-height: 92vh; overflow-y: auto; }
+#wolf-name { font-size: 15px; padding: 6px; border-radius: 6px; }
+.wolf-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; background: rgba(200, 160, 90, 0.14); }
+.wolf-icon { font-size: 18px; }
+.wolf-skill { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.wolf-skill small { flex-basis: 100%; opacity: 0.75; }
+.wolf-stars { color: #f0c040; letter-spacing: 1px; }
+.wolf-skill .bar { flex-basis: 100%; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.15); overflow: hidden; }
+.wolf-skill .bar > div { height: 100%; background: #e0a040; }
+.wolf-treats { float: right; opacity: 0.8; font-weight: normal; }
+.wolf-orders { display: flex; flex-wrap: wrap; gap: 6px; }
 .loom-body { display: flex; gap: 14px; padding: 0 14px 14px; overflow: auto; }
 .loom-show { display: flex; flex-direction: column; align-items: center; gap: 8px; width: 120px; flex: none; }
 #game #loom canvas { position: static; inset: auto; }

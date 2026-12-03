@@ -4145,3 +4145,17 @@ ITEM_PAINTERS[CROSSBOW] = (ctx) => { // a wooden stock with an iron bow across i
   for (let i = 0; i <= 5; i++) px(ctx, 10 + i, 7 + Math.round(i * 0.4), [232, 214, 160]);
   rect(ctx, 2, 12, 2, 2, [70, 46, 24]); // the butt
 };
+
+// ---------- (E6) wolf treats and the whistle ----------
+import { WOLF_TREAT, WHISTLE } from './blocks.js';
+ITEM_PAINTERS[WOLF_TREAT] = (ctx) => { // a little bone-shaped biscuit
+  rect(ctx, 5, 7, 6, 2, [196, 140, 80]); rect(ctx, 5, 9, 6, 1, [150, 100, 54]);
+  for (const x of [3, 11]) { rect(ctx, x, 5, 2, 3, [210, 156, 92]); rect(ctx, x, 8, 2, 3, [180, 126, 70]); }
+  px(ctx, 7, 7, [232, 190, 130]); px(ctx, 9, 8, [232, 190, 130]);
+};
+ITEM_PAINTERS[WHISTLE] = (ctx) => { // a carved wooden whistle on a string loop
+  for (let i = 0; i < 8; i++) { rect(ctx, 3 + i, 9 - Math.round(i * 0.5), 1, 3, [168, 120, 66]); px(ctx, 3 + i, 11 - Math.round(i * 0.5), [120, 82, 42]); }
+  px(ctx, 6, 9, [60, 40, 20]); px(ctx, 9, 7, [60, 40, 20]); // the holes
+  for (let i = 0; i < 5; i++) px(ctx, 11 + (i < 3 ? i : 4 - i) , 4 + i, [232, 214, 160]);
+  px(ctx, 12, 3, [232, 214, 160]);
+};
