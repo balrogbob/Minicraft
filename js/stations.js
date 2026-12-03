@@ -475,7 +475,7 @@ export class Stations {
     if (st === null) { this.map.delete(k); return; }
     {
       if (!STATION_KINDS[st?.kind]) return;
-      const clean = (s) => (s && s.id && s.count > 0 ? { id: s.id, count: s.count, ...(s.wear > 0 ? { wear: s.wear } : {}), ...(Array.isArray(s.ench) && s.ench.length ? { ench: s.ench } : {}), ...(s.on === true ? { on: true } : {}), ...(s.pack > 0 ? { pack: Math.floor(s.pack) } : {}), ...(typeof s.doc === 'string' && /^[0-9a-f]{16}$/.test(s.doc) ? { doc: s.doc } : {}) } : null);
+      const clean = (s) => (s && s.id && s.count > 0 ? { id: s.id, count: s.count, ...(s.wear > 0 ? { wear: s.wear } : {}), ...(Array.isArray(s.ench) && s.ench.length ? { ench: s.ench } : {}), ...(s.on === true ? { on: true } : {}), ...(s.pack > 0 ? { pack: Math.floor(s.pack) } : {}), ...(typeof s.doc === 'string' && /^[0-9a-f]{16}$/.test(s.doc) ? { doc: s.doc } : {}), ...(typeof s.pat === 'string' && s.pat.length < 64 ? { pat: s.pat } : {}) } : null);
       const n = STATION_KINDS[st.kind].inputs;
       this.map.set(k, {
         kind: st.kind,

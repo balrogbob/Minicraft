@@ -3,7 +3,8 @@
 // What each frame holds is kept here by position (and saved with the world); the item is drawn as a
 // flat picture in the frame, lit like the blocks around it.
 import * as THREE from 'three';
-import { BLOCKS, ITEMS, FACING_DIRS, isFrame, SHELF, FURN_TABLE, isStand, isMonitor, isLectern, isMusicBox } from './blocks.js';
+import { BLOCKS, ITEMS, FACING_DIRS, isFrame, SHELF, FURN_TABLE, isStand, isMonitor, isLectern, isMusicBox, isBannerBlock, bannerKind, COLORS } from './blocks.js';
+import { drawBanner } from './heraldry.js';
 
 // Shelves and tables show one thing standing on top of them.
 export const isDisplay = (id) => id === SHELF || id === FURN_TABLE;
@@ -31,6 +32,7 @@ export class Frames {
     this.panels = new Map(); // "x,y,z" -> { mesh, item, id }
     this.textures = new Map();
     this.timer = 0;
+    this.clock = 0; // (E3: for waving banners)
   }
 
   get(x, y, z) { return this.items.get(key(x, y, z)) ?? 0; }
@@ -49,6 +51,8 @@ export class Frames {
   }
 
   update(dt, world, light) {
+    this.clock += dt;
+    this.wave(light.wind ?? 1);
     this.timer -= dt;
     if (this.timer <= 0) {
       this.timer = 0.25;
@@ -61,8 +65,9 @@ export class Frames {
         const [x, y, z] = k.split(',').map(Number);
         if (!world.chunkAt(x, z, y)) continue;
         const id = world.get(x, y, z);
-        if (!isFrame(id) && !isDisplay(id) && !isStand(id) && !isMonitor(id) && !isLectern(id) && !isMusicBox(id)) { this.items.delete(k); continue; }
+        if (!isFrame(id) && !isDisplay(id) && !isStand(id) && !isMonitor(id) && !isLectern(id) && !isMusicBox(id) && !isBannerBlock(id)) { this.items.delete(k); continue; }
         if (isMonitor(id) || isLectern(id) || isMusicBox(id)) continue; // (E2: a lectern's book, a music box's roll: 'H' + { i, d })
+        if (isBannerBlock(id)) { if (typeof item === 'string' && item[0] === 'B') this.panels.set(k, this.makeBanner(x, y, z, id, item)); continue; }
         if (isStand(id) !== (typeof item === 'string')) continue; // (not yet in step)
         this.panels.set(k, this.make(x, y, z, id, item));
       }
@@ -75,6 +80,56 @@ export class Frames {
       const r = Math.max(sun, t, light.ambient), g = Math.max(sun, t * 0.86, light.ambient), b = Math.max(sun, t * 0.66, light.ambient);
       if (p.mats) for (const m of p.mats) m.color.copy(m.userData.base).multiply({ r, g, b });
       else p.mesh.material.color.setRGB(r, g, b);
+    }
+  }
+
+  // (E3) A banner: its cloth (drawn from its design), with a pole and crossbar for one standing on the ground or a
+  // bar for one on a wall; a flag flies out sideways from the top of its pole.
+  makeBanner(x, y, z, id, item) {
+    const kind = bannerKind(id), flag = kind === 'flag';
+    const cw = flag ? 64 : 40, ch = flag ? 40 : 80;
+    const cv = document.createElement('canvas'); cv.width = cw; cv.height = ch;
+    drawBanner(cv.getContext('2d'), item.slice(1), cw, ch, COLORS.map((c) => c.rgb));
+    const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.magFilter = THREE.NearestFilter;
+    const g = new THREE.Group(), mats = [], geos = [];
+    const mat = (c, map) => { const m = new THREE.MeshBasicMaterial({ color: c, map, side: THREE.DoubleSide, vertexColors: !map }); m.userData.base = new THREE.Color(c); mats.push(m); return m; };
+    const wood = mat(0x8a5a32);
+    const box = (w, h, d, px, py, pz) => { const geo = shadedBox(w, h, d); geos.push(geo); const b = new THREE.Mesh(geo, wood); b.position.set(px, py, pz); g.add(b); };
+    // the cloth: w x h, hung from its top edge (or, for a flag, flown from its left edge)
+    const w = flag ? 1.35 : 0.82, h = flag ? 0.82 : 1.42;
+    const geo = new THREE.PlaneGeometry(w, h, flag ? 10 : 2, flag ? 2 : 8);
+    geo.translate(flag ? w / 2 : 0, flag ? 0 : -h / 2, 0);
+    geos.push(geo);
+    const cloth = new THREE.Mesh(geo, mat(0xffffff, tex));
+    if (kind === 'stand') { box(0.094, 0.95, 0.094, 0, 1.475, 0); box(0.92, 0.06, 0.06, 0, 1.9, 0.06); cloth.position.set(0, 1.87, 0.1); }
+    else if (kind === 'wall') cloth.position.set(0, 0.9, -0.39);
+    else cloth.position.set(0.05, 0.84 - h / 2, 0);
+    g.add(cloth);
+    const [fx, fz] = FACING_DIRS[BLOCKS[id].facing];
+    g.position.set(x + 0.5, y, z + 0.5);
+    g.rotation.y = Math.atan2(fx, fz);
+    this.scene.add(g);
+    return { mesh: g, item, id, mats, geos, top: true, tex, cloth: { geo, base: Float32Array.from(geo.attributes.position.array), flag, w, h, phase: (x * 7 + z * 13) % 10 } };
+  }
+
+  // the cloth of every banner moves a little in the wind (and more in a storm)
+  wave(wind) {
+    const t = this.clock;
+    for (const p of this.panels.values()) {
+      const c = p.cloth;
+      if (!c) continue;
+      const pos = c.geo.attributes.position, a = pos.array, b = c.base;
+      for (let i = 0; i < a.length; i += 3) {
+        if (c.flag) {
+          const u = b[i] / c.w; // 0 at the pole .. 1 at the far end
+          a[i + 2] = Math.sin(t * 4 * wind - u * 6 + c.phase) * 0.09 * u * wind;
+          a[i] = b[i] * (1 - 0.04 * u * Math.abs(Math.sin(t * 2 + c.phase)));
+        } else {
+          const u = -b[i + 1] / c.h; // 0 at the top .. 1 at the bottom
+          a[i + 2] = Math.sin(t * 1.7 * wind + u * 3 + c.phase + b[i] * 2) * 0.05 * u * wind;
+        }
+      }
+      pos.needsUpdate = true;
     }
   }
 
@@ -130,7 +185,7 @@ export class Frames {
   }
 
   drop(k, p) {
-    if (p.mats) { this.scene.remove(p.mesh); for (const m of p.mats) m.dispose(); for (const geo of p.geos) geo.dispose(); this.panels.delete(k); return; }
+    if (p.mats) { this.scene.remove(p.mesh); for (const m of p.mats) m.dispose(); for (const geo of p.geos) geo.dispose(); p.tex?.dispose(); this.panels.delete(k); return; }
     this.scene.remove(p.mesh);
     if (!p.top) p.mesh.geometry.dispose(); // (sprites share one geometry)
     p.mesh.material.dispose();
@@ -146,6 +201,6 @@ export class Frames {
 
   load(list) {
     this.clear();
-    for (const [k, id] of list ?? []) if (typeof k === 'string' && ((Number.isInteger(id) && id > 0) || (typeof id === 'string' && (id[0] === 'A' || id[0] === 'M' || id[0] === 'H')))) this.items.set(k, id);
+    for (const [k, id] of list ?? []) if (typeof k === 'string' && ((Number.isInteger(id) && id > 0) || (typeof id === 'string' && (id[0] === 'A' || id[0] === 'M' || id[0] === 'H' || id[0] === 'B')))) this.items.set(k, id);
   }
 }

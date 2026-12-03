@@ -310,6 +310,31 @@ body.cb .recipe .ing.missing { text-decoration: underline wavy; }
 .play-key.down { background: #ffd27a; transform: translateY(1px); }
 .play-save { display: flex; gap: 6px; padding: 8px 10px 0; }
 .play-save input { flex: 1; min-width: 0; font-size: 15px; padding: 6px; border-radius: 6px; }
+/* (E3) the loom */
+.loom-panel { width: min(620px, 100%); }
+.loom-body { display: flex; gap: 14px; padding: 0 14px 14px; overflow: auto; }
+.loom-show { display: flex; flex-direction: column; align-items: center; gap: 8px; width: 120px; flex: none; }
+#game #loom canvas { position: static; inset: auto; }
+#game #loom #loom-preview { width: 80px; height: 160px; }
+#game #loom .loom-pattern canvas { width: 100%; height: auto; }
+#loom-preview { width: 80px; height: 160px; border: 3px solid #7a4e2a; border-top-width: 6px; image-rendering: pixelated; background: #fff; }
+.loom-about { font-size: 12px; text-align: center; color: #333; overflow-wrap: anywhere; }
+.loom-side { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.loom-label { font-weight: bold; font-size: 14px; }
+.loom-label small { font-weight: normal; color: #444; }
+.loom-swatches { display: flex; flex-wrap: wrap; gap: 6px; }
+.loom-swatch { width: 34px; height: 34px; border-radius: 6px; border: 2px solid #333; cursor: pointer; }
+.loom-swatch.on { outline: 3px solid #ffd27a; outline-offset: 1px; }
+.loom-swatch.none { opacity: 0.35; }
+.loom-patterns { display: grid; grid-template-columns: repeat(auto-fill, minmax(36px, 1fr)); gap: 6px; }
+.loom-pattern { padding: 2px; border: 2px solid #6b5536; border-radius: 5px; background: #ddd; cursor: pointer; min-height: 44px; }
+.loom-pattern canvas { width: 100%; height: auto; display: block; image-rendering: pixelated; }
+.loom-pattern:disabled { opacity: 0.4; cursor: default; }
+#loom-name { font-size: 15px; padding: 6px; border-radius: 6px; }
+.loom-copies { display: flex; flex-direction: column; gap: 6px; }
+.loom-copy { display: flex; align-items: center; gap: 6px; text-align: left; }
+.loom-copy img { width: 24px; height: 24px; image-rendering: pixelated; }
+@media (max-width: 520px) { .loom-body { flex-direction: column; } .loom-show { width: auto; flex-direction: row; } }
 .menu-panel { width: min(420px, 100%); }
 .menu-items { display: flex; flex-direction: column; gap: 10px; padding: 0 14px 14px; overflow: auto; }
 .look-row { display: flex; gap: 8px; }

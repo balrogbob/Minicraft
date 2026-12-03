@@ -83,12 +83,13 @@ export function stateOf(s) {
   if (s.on) o.on = true;
   if (s.pack > 0) o.pack = s.pack; // what's inside a backpack, or a machine taken up with a spanner (see main.js)
   if (typeof s.doc === 'string' && /^[0-9a-f]{16}$/.test(s.doc)) o.doc = s.doc; // (E2) a written book or music roll
-  return o.wear || o.ench || o.on || o.pack || o.doc ? o : null;
+  if (typeof s.pat === 'string' && s.pat.length < 64) o.pat = s.pat; // (E3) a banner's design
+  return o.wear || o.ench || o.on || o.pack || o.doc || o.pat ? o : null;
 }
 // The same, checked over (for loading a save).
 const cleanState = (o) => {
   if (!o || typeof o !== 'object') return {};
-  return stateOf({ wear: +o.wear || 0, ench: Array.isArray(o.ench) ? o.ench.filter((e) => typeof e === 'string') : null, on: o.on === true, pack: Math.floor(+o.pack || 0), doc: o.doc }) ?? {};
+  return stateOf({ wear: +o.wear || 0, ench: Array.isArray(o.ench) ? o.ench.filter((e) => typeof e === 'string') : null, on: o.on === true, pack: Math.floor(+o.pack || 0), doc: o.doc, pat: o.pat }) ?? {};
 };
 const idOf = (item) => (typeof item === 'object' ? item?.id ?? 0 : item);
 

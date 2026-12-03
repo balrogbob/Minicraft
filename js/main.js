@@ -94,6 +94,8 @@ import { Logic } from './logic.js';
 import { BOOK_QUILL, WRITTEN_BOOK, BLANK_ROLL, MUSIC_ROLL, INK, NOTE_BLOCK, NOTE_PITCHES, isNoteBlock, LECTERN, isLectern, PRINTING_PRESS, MUSIC_BOX, isMusicBox, INSTRUMENT_OF, TERRACOTTA as E2_TERRACOTTA } from './blocks.js';
 import { cleanDoc, hashDoc, docProp, cleanDraft, LORE_DOCS, INSTRUMENT_NAMES, MAX_PAGES, PAGE_CHARS, MAX_NOTES, MAX_TIME, NOTE_SPAN, DOC_RE } from './writing.js';
 import { Tunes, RollPlayer } from './tunes.js';
+import { BANNER, BANNER_STAND, BANNER_WALL, FLAG, FLAGPOLE, LOOM, isBannerBlock } from './blocks.js';
+import { cleanPat, patProp, parsePat, makePat, drawBanner, describePat, PATTERNS, MAX_LAYERS } from './heraldry.js';
 
 // v2 = the 16k x 16k streaming world (player state here, edited chunks in IndexedDB).
 // v1 = the old 128 x 128 world, migrated into the middle of the big world on first launch.
@@ -290,7 +292,7 @@ gfx.voxWorld = () => world;
 gfx.voxPalette = makePalette(atlasCanvas);
 // (v46) path tracing: the creatures (and you: your body casts light and shade even when you can't see it)
 gfx.ptObjects = () => { const l = mobs ? mobs.mobs.map((m) => m.root) : []; if (avatar && !dead) l.push(avatar.root); return l; };
-gfx.ptEnv = () => ({ day: lightUniforms.uDay.value, ambient: lightUniforms.uAmbient.value });
+gfx.ptEnv = () => ({ day: lightUniforms.uDay.value, ambient: lightUniforms.uAmbient.value, wind: weather.storm ? 2.2 : weather.raining ? 1.5 : 1 });
 // (v46) sunlight through stained glass takes on its colour (its leading still casts a shadow): see graphics.js
 gfx.glass = {
   material, first: TILES.STAINED, count: COLORS.length, cols: ATLAS_COLS,
@@ -574,7 +576,7 @@ let nextPack = 1;
 function newPack(v) { const id = nextPack++; packs.set(id, v); return id; }
 const cleanStack = (s) => (s && s.id > 0 && s.count > 0 ? {
   id: s.id, count: s.count, ...(s.wear > 0 ? { wear: +s.wear } : {}), ...(Array.isArray(s.ench) && s.ench.length ? { ench: s.ench.filter((e) => typeof e === 'string') } : {}),
-  ...(s.on === true ? { on: true } : {}), ...(s.pack > 0 ? { pack: Math.floor(s.pack) } : {}), ...docProp(s),
+  ...(s.on === true ? { on: true } : {}), ...(s.pack > 0 ? { pack: Math.floor(s.pack) } : {}), ...docProp(s), ...patProp(s),
 } : null);
 function loadPacks(list, next) {
   packs.clear();
@@ -1155,7 +1157,7 @@ function slotHTML(s) {
     const left = Math.max(0, 1 - s.wear / (maxWear(s.id) || chargeCap(s.id))); // (or, for battery-powered things, the charge left)
     bar = `<span class="wear"><i style="--w:${Math.round(left * 100)}%;--wc:hsl(${Math.round(settings.cbUi ? 30 + left * 180 : left * 120)},70%,${settings.cbUi ? Math.round(62 - left * 22) : 45}%)"></i></span>`;
   }
-  return `<img src="${icons[s.id]}" alt=""${s.ench?.length ? ' class="enchanted"' : ''}><span class="count">${s.count > 1 ? s.count : ''}</span>${bar}`;
+  return `<img src="${s.pat ? bannerIcon(s.pat) : icons[s.id]}" alt=""${s.ench?.length ? ' class="enchanted"' : ''}><span class="count">${s.count > 1 ? s.count : ''}</span>${bar}`;
 }
 
 const hotbarEls = [];
@@ -1585,6 +1587,7 @@ function itemTipHTML(s) {
   const def = ITEMS[s.id];
   const bits = [];
   if (s.doc) bits.push(escapeHtml(docTitle(s) || 'Someone\'s work'));
+  if (s.id === BANNER) bits.push(escapeHtml(describePat(bannerPat(s), COLOUR_NAMES)));
   if (def?.about) bits.push(def.about);
   if (foodValue(s.id)) bits.push(`${foodValue(s.id)} food`);
   if (def?.tool) bits.push(`${def.tool.type === 'pick' ? 'pickaxe' : def.tool.type}${def.tool.tier ? `, tier ${def.tool.tier}` : ''}`);
@@ -4967,6 +4970,7 @@ function placeInner() {
     if (isLectern(tid) && !(held && isBlock(held.id))) { useLectern(tx, ty, tz, tid, held); return; }
     if (isMusicBox(tid) && !(held && isBlock(held.id))) { useMusicBox(tx, ty, tz, tid, held); return; }
     if (tid === PRINTING_PRESS && !(held && isBlock(held.id))) { usePress(held); return; }
+    if (tid === LOOM && !(held && isBlock(held.id))) { openLoom(held); return; }
     if (isStand(tid) && !(held && isBlock(held.id) && !ITEMS[held.id]?.armour)) { useStand(tx, ty, tz); return; }
     if (isDisplay(tid) && target.ny === 1 && (frames.get(tx, ty, tz) || (held && !isBlock(held.id)))) { useDisplay(tx, ty, tz, held); return; }
     if (isChair(tid) && !(held && isBlock(held.id))) { sitOn(tx, ty, tz); return; }
@@ -5173,6 +5177,7 @@ function placeInner() {
     return;
   }
   // what goes into the world: the block itself, or what an item plants (seeds -> young wheat)
+  if (held.id === BANNER) { placeBanner(held); return; } // (E3)
   let id = isBlock(held.id) ? held.id : ITEMS[held.id]?.places;
   if (!id) return;
   const x = target.x + target.nx, y = target.y + target.ny, z = target.z + target.nz;
@@ -5745,6 +5750,7 @@ function breakBlock(x, y, z) {
   if (isSign(id) || isBed(id)) { dropWaypoint(x, y, z); dropWaypoint(...bedPartnerOr(x, y, z, id)); }
   if (isFrame(id) || isDisplay(id)) { const item = frames.remove(x, y, z); if (item) drops.push([item, 1]); }
   if (isLectern(id) || isMusicBox(id)) holderBroken(x, y, z);
+  if (isBannerBlock(id)) bannerBroken(x, y, z);
   if (isStand(id)) drops.push(...standDrops(x, y, z));
   if (id === ZIP_POST) drops.push(...unlinkZips(x, y, z));
   if (id === LIGHTHOUSE_LAMP) beaconSpots.delete(`${x},${y},${z}`);
@@ -6085,7 +6091,7 @@ const KV = {
   },
   frame: {
     entries: () => frames.items,
-    apply: (k, v) => { if ((Number.isInteger(v) && v > 0) || (typeof v === 'string' && (v[0] === 'A' || v[0] === 'M' || v[0] === 'H') && v.length < 4000)) frames.items.set(k, v); else frames.items.delete(k); return frames.items.get(k); },
+    apply: (k, v) => { if ((Number.isInteger(v) && v > 0) || (typeof v === 'string' && (v[0] === 'A' || v[0] === 'M' || v[0] === 'H' || (v[0] === 'B' && cleanPat(v.slice(1)))) && v.length < 4000)) frames.items.set(k, v); else frames.items.delete(k); return frames.items.get(k); },
   },
 };
 const kvKey = (v) => (v === undefined || v === null ? '' : JSON.stringify(v));
@@ -6708,6 +6714,7 @@ controls = null;
       if (!$('menu').classList.contains('hidden')) $('btn-close-menu').click();
       else if (shown('station')) closeStation();
       else if (shown('book')) closeBook();
+      else if (shown('loom')) closeLoom();
       else if (worldMap.open) closeMap();
       else if (shown('guidebook')) closeGuidebook();
       else if (shown('skills')) closeSkills();
@@ -7541,6 +7548,156 @@ window.addEventListener('keydown', (e) => {
   }
 }, true);
 
+// ---------- (E3) banners and flags ----------
+// A banner is made white; at a loom you dye it, add patterns (a dye each), name it, or copy another banner's design
+// onto it. Set down, it stands on the ground, hangs on a wall, or flies from the top of a flagpole. What's on a placed
+// banner is kept with the item frames ('B' + design), so it's saved and shared like them; frames.js draws the cloth.
+const COLOUR_NAMES = COLORS.map((c) => c.name);
+const bannerPat = (s) => cleanPat(s?.pat) ?? '0';
+function bannerIcon(pat) {
+  const cache = (bannerIcon.cache ??= new Map());
+  let url = cache.get(pat);
+  if (!url) {
+    const c = document.createElement('canvas'); c.width = c.height = 32;
+    const g = c.getContext('2d');
+    g.fillStyle = '#7a4e2a'; g.fillRect(14, 0, 4, 32); g.fillRect(4, 1, 24, 3);
+    g.save(); g.translate(6, 4); drawBanner(g, pat, 20, 26, COLORS.map((k) => k.rgb)); g.restore();
+    url = c.toDataURL();
+    if (cache.size > 200) cache.clear();
+    cache.set(pat, url);
+  }
+  return url;
+}
+const facingToward = (x, z) => {
+  const dx = player.pos.x - (x + 0.5), dz = player.pos.z - (z + 0.5);
+  return Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? 3 : 1) : (dz > 0 ? 0 : 2);
+};
+// Set a banner down where you're looking: on top of a flagpole (a flag), on the side of a block, or on the ground.
+function placeBanner(held) {
+  if (!target) return;
+  const pat = bannerPat(held);
+  const { x: tx, y: ty, z: tz, id: tid, nx, ny, nz } = target;
+  let x = tx + nx, y = ty + ny, z = tz + nz, id;
+  if (tid === FLAGPOLE) {
+    let top = ty;
+    while (world.get(tx, top + 1, tz) === FLAGPOLE) top++;
+    x = tx; y = top + 1; z = tz;
+    id = FLAG + facingToward(x, z);
+  } else if (ny === 1 && BLOCKS[tid].solid) id = BANNER_STAND + facingToward(x, z);
+  else if (ny === 0 && BLOCKS[tid].solid) id = BANNER_WALL + FACING_DIRS.findIndex(([dx, dz]) => dx === nx && dz === nz);
+  else { toast('Set a banner on the ground, on the side of a block, or on top of a flagpole', 2500); return; }
+  if (!world.inBounds(x, y, z) || world.get(x, y, z) !== AIR || player.overlapsBlock(x, y, z)) { toast('There\'s no room for it there', 1500); return; }
+  world.setBlock(x, y, z, id);
+  frames.set(x, y, z, 'B' + pat);
+  inventory.consumeHeld();
+  sound.place('wool');
+  if (id >= FLAG && parsePat(pat).layers.length) achieve('herald');
+}
+// (broken: it comes back as a banner with the same design)
+function bannerBroken(x, y, z) {
+  const v = frames.remove(x, y, z), pat = typeof v === 'string' && v[0] === 'B' ? cleanPat(v.slice(1)) : null;
+  inventory.addItem({ id: BANNER, count: 1, ...(pat && pat !== '0' ? { pat } : {}) });
+}
+// The banners on the world map: those with a name.
+function namedBanners() {
+  const out = [];
+  for (const [k, v] of frames.items) {
+    if (typeof v !== 'string' || v[0] !== 'B' || !v.includes('|')) continue;
+    const { base, name } = parsePat(v.slice(1));
+    if (!name) continue;
+    const [x, , z] = k.split(',').map(Number);
+    out.push({ x, z, name, rgb: COLORS[base].rgb });
+    if (out.length >= 200) break;
+  }
+  return out;
+}
+
+// ---- the loom ----
+let loomStack = null, loomColour = 2;
+function openLoom(held) {
+  if (held?.id !== BANNER) { toast('Tap the loom holding a banner to work on it', 2000); return; }
+  loomStack = held;
+  paused = true; controls.reset(); document.exitPointerLock?.();
+  $('loom').classList.remove('hidden');
+  $('loom-name').value = parsePat(bannerPat(held)).name;
+  renderLoom();
+}
+function closeLoom() {
+  if (!loomStack) return;
+  loomStack = null;
+  $('loom').classList.add('hidden');
+  $('loom-name').blur();
+  paused = false;
+}
+const loomHas = (c) => creative || inventory.count(DYE + c) > 0;
+function loomSet(pat) {
+  if (!loomStack || inventory.slots.indexOf(loomStack) < 0) { closeLoom(); return; }
+  if (pat === '0') delete loomStack.pat; else loomStack.pat = pat;
+  inventory.onChange();
+  renderLoom();
+}
+function loomSpend(c) {
+  if (!loomHas(c)) { toast(`You need ${COLOUR_NAMES[c].toLowerCase()} dye for that`, 1800); return false; }
+  if (!creative) inventory.remove(DYE + c, 1);
+  sound.place('wool');
+  return true;
+}
+function renderLoom() {
+  if (!loomStack) return;
+  const pat = bannerPat(loomStack), { base, layers, name } = parsePat(pat), rgb = COLORS.map((k) => k.rgb);
+  const pv = $('loom-preview'), g = pv.getContext('2d');
+  g.clearRect(0, 0, pv.width, pv.height);
+  drawBanner(g, pat, pv.width, pv.height, rgb);
+  const sw = $('loom-colours');
+  sw.textContent = '';
+  COLORS.forEach((c, i) => {
+    const b = document.createElement('button');
+    b.className = 'loom-swatch' + (i === loomColour ? ' on' : '') + (loomHas(i) ? '' : ' none');
+    b.style.background = `rgb(${c.rgb.join(',')})`;
+    b.title = b.ariaLabel = `${c.name}${loomHas(i) ? '' : ' (no dye)'}`;
+    b.addEventListener('click', () => { loomColour = i; renderLoom(); });
+    sw.append(b);
+  });
+  const box = $('loom-patterns');
+  box.textContent = '';
+  for (const [l, p] of Object.entries(PATTERNS)) {
+    const b = document.createElement('button');
+    b.className = 'loom-pattern'; b.title = b.ariaLabel = p.name;
+    const c = document.createElement('canvas'); c.width = 20; c.height = 40;
+    drawBanner(c.getContext('2d'), `${base === loomColour ? (loomColour ? 0 : 1) : base}${l}${loomColour}`, 20, 40, rgb);
+    b.append(c);
+    b.disabled = layers.length >= MAX_LAYERS || !loomHas(loomColour);
+    b.addEventListener('click', () => { if (loomSpend(loomColour)) loomSet(makePat(base, [...layers, [l, loomColour]], name)); });
+    box.append(b);
+  }
+  const have = creative ? 'creative: no dye needed' : `${inventory.count(DYE + loomColour)} ${COLOUR_NAMES[loomColour].toLowerCase()} dye`;
+  $('loom-cost').textContent = `(${layers.length} of ${MAX_LAYERS}; one dye each: ${have})`;
+  $('loom-undo').disabled = !layers.length;
+  $('loom-base').disabled = !loomHas(loomColour) || base === loomColour;
+  $('loom-base').textContent = `Dye it ${COLOUR_NAMES[loomColour].toLowerCase()}`;
+  $('loom-about').textContent = describePat(pat, COLOUR_NAMES);
+  // copy another banner's design onto this one
+  const copy = $('loom-copy');
+  copy.textContent = '';
+  const seen = new Set([pat]);
+  for (const s of inventory.slots) {
+    if (s?.id !== BANNER || s === loomStack || !s.pat || seen.has(s.pat)) continue;
+    seen.add(s.pat);
+    const b = document.createElement('button');
+    b.className = 'btn small loom-copy';
+    const img = document.createElement('img'); img.src = bannerIcon(s.pat); img.alt = '';
+    b.append(img, document.createTextNode(` Copy ${describePat(s.pat, COLOUR_NAMES)}`));
+    b.addEventListener('click', () => { loomSet(s.pat); $('loom-name').value = parsePat(s.pat).name; sound.place('wool'); });
+    copy.append(b);
+  }
+}
+$('btn-close-loom').addEventListener('click', closeLoom);
+$('loom').addEventListener('click', (e) => { if (e.target.id === 'loom') closeLoom(); });
+$('loom-undo').addEventListener('click', () => { const { base, layers, name } = parsePat(bannerPat(loomStack)); loomSet(makePat(base, layers.slice(0, -1), name)); });
+$('loom-base').addEventListener('click', () => { const { layers, name } = parsePat(bannerPat(loomStack)); if (loomSpend(loomColour)) loomSet(makePat(loomColour, layers, name)); });
+$('loom-name').addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape' || e.key === 'Enter') closeLoom(); });
+$('loom-name').addEventListener('input', () => { if (!loomStack) return; const { base, layers } = parsePat(bannerPat(loomStack)); loomSet(makePat(base, layers, $('loom-name').value)); });
+
 // ---------- v29 B: music ----------
 // What the music should sound like here and now (see music.js).
 let moodTimer = 0, moodNow = 'day';
@@ -7801,6 +7958,7 @@ $('guidebook').addEventListener('click', (e) => { if (e.target.id === 'guidebook
 // ---------- world map ----------
 const worldMap = new WorldMap($('worldmap'), $('bigmap'), minimap, {
   marks: () => waypoints,
+  banners: () => namedBanners(),
   places: () => [...places, ...treasures.filter((t) => !t.found).map((t) => ({ kind: 'treasure', x: t.x, z: t.z, name: 'X' })),
     ...quests.map(questTarget).filter(Boolean).map(([x, z, name]) => ({ kind: 'quest', x, z, name })),
     ...(tale ? [taleStep(tale)[1]].map(([x, z, name]) => ({ kind: 'quest', x, z, name })) : [])],
@@ -11083,7 +11241,7 @@ window.minicraft = {
   get riding() { return riding; }, explode, lightFuse, fuses, clockTime, compassText, place, editSign, closeSign, openInventory, closeInventory, chestMove, lamps, tickLamps, sleepUntilMorning, stations, openStation, closeStation,
   get caneToday() { return caneToday; }, get creative() { return creative; }, set creative(v) { creative = v; applyCreative(); }, toggleFly, wand, useWand, get achieved() { return achieved; }, achieve, worldMap, openMap, closeMap, openGuide, switchSlot, store, saveGame, renderWorlds, openWorlds, exportSlot, get target() { return target; }, set target(v) { target = v; }, applyKeys, renderKeys, camera, get controls() { return controls; }, loose, throwHeld, get waypoints() { return waypoints; }, toggleWaypoint, sortSlots, quickStack, dropMeteor, get meteors() { return meteors; }, weather, openTrade, closeTrade, mountMob, dismount, get ridingMob() { return ridingMob; }, effects, armourWear, useAnvil, rollLoot, settings,
   get skills() { return skills; }, set skills(v) { skills = loadSkills(v); skillsChanged(); }, train, skillPerk, openSkills, closeSkills, get reach() { return REACH; },
-  get bedSpawn() { return bedSpawn; }, fertilise, openJournal, closeJournal, get packs() { return packs; }, radiationAt, vehicles, boardVehicle, leaveVehicle, get boarded() { return boarded; }, get seated() { return seated; }, crows, onInvSlot, onStationSlot, quickMoveInv, quickMoveStation, usedIn, itemTipHTML, critters, tickPets, sealife, useRecordPlayer, recordNear, docs, docGet, docPut, openBookEdit, openBookRead, closeBook, signBook, takeLecternBook, openPlay, closePlay, playKey, keepRecording, stopRecording, get playing() { return playing; }, get bookView() { return bookView; }, tuneNoteBlock, noteInstrument, useLectern, usePress, useMusicBox, holderOf, boxPlayers, tunes, LORE_KEYS, useStand, undoEdit, undoStack, get catGiftDay() { return catGiftDay; }, get villageGrowth() { return villageGrowth; }, notePlanting, tickPuzzles, airPumpNear, useStable, stableNear, horseLabel, logistics, openLogistics, closeLogistics, placeOrder, get lpOpen() { return lpOpen; }, music, musicMood, get guideDone() { return guideDone; }, get guideClaimed() { return guideClaimed; }, tickGuidebook, openGuidebook, closeGuidebook, claimGoal, goalMet, fineChance, fineHarvest, showProduce, foodContest, specialTrades, trainerTrades, readSkillBook, get quests() { return quests; }, get visited() { return visited; }, readSignpost, postSpots, wagonSpots, tickTavern, tavernName, tavernSpots, oldVillagePlots, innPlots, pavilion, openTavern, closeTavern, standRound, rentRoom, rumourPlaces, get rumours() { return rumours; }, get tale() { return tale; }, set tale(t) { tale = t; }, get talesDone() { return talesDone; }, tickTale, renderTavern, get tavernAt() { return tavernAt; }, tickRoadside, bigWagonSpots, bigWagonFits, bigWagonCells, teams, openWagon, closeWagon, travelTo, get ambush() { return ambush; }, set nextRoadEvent(e) { nextRoadEvent = e; }, tickAmbush, hearRumour, bountyOffers, passTime, villagesAround, villageQuests, acceptQuest, finishQuest, questKill, tickQuests, openQuests, closeQuests, renderQuestLog, catchAt, stockStable, tickStables, mangers, openSaddlebags, honeyAt, apiculture, scoopHive, beeEnv, fitUpgrade, piles, lightCharcoalPile, tickPiles, searchChests, takeFromChest, markChest, get chestMark() { return chestMark; }, enterPhotoMode, exitPhotoMode, snapPhoto, get photoMode() { return photoMode; }, photoCam, get lastPhoto() { return lastPhoto; }, tickStalactites, loosenStalactite, fallingRocks, shaking, workLock, findLock, tickLocks, openGates, lockJobs, hangRopeLadder, layBridge, rollUpRope, fireworks, ringBell, requestFor, festivalToday, repOf, addRep, tradeCost, tickFestival, villageEntry, hearths, tickHearths, feedHearth, chimneyTop, smoke, renderPins, togglePin, lightning, igniteAt, fires, tickFires, tickStorm, growVillage, buildVillageHouse, startSite, fillBeds, roadEndPlots, siteColumnOk, stallPrice, tickStalls, tickVillages, set catGiftDay(v) { catGiftDay = v; }, get places() { return places; }, get treasures() { return treasures; }, readTreasureMap, tickTreasure, beams, tickBeams, beaconSpots: () => beaconSpots, mistNow, tickSnow, tickExplore, sitOn, standUp, useDisplay, zips, linkZip, startZip, get zipping() { return zipping; }, burnCoal, get health() { return health; }, set health(v) { health = v; }, paintings, screens, tuneMonitor, tiltCamera, placeSwitchRail, signalAt, ailments, armourEnch, openAltar, lairNear, useBed, eat, drinkTea,
+  get bedSpawn() { return bedSpawn; }, fertilise, openJournal, closeJournal, get packs() { return packs; }, radiationAt, vehicles, boardVehicle, leaveVehicle, get boarded() { return boarded; }, get seated() { return seated; }, crows, onInvSlot, onStationSlot, quickMoveInv, quickMoveStation, usedIn, itemTipHTML, critters, tickPets, sealife, useRecordPlayer, recordNear, docs, docGet, docPut, openBookEdit, openBookRead, closeBook, signBook, takeLecternBook, openPlay, closePlay, playKey, keepRecording, stopRecording, get playing() { return playing; }, get bookView() { return bookView; }, tuneNoteBlock, noteInstrument, useLectern, usePress, useMusicBox, holderOf, boxPlayers, tunes, LORE_KEYS, placeBanner, bannerBroken, namedBanners, openLoom, closeLoom, get loomStack() { return loomStack; }, bannerIcon, useStand, undoEdit, undoStack, get catGiftDay() { return catGiftDay; }, get villageGrowth() { return villageGrowth; }, notePlanting, tickPuzzles, airPumpNear, useStable, stableNear, horseLabel, logistics, openLogistics, closeLogistics, placeOrder, get lpOpen() { return lpOpen; }, music, musicMood, get guideDone() { return guideDone; }, get guideClaimed() { return guideClaimed; }, tickGuidebook, openGuidebook, closeGuidebook, claimGoal, goalMet, fineChance, fineHarvest, showProduce, foodContest, specialTrades, trainerTrades, readSkillBook, get quests() { return quests; }, get visited() { return visited; }, readSignpost, postSpots, wagonSpots, tickTavern, tavernName, tavernSpots, oldVillagePlots, innPlots, pavilion, openTavern, closeTavern, standRound, rentRoom, rumourPlaces, get rumours() { return rumours; }, get tale() { return tale; }, set tale(t) { tale = t; }, get talesDone() { return talesDone; }, tickTale, renderTavern, get tavernAt() { return tavernAt; }, tickRoadside, bigWagonSpots, bigWagonFits, bigWagonCells, teams, openWagon, closeWagon, travelTo, get ambush() { return ambush; }, set nextRoadEvent(e) { nextRoadEvent = e; }, tickAmbush, hearRumour, bountyOffers, passTime, villagesAround, villageQuests, acceptQuest, finishQuest, questKill, tickQuests, openQuests, closeQuests, renderQuestLog, catchAt, stockStable, tickStables, mangers, openSaddlebags, honeyAt, apiculture, scoopHive, beeEnv, fitUpgrade, piles, lightCharcoalPile, tickPiles, searchChests, takeFromChest, markChest, get chestMark() { return chestMark; }, enterPhotoMode, exitPhotoMode, snapPhoto, get photoMode() { return photoMode; }, photoCam, get lastPhoto() { return lastPhoto; }, tickStalactites, loosenStalactite, fallingRocks, shaking, workLock, findLock, tickLocks, openGates, lockJobs, hangRopeLadder, layBridge, rollUpRope, fireworks, ringBell, requestFor, festivalToday, repOf, addRep, tradeCost, tickFestival, villageEntry, hearths, tickHearths, feedHearth, chimneyTop, smoke, renderPins, togglePin, lightning, igniteAt, fires, tickFires, tickStorm, growVillage, buildVillageHouse, startSite, fillBeds, roadEndPlots, siteColumnOk, stallPrice, tickStalls, tickVillages, set catGiftDay(v) { catGiftDay = v; }, get places() { return places; }, get treasures() { return treasures; }, readTreasureMap, tickTreasure, beams, tickBeams, beaconSpots: () => beaconSpots, mistNow, tickSnow, tickExplore, sitOn, standUp, useDisplay, zips, linkZip, startZip, get zipping() { return zipping; }, burnCoal, get health() { return health; }, set health(v) { health = v; }, paintings, screens, tuneMonitor, tiltCamera, placeSwitchRail, signalAt, ailments, armourEnch, openAltar, lairNear, useBed, eat, drinkTea,
 };
 
 // ---------- v31: catching bees ----------

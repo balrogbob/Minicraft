@@ -3875,3 +3875,34 @@ RECIPES.push(
   { out: [HANDBELLS, 1], in: [[COPPER_INGOT, 2], [STICK, 1]], table: true, metal: COPPER_INGOT },
   { out: [HARP, 1], in: [[PLANKS, 3], [GOLD_INGOT, 1], [STRING, 4]], table: true, metal: GOLD_INGOT },
 );
+
+// ---------- (E3) banners and flags ----------
+// A banner is made blank (white) and given its colours and patterns at a loom (see heraldry.js); the design
+// travels with the item (its `pat`). Set down, it stands on a pole on the ground, hangs on the side of a block,
+// or flies as a flag from the top of a flagpole. The cloth itself is drawn by frames.js, which keeps each placed
+// banner's design with the item-frame contents ('B' + design), so it's saved and shared like them.
+Object.assign(T, { LOOM_SIDE: 554, LOOM_TOP: 555 });
+export const BANNER_STAND = 1737, BANNER_WALL = 1741, FLAG = 1745; // each + facing 0..3
+export const FLAGPOLE = 1749, LOOM = 1750;
+export const BANNER = 3416;
+export const isBannerBlock = (id) => id >= BANNER_STAND && id < FLAG + 4;
+export const bannerKind = (id) => (id >= FLAG ? 'flag' : id >= BANNER_WALL ? 'wall' : 'stand');
+const bannerBlock = { ...furniture, solid: false, hardness: 0.6, sound: 'wool', drop: 0, banner: true };
+for (let f = 0; f < 4; f++) {
+  block(BANNER_STAND + f, { ...bannerBlock, name: 'Banner', facing: f, variantOf: f ? BANNER_STAND : 0,
+    model: [[7.25, 0, 7.25, 8.75, 16, 8.75, T.PLANKS], [5.5, 0, 5.5, 10.5, 1, 10.5, T.PLANKS]], boxes: [[5, 0, 5, 11, 16, 11]] });
+  block(BANNER_WALL + f, { ...bannerBlock, name: 'Banner', facing: f, variantOf: f ? BANNER_WALL : 0,
+    model: rotateModel([[1, 14.5, 0, 15, 15.5, 2, T.PLANKS]], f), boxes: rotateModel([[1, 0, 0, 15, 16, 2]], f).map((b) => b.slice(0, 6)) });
+  block(FLAG + f, { ...bannerBlock, name: 'Flag', facing: f, variantOf: f ? FLAG : 0,
+    model: [[7.25, 0, 7.25, 8.75, 14, 8.75, T.IRON], [6.5, 14, 6.5, 9.5, 16, 9.5, T.BRASS_COMB]], boxes: [[6, 0, 6, 10, 16, 10]] });
+}
+block(FLAGPOLE, { name: 'Flagpole', sound: 'metal', hardness: 1.5, tool: 'pick', transparent: true, model: [[7.25, 0, 7.25, 8.75, 16, 8.75, T.IRON]], boxes: [[6.5, 0, 6.5, 9.5, 16, 9.5]] });
+block(LOOM, { name: 'Loom', side: T.LOOM_SIDE, top: T.LOOM_TOP, bottom: T.PLANKS, hardness: 2, tool: 'axe', sound: 'wood' });
+ITEMS[BANNER] = { name: 'Banner', stack: 1, about: 'set it on the ground, on the side of a block, or on top of a flagpole (as a flag). Give it colours and patterns at a loom' };
+ITEMS[FLAGPOLE] = { name: 'Flagpole', about: 'stack them up, then set a banner on top to fly it as a flag' };
+ITEMS[LOOM] = { name: 'Loom', about: 'tap it holding a banner to dye it, add patterns (a dye each), name it, or copy another banner onto it' };
+RECIPES.push(
+  { out: [BANNER, 1], in: [[WOOL, 6], [STICK, 1]], table: true },
+  { out: [FLAGPOLE, 4], in: [[IRON_INGOT, 1], [STICK, 2]], table: true, metal: IRON_INGOT },
+  { out: [LOOM, 1], in: [[PLANKS, 4], [STRING, 3], [STICK, 2]], table: true },
+);

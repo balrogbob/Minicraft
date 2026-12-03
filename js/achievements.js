@@ -70,6 +70,7 @@ export const ACHIEVEMENTS = [
   { id: 'warden', icon: '🗝', name: 'Hall Keeper', about: 'Defeat the Hollow Warden of a lost hall.' },
   { id: 'finale', icon: '✦', name: 'Starlight', about: 'Defeat the Gloam at the Starfall, and light the fallen star again.' },
   { id: 'author', icon: '✒', name: 'Penned It', about: 'Write a book and sign it.' },
+  { id: 'herald', icon: '⚑', name: 'Raise the Flag', about: 'Fly a flag of your own design from a flagpole.' },
   { id: 'composer', icon: '🎼', name: 'Composer', about: 'Record a tune of your own onto a music roll.' },
 ];
 
