@@ -4159,3 +4159,9 @@ ITEM_PAINTERS[WHISTLE] = (ctx) => { // a carved wooden whistle on a string loop
   for (let i = 0; i < 5; i++) px(ctx, 11 + (i < 3 ? i : 4 - i) , 4 + i, [232, 214, 160]);
   px(ctx, 12, 3, [232, 214, 160]);
 };
+
+// ---------- (E8) mods ----------
+// A mod's block faces are painted into free tiles of the atlas, and its items get painted icons, like the game's own.
+export const MOD_TILE_FIRST = 900;
+export function setTilePainter(tile, paint) { P[tile] = paint; }
+export function setItemPainter(id, paint) { ITEM_PAINTERS[id] = paint; }

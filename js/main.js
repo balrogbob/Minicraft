@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import './modboot.js'; // (E8: mods load first)
+import { bindGame, emit as modEmit, runCommand, commands as modCommands, loaded as modsLoaded, modList, saveModList, call as modCall } from './mods.js';
 import { Viewmodel, Avatar, LOOKS, randomLook, gliderGroup, lightColour } from './held.js';
 import { Ripples } from './ripples.js';
 import { FarLand, FAR_REACH } from './farland.js';
@@ -1007,6 +1009,7 @@ async function startWorld(save, opts = {}) {
   for (const [k, r] of Object.entries(save?.risen ?? {})) if (/^-?\d+,-?\d+,-?\d+$/.test(k) && r && Number.isFinite(r.day) && Number.isFinite(r.level)) risen[k] = { day: r.day, level: Math.min(8, Math.max(0, r.level | 0)) };
   lastMorning = 0;
   $('loading').classList.add('hidden');
+  modEmit('worldLoaded'); // (E8)
   worldReady = true;
   paused = false;
   renderGuided();
@@ -4871,7 +4874,9 @@ function place() {
   const was = at && world.get(at.x, at.y, at.z), had = before && isBlock(before.id) ? inventory.count(before.id) : -1;
   const why = before?.id === FOUNDING_STONE && at ? cantFound(at.x, at.z) : null;
   const refused = mpRefused, held0 = before ? inventory.count(before.id) : 0;
+  if (modUse(before)) return; // (E8: a mod's item, or a mod's block tapped)
   placeInner();
+  if (at && world.get(at.x, at.y, at.z) !== was && world.get(at.x, at.y, at.z) !== AIR) modEmit('blockPlaced', { x: at.x, y: at.y, z: at.z, id: world.get(at.x, at.y, at.z) });
   if (mpRefused > refused) { // (E1: set down in a protected area: it stays in your hand)
     const lost = before ? held0 - inventory.count(before.id) : 0;
     if (lost > 0 && !creative) inventory.add(before.id, lost);
@@ -5721,10 +5726,12 @@ function updateBreaking(dt) {
   if (breakState.progress >= 1) {
     const hit = target;
     net.capture++; beginUndo();
+    const brokenId = target.id;
     try {
       breakBlock(target.x, target.y, target.z);
       if (held === ELECTRIC_DRILL) drillAround(hit);
     } finally { net.capture--; endUndo(); }
+    if (world.get(hit.x, hit.y, hit.z) !== brokenId) modEmit('blockBroken', { x: hit.x, y: hit.y, z: hit.z, id: brokenId }); // (E8)
     breakState.key = ''; breakState.progress = 0; breakState.tick = 0;
     if (!creative) breakState.pause = BREAK_PAUSE;
     crack.visible = false;
@@ -6293,7 +6300,7 @@ function renderMpAdmin() {
   if (!net.remotes.size) { const p = document.createElement('p'); p.className = 'hint'; p.textContent = 'Nobody else is here.'; box.append(p); }
 }
 function openChat() {
-  if (!net.live) { toast('Chat is for multiplayer: Menu → Multiplayer'); return; }
+  if (!net.live && !modCommands.size) { toast('Chat is for multiplayer: Menu → Multiplayer'); return; } // (E8: or a mod's commands)
   const inp = $('chat-input');
   inp.classList.remove('hidden');
   controls.reset();
@@ -6302,7 +6309,13 @@ function openChat() {
 function closeChat() { const inp = $('chat-input'); inp.value = ''; inp.classList.add('hidden'); inp.blur(); }
 $('chat-input').addEventListener('keydown', (e) => {
   e.stopPropagation();
-  if (e.key === 'Enter') { const t = e.target.value.trim(); if (t) net.send({ t: 'chat', text: t }); closeChat(); }
+  if (e.key === 'Enter') {
+    const t = e.target.value.trim();
+    const r = t.startsWith('/') ? runCommand(t) : null; // (E8: a mod's command)
+    if (r !== null) toast(escapeHtml(r || `${t.split(/\s+/)[0]}: done`), 2500);
+    else if (t && net.live) net.send({ t: 'chat', text: t });
+    closeChat();
+  }
   else if (e.key === 'Escape') closeChat();
 });
 $('chat-input').addEventListener('blur', () => setTimeout(closeChat, 150));
@@ -6756,6 +6769,7 @@ controls = null;
       else if (shown('loom')) closeLoom();
       else if (shown('gates')) closeGatePanel();
       else if (shown('wolf')) closeWolfPanel();
+      else if (shown('mods')) closeModsPanel();
       else if (worldMap.open) closeMap();
       else if (shown('guidebook')) closeGuidebook();
       else if (shown('skills')) closeSkills();
@@ -6823,8 +6837,8 @@ function renderPalette() {
   if (!paletteBuilt) {
     paletteBuilt = true;
     const ids = [];
-    for (let id = 1; id < BLOCKS.length; id++) if (isBlock(id) && icons[id]) ids.push(id);
-    for (const k of Object.keys(ITEMS).map(Number).sort((a, b) => a - b)) if (icons[k] && !BLOCKS[k]) ids.push(k);
+    for (let id = 1; id < BLOCKS.length; id++) if (isBlock(id) && icons[id] && !BLOCKS[id].placeholder) ids.push(id); // (E8: not stand-ins for missing mods)
+    for (const k of Object.keys(ITEMS).map(Number).sort((a, b) => a - b)) if (icons[k] && !BLOCKS[k] && !ITEMS[k].placeholder) ids.push(k);
     for (const id of ids) {
       const img = document.createElement('img');
       img.src = icons[id]; img.alt = ''; img.title = itemName(id); img.dataset.name = itemName(id).toLowerCase();
@@ -11607,7 +11621,7 @@ function stepGame(now, dt) {
     world.tickPlants(dt);
     world.tickLeaves(dt);
     tickLamps(dt);
-    tickExplore(dt); tickTreasure(dt); tickQuests(dt); tickGateArrive(dt); tickDodgeButton(dt); tickAmbush(dt); tickTeams(dt); tickLocks(dt); tickPiles(dt); tickStables(dt); tickStalactites(dt); tickSnow(dt); tickVillages(dt); tickStorm(dt); tickFires(dt); tickLandHazards(dt); tickPuzzles(dt); tickHearths(dt);
+    tickExplore(dt); tickTreasure(dt); tickQuests(dt); tickGateArrive(dt); tickDodgeButton(dt); tickAmbush(dt); tickTeams(dt); tickLocks(dt); tickPiles(dt); tickStables(dt); tickStalactites(dt); tickSnow(dt); tickVillages(dt); tickStorm(dt); tickFires(dt); tickLandHazards(dt); modEmit('tick', dt); tickPuzzles(dt); tickHearths(dt);
     crows.update(dt, world, player.pos, {
       day: lightUniforms.uDay.value,
       eat: (x, y, z) => world.setBlock(x, y, z, WHEAT_3 - 2), // back to green shoots
@@ -11878,6 +11892,7 @@ function tickMorning() {
   const first = lastMorning === 0;
   lastMorning = day;
   if (first) return; // (just loaded: not a new morning)
+  modEmit('morning', day); // (E8)
   companionMorning();
   settlementMorning();
   if (finale?.step === 5 && !finale.dim && day >= (finale.won ?? day) + RISE_DAYS) {
@@ -12445,3 +12460,117 @@ Object.assign(window.minicraft, { startQuake, startFlood, startWildfire, spreadG
 Object.defineProperty(window.minicraft, 'quake', { get: () => quake });
 Object.defineProperty(window.minicraft, 'flood', { get: () => flood });
 Object.defineProperty(window.minicraft, 'wildfire', { get: () => wildfire });
+
+// ---------- (E8) mods ----------
+// Mods are loaded by mods.js before the game starts (see there, and "Making mods" in the README). Here the game
+// tells them what's happening, runs their items and blocks when they're used, and gives them a way to act.
+function modUse(held) {
+  const it = held && ITEMS[held.id];
+  if (it?.modUse) {
+    const r = modCall(it.mod, it.modUse, modUseCtx(held.id));
+    if (r === true && !creative) takeFromHeld(1); // (true: one is used up)
+    return true;
+  }
+  const def = target && BLOCKS[target.id];
+  if (def?.modTap && !(held && isBlock(held.id) && controls.down)) { // (sneak to set a block against it instead)
+    if (modCall(def.mod, def.modTap, { x: target.x, y: target.y, z: target.z, id: target.id, held: held?.id ?? 0 }) === true) return true;
+  }
+  return modEmit('useItem', modUseCtx(held?.id ?? 0));
+}
+const modUseCtx = (id) => ({
+  id,
+  target: target ? { x: target.x, y: target.y, z: target.z, id: target.id, face: { x: target.nx, y: target.ny, z: target.nz } } : null,
+  mob: targetMob ? { kind: targetMob.mob.kind, x: targetMob.mob.pos.x, y: targetMob.mob.pos.y, z: targetMob.mob.pos.z } : null,
+});
+bindGame({
+  toast: (text, secs = 2.5) => toast(escapeHtml(text), Math.max(0.5, Math.min(20, +secs || 2.5)) * 1000),
+  player,
+  health: () => health, setHealth: (v) => { health = Math.max(0, Math.min(MAX_HEALTH, +v || 0)); if (health <= 0 && !dead) damage(1, 'Done in by a mod'); },
+  hunger: () => hunger, setHunger: (v) => { hunger = Math.max(0, Math.min(MAX_HUNGER, +v || 0)); },
+  held: () => inventory.heldId(),
+  give: (id, n) => { if (!id || !(ITEMS[id] || isBlock(id))) return false; inventory.add(id, Math.max(1, n | 0)); return true; },
+  take: (id, n) => { n = Math.max(1, n | 0); if (!id || inventory.count(id) < n) return false; inventory.remove(id, n); return true; },
+  count: (id) => inventory.count(id),
+  teleport: (x, y, z) => { if ([x, y, z].every(Number.isFinite)) { player.spawn(x, y, z); player.vel.set(0, 0, 0); fallTop = null; } },
+  get: (x, y, z) => world.get(x, y, z),
+  set: (x, y, z, id) => { if (!Number.isInteger(id) || (id !== 0 && !BLOCKS[id]) || ![x, y, z].every(Number.isInteger)) return false; net.capture++; try { world.setBlock(x, y, z, id); } finally { net.capture--; } return true; },
+  top: (x, z) => topBlock(x, z),
+  spawn: (kind, x, y, z) => { if (!SPECIES[kind] || ![x, y, z].every(Number.isFinite)) return false; net.capture++; try { mobs.spawn(kind, x, y, z); } finally { net.capture--; } return true; },
+  day: () => day,
+  hour: () => (sky.time * 24 + 6) % 24,
+});
+
+// The Mods panel (Menu → Mods): what you've added, switch them on and off, add more.
+function openModsPanel() {
+  renderModsPanel();
+  $('menu').classList.add('hidden');
+  $('mods').classList.remove('hidden');
+}
+function closeModsPanel() {
+  $('mods').classList.add('hidden');
+  $('menu').classList.remove('hidden');
+}
+function renderModsPanel() {
+  const box = $('mod-list'), list = modList();
+  box.innerHTML = '';
+  if (!list.length) { box.innerHTML = '<p class="hint">No mods yet. Add one below: try the example mod to see what a mod can do.</p>'; return; }
+  for (const e of list) {
+    const got = modsLoaded.find((m) => m.id === e.id);
+    const row = document.createElement('div');
+    row.className = 'mod-row';
+    row.innerHTML = '<div class="mod-info"><b></b><small></small></div>';
+    row.querySelector('b').textContent = `${got?.name || e.name}${got?.version ? ` ${got.version}` : ''}`;
+    const small = row.querySelector('small');
+    if (!e.on) small.textContent = 'Off';
+    else if (!got) small.textContent = 'Added: reload the game to load it';
+    else if (!got.ok) { small.textContent = `Didn't load: ${got.error}`; small.classList.add('err'); }
+    else {
+      const bits = [got.blocks.length && `${got.blocks.length} block${got.blocks.length > 1 ? 's' : ''}`, got.items.length && `${got.items.length} item${got.items.length > 1 ? 's' : ''}`,
+        got.recipes && `${got.recipes} recipe${got.recipes > 1 ? 's' : ''}`, got.commands.length && got.commands.join(' ')].filter(Boolean);
+      small.textContent = `Loaded${bits.length ? `: ${bits.join(', ')}` : ''}`;
+    }
+    const tog = document.createElement('button');
+    tog.className = 'btn small toggle' + (e.on ? ' on' : '');
+    tog.textContent = e.on ? 'On' : 'Off';
+    tog.addEventListener('click', () => { saveModList(modList().map((m) => (m.id === e.id ? { ...m, on: !m.on } : m))); renderModsPanel(); });
+    const del = document.createElement('button');
+    del.className = 'btn small'; del.textContent = 'Remove';
+    del.addEventListener('click', () => { saveModList(modList().filter((m) => m.id !== e.id)); renderModsPanel(); });
+    row.append(tog, del);
+    box.appendChild(row);
+  }
+}
+function addMod(entry) {
+  const list = modList();
+  const base = (entry.name || 'mod').toLowerCase().replace(/\.m?js$/, '').replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30) || 'mod';
+  let id = base, k = 2;
+  while (list.some((m) => m.id === id)) id = `${base}-${k++}`;
+  if (entry.url && list.some((m) => m.url === entry.url)) { toast('That mod is already added', 1600); return; }
+  list.push({ id, name: entry.name.slice(0, 40), ...(entry.url ? { url: entry.url } : { src: entry.src }), on: true });
+  saveModList(list);
+  renderModsPanel();
+  toast(`Added "${escapeHtml(entry.name)}": reload the game to load it`, 2500);
+}
+$('btn-mods').addEventListener('click', openModsPanel);
+$('btn-close-mods').addEventListener('click', closeModsPanel);
+$('mods').addEventListener('click', (e) => { if (e.target.id === 'mods') closeModsPanel(); });
+$('mod-url').addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') $('btn-mod-url').click(); });
+$('btn-mod-url').addEventListener('click', () => {
+  const u = $('mod-url').value.trim();
+  if (!u) return;
+  let name = u.split(/[?#]/)[0].split('/').pop() || 'mod';
+  try { name = decodeURIComponent(name); } catch { /* (as it is) */ }
+  addMod({ name, url: u });
+  $('mod-url').value = '';
+});
+$('btn-mod-example').addEventListener('click', () => addMod({ name: 'example-mod.js', url: 'mods/example-mod.js' }));
+$('btn-mod-file').addEventListener('click', () => $('mod-file').click());
+$('mod-file').addEventListener('change', async (e) => {
+  const f = e.target.files?.[0];
+  e.target.value = '';
+  if (!f) return;
+  if (f.size > 512 * 1024) { toast('That file is too big for a mod (half a megabyte at most)', 2500); return; }
+  addMod({ name: f.name, src: await f.text() });
+});
+$('btn-mod-reload').addEventListener('click', () => window.location.reload());
+Object.assign(window.minicraft, { modsLoaded, modList, saveModList, addMod, openModsPanel, closeModsPanel, renderModsPanel, runCommand, modUse }); // (E8)

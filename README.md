@@ -36,6 +36,7 @@ image or audio files.
 - [Spears, crossbows, dodging and parrying](#spears-crossbows-dodging-and-parrying)
 - [Training wolves](#training-wolves)
 - [Earthquakes, floods and wildfires](#earthquakes-floods-and-wildfires)
+- [Making mods](#making-mods)
 - [Skills](#skills)
 - [Worlds, creative mode, the map and achievements](#worlds-creative-mode-the-map-and-achievements)
 - [Recent fixes](#recent-fixes)
@@ -2429,6 +2430,84 @@ with practice.
 - New achievements: **Still Standing** (live through an earthquake), **High Water** (see a river burst its banks after a storm) and **Smoke on the Wind** (live through a wildfire).
 - Playing together, everyone near an earthquake feels it. What the floods and fires do to the land is shared like any other change.
 
+## Making mods
+
+Mods are small scripts that add blocks, items, recipes and chat commands, and react to what happens in the game.
+A mod is a JavaScript file: no build step, no tools, nothing to install.
+
+### Adding a mod
+
+- Open the menu and choose **Mods…**.
+- Add a mod in one of three ways:
+  - by its web address,
+  - from a `.js` file on your device,
+  - or with **The example mod** (`mods/example-mod.js`, a good place to start reading).
+- Then press **Reload the game**. Mods are loaded as the game starts.
+- Each mod can be switched on and off, or removed. The panel says what each mod added, or why it didn't load.
+- A mod can do anything a web page can, so only add mods you trust.
+- If a mod stops the game from starting, add `?nomods` to the address to start without any, then remove it.
+
+### A first mod
+
+```js
+export default function (mc) {
+  mc.addBlock('glow_stone', { name: 'Glow Stone', texture: '#ffe080', light: 13, hardness: 1.2, tool: 'pick' });
+  mc.addRecipe({ make: ['Glow Stone', 2], from: [['Cobblestone', 2], ['Torch', 1]] });
+  mc.command('heal', () => { mc.player.health = 20; return 'All better'; });
+  mc.on('morning', (day) => mc.toast(`Good morning! Day ${day}`));
+}
+```
+
+A mod can instead export `{ name, version, setup(mc) }` to give itself a name and a version for the Mods panel.
+
+### The `mc` API
+
+| Call | What it does |
+| --- | --- |
+| `mc.addBlock(key, options)` | A new block. Returns its id. Options: `name`; `texture` (or `side`, `top`, `bottom`); `light` (0–15); `hardness` (seconds by hand); `tool` (`'pick'`, `'axe'`, `'shovel'`); `sound` (`'stone'`, `'wood'`, `'grass'`, `'sand'`, `'glass'`, `'metal'`, …); `shape` (`'cube'`, or `'cross'` for plants); `transparent`; `solid`; `drop` (what it drops instead of itself, or `null` for nothing) and `dropCount`; `onTap(block)` (see below); `id` |
+| `mc.addItem(key, options)` | A new item. Returns its id. Options: `name`; `icon` (a texture); `food` (how much it fills you); `stack` (1–64); `about`; `onUse(ctx)` (see below); `id` |
+| `mc.addRecipe({ make, from, table })` | A recipe. `make: [thing, count]`, `from: [[thing, count], …]`; `table: true` needs a crafting table |
+| `mc.on(event, fn)` | Run `fn` when something happens (events below) |
+| `mc.command(name, fn, help)` | A chat command. `/name` typed in the chat (T) calls `fn(args)`; what it returns is shown. `/help` lists them all |
+| `mc.find(name)`, `mc.name(id)` | An id from a name (`'Stick'`) or a mod key, and back |
+| `mc.toast(text, seconds)` | Show a message |
+| `mc.log(...)` | Write to the browser's console |
+| `mc.player` | `x`, `y`, `z`; `health` and `hunger` (0–20, can be set); `held` (the id in your hand); `give(thing, n)`, `take(thing, n)`, `count(thing)`, `teleport(x, y, z)` |
+| `mc.world` | `get(x, y, z)` and `set(x, y, z, thing)` (0 or `'air'` clears it); `top(x, z)` (the highest solid block); `spawn(kind, x, y, z)` (`'pig'`, `'deer'`, …); `day`; `hour` (0–24) |
+
+- **Things**: wherever a block or item is wanted, give its id, its name (`'Cobblestone'`) or a mod key (`'mymod:glow_stone'`).
+- **Textures**: a texture can be any of these:
+  - a colour, `'#rrggbb'` or `[r, g, b]` (with a little grain on a block);
+  - 16 rows of 16 letters with a palette, `{ pixels: ['aabb…', …], palette: { a: '#…', b: '#…' } }` (`.` is see-through);
+  - `{ paint(t) }`, to draw it yourself: `t.set(x, y, [r, g, b])` on a block, or a 16 × 16 canvas context for an icon.
+
+**Events**
+
+| Event | Given | When |
+| --- | --- | --- |
+| `tick` | seconds since the last frame | every frame |
+| `morning` | the day number | each sunrise |
+| `worldLoaded` | | a world has been opened |
+| `blockPlaced` | `{ x, y, z, id }` | you set a block down |
+| `blockBroken` | `{ x, y, z, id }` | you broke a block |
+| `useItem` | `{ id, target, mob }` | you used what's in your hand; return `true` if you dealt with it |
+
+- **`onUse(ctx)`** runs when you use the item. `ctx` is `{ id, target, mob }`:
+  - `target` is the block you're pointing at (`{ x, y, z, id, face }`), or `null`;
+  - `mob` is the creature you're pointing at (`{ kind, x, y, z }`), or `null`.
+  - Return `true` to use one up.
+- **`onTap(block)`** runs when you tap the block. `block` is `{ x, y, z, id, held }`.
+  - Return `true` if it did something.
+  - Otherwise the tap carries on as usual, for example setting down the block in your hand.
+
+### Ids and saved worlds
+
+- Mods' blocks and items get ids 3800–3999. Each keeps its id in your browser for good, so worlds you save with them still know them.
+- If you remove a mod, its blocks and items stay in your worlds, shown as "(mod missing)", until you add it back.
+- Playing together, everyone needs the same mods, with the same ids. A mod can pin its ids with the `id` option (`mc.addBlock('glow_stone', { …, id: 3850 })`).
+- Mods run on each player's own game. What they change in the world is shared like any other change.
+- A mod that throws an error is reported once, and the game carries on.
+
 ## Skills
 
 Doing things makes you better at them. Each of ten skills has a level from 1 to 20, raised by doing that thing.
@@ -2596,6 +2675,8 @@ guide to how everything works.
 
 ## Version history
 
+- **Mods**: a simple mod API. A mod is one JavaScript file that adds blocks, items, recipes and chat commands, and
+  reacts to what happens. Add mods in the menu (**Mods…**). See [Making mods](#making-mods), and `mods/example-mod.js`.
 - **Hazards**: earthquakes shake the red canyons and bring rock down off the cliffs, rivers flood after
   thunderstorms, and wildfires sweep the dry summer grassland with the wind. Each can be switched off. See
   [Earthquakes, floods and wildfires](#earthquakes-floods-and-wildfires).
@@ -2826,4 +2907,6 @@ guide to how everything works.
 | `js/sound.js` | Web Audio sound effects |
 | `js/controls.js` | Touch joystick / look / tap / hold, plus desktop input and key bindings |
 | `js/inventory.js` | 36-slot inventory |
+| `js/mods.js`, `js/modboot.js` | Mods: loading them before the game starts, the `mc` API they're given, their ids, and running their events and commands |
+| `mods/example-mod.js` | An example mod |
 | `js/main.js` | Rendering, game loop, HUD, crafting UI, saving |

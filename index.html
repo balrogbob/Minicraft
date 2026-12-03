@@ -205,6 +205,17 @@
         <div id="gate-list" class="gate-list"></div>
       </div>
     </div>
+    <div id="mods" class="overlay hidden">
+      <div class="panel mods-panel" role="dialog" aria-labelledby="mods-head">
+        <div class="panel-head"><h2 id="mods-head">Mods</h2><button class="btn small" id="btn-close-mods" aria-label="Close">✕</button></div>
+        <p class="hint">Mods are small scripts that add blocks, items, recipes and commands. A mod can do anything a web page can, so only add mods you trust. Changes take effect when the game is reloaded.</p>
+        <div id="mod-list" class="gate-list"></div>
+        <div class="loom-label">Add a mod</div>
+        <div class="mod-add"><input id="mod-url" type="text" spellcheck="false" placeholder="Web address of a mod (…/my-mod.js)" aria-label="Web address of a mod"><button class="btn small" id="btn-mod-url">Add</button></div>
+        <div class="mod-add"><button class="btn small" id="btn-mod-file">From a file…</button><button class="btn small" id="btn-mod-example">The example mod</button><input id="mod-file" type="file" accept=".js,.mjs,text/javascript" hidden></div>
+        <div class="mod-add"><button class="btn" id="btn-mod-reload">Reload the game</button></div>
+      </div>
+    </div>
     <div id="wolf" class="overlay hidden">
       <div class="panel wolf-panel" role="dialog" aria-labelledby="wolf-head">
         <div class="panel-head"><h2 id="wolf-head">Your Wolf</h2><button class="btn small" id="btn-close-wolf" aria-label="Close">✕</button></div>
@@ -287,6 +298,7 @@
           <button class="btn wide" id="btn-autojump">Auto-jump: on</button>
           <button class="btn wide" id="btn-wear">Tool wear: on</button>
           <button class="btn wide" id="btn-hazards">Earthquakes, floods and wildfires: on</button>
+          <button class="btn wide" id="btn-mods">Mods…</button>
           <button class="btn wide" id="btn-refill">Auto-refill hotbar: on</button>
           <label class="slider"><span id="view-label">View distance</span> <input type="range" id="view" min="3" max="10" step="1" value="6" /></label>
           <label class="slider"><span id="fov-label">Field of view</span> <input type="range" id="fov" min="50" max="110" step="2" value="72" /></label>

@@ -3953,3 +3953,10 @@ RECIPES.push(
   { out: [WOLF_TREAT, 4], in: [[RAW_FISH, 1], [WHEAT, 1]] },
   { out: [WHISTLE, 1], in: [[STICK, 1], [STRING, 1]] },
 );
+
+// ---------- (E8) mods ----------
+// Mods add their own blocks with this (see mods.js): the same description as the game's own blocks use.
+export const EXTRA_BLOCKS = []; // (E8) ids defined after start-up (mods' blocks), which the mesh workers are told about
+export function defineBlock(id, o) { block(id, o); EXTRA_BLOCKS.push(id); return BLOCKS[id]; }
+// A block's description without its functions (for the mesh workers, which have their own copy of BLOCKS).
+export const plainBlock = (id) => Object.fromEntries(Object.entries(BLOCKS[id]).filter(([, v]) => typeof v !== 'function'));

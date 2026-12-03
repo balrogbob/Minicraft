@@ -321,6 +321,14 @@ body.cb .recipe .ing.missing { text-decoration: underline wavy; }
 .gate-row small { opacity: 0.75; white-space: nowrap; }
 .gate-ring { color: #9a70ff; font-size: 18px; }
 @media (max-width: 520px) { .gate-row { flex-wrap: wrap; } .gate-row small { flex-basis: 100%; order: 3; } }
+/* (E8) mods */
+.mods-panel { width: min(520px, 100%); display: flex; flex-direction: column; gap: 8px; max-height: 92vh; overflow-y: auto; }
+.mod-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; background: rgba(90, 160, 220, 0.14); }
+.mod-row .mod-info { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.mod-row .mod-info small { opacity: 0.75; overflow-wrap: anywhere; }
+.mod-row .mod-info small.err { color: #ff9a8a; opacity: 1; }
+.mod-add { display: flex; gap: 6px; flex-wrap: wrap; }
+#mod-url { flex: 1; min-width: 0; font-size: 14px; padding: 6px; border-radius: 6px; }
 /* (E6) a wolf's training and orders */
 .wolf-panel { width: min(460px, 100%); display: flex; flex-direction: column; gap: 8px; max-height: 92vh; overflow-y: auto; }
 #wolf-name { font-size: 15px; padding: 6px; border-radius: 6px; }
