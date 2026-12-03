@@ -1300,6 +1300,10 @@ const ANIMAL_CAP = MAX_MOBS;
 // How night creatures behave at each difficulty:
 //   cap: most at once; dmg: damage multiplier; sight: how far they notice you (0 = only if you
 //   attack them); speed: movement and attack-rate multiplier; minDist: closest they can appear.
+// (E6) How far a tame wolf has got with a skill (guard, herd or track), from its practice: 0 (not yet) to 3.
+export const WOLF_LEVELS = [3, 10, 25];
+export const wolfLevel = (xp) => WOLF_LEVELS.filter((t) => (xp ?? 0) >= t).length;
+
 export const DIFFICULTY = {
   peaceful: { name: 'Peaceful', cap: 6, dmg: 0.5, sight: 0, speed: 0.9, minDist: 20,
     about: 'Night creatures still roam, but leave you alone unless you attack them.' },
@@ -2001,6 +2005,11 @@ export class MobManager {
   think(m, dt, player) {
     const spec = m.spec;
     m.timer -= dt;
+    // (E6) driven along by a herding wolf: it trots the way it's pushed
+    if (m.drive) {
+      if (performance.now() < m.drive.until) { m.state = 'walk'; m.heading = Math.atan2(m.drive.x - m.pos.x, m.drive.z - m.pos.z); m.brisk = true; m.timer = 0.6; return; }
+      m.drive = null; m.brisk = false; m.state = 'idle'; m.timer = rand(2, 4);
+    }
     // a shy animal (a deer) bolts from you when you come near, unless you creep up holding sneak
     if (spec.shy && !m.tame && !(m.love > 0) && m.state !== 'flee' && !this.sneaking && Math.hypot(m.pos.x - player.pos.x, m.pos.z - player.pos.z) < spec.shy) {
       m.state = 'flee'; m.timer = rand(2.5, 4);
@@ -2035,17 +2044,39 @@ export class MobManager {
   // A tame wolf or camel: follows you (unless told to stay), and a wolf chases night creatures near you.
   thinkPet(m, dt, player) {
     m.attackCD = Math.max(0, (m.attackCD ?? 0) - dt);
-    if (m.sitting) { m.state = 'idle'; return; }
-    // fetching: run to the stick, then back to you (main.js sets and clears the goal)
+    const guard = m.kind === 'wolf' ? wolfLevel(m.train?.guard) : 0; // (E6)
+    if (m.sitting) {
+      // (E6) a wolf trained to guard, told to stay, keeps watch over the spot: it sees off creatures that come near,
+      // then goes back to it
+      if (guard && m.post) {
+        if (this.petFight(m, dt, m.post, 6 + 2 * guard, 6 + 2 * guard, guard)) return;
+        if (Math.hypot(m.post.x - m.pos.x, m.post.z - m.pos.z) > 1.2) { m.state = 'follow'; m.heading = Math.atan2(m.post.x - m.pos.x, m.post.z - m.pos.z); return; }
+      }
+      m.state = 'idle'; return;
+    }
+    // fetching: run to the stick, then back to you (main.js sets and clears the goal). (E6) Or herding and tracking.
     if (m.goal) { m.state = 'follow'; m.heading = Math.atan2(m.goal.x - m.pos.x, m.goal.z - m.pos.z); return; }
+    if (m.hold) { m.state = 'idle'; m.heading = m.yaw; return; } // (E6) waiting for you to catch up
     const dp = Math.hypot(player.pos.x - m.pos.x, player.pos.z - m.pos.z);
     if (m.spec.fights) {
       const comp = m.spec.companion;
-      let target = null, best = comp ? 14 : 12;
+      if (this.petFight(m, dt, player.pos, (comp ? 14 : 12) + 2 * guard, (comp ? 18 : 16) + 2 * guard, guard)) return;
+    }
+    if (dp > 4) { m.state = 'follow'; m.heading = Math.atan2(player.pos.x - m.pos.x, player.pos.z - m.pos.z); }
+    else if (m.state === 'follow' && dp < 2.5) { m.state = 'idle'; m.timer = rand(1, 3); }
+    else if (m.state !== 'follow') this.think(m, dt, player);
+  }
+
+  // A pet that fights goes for the nearest night creature (within `reach` of itself and `around` of `near`): true
+  // while it's fighting. (E6) A wolf's guard training makes it bite harder.
+  petFight(m, dt, near, reach, around, guard = 0) {
+    const comp = m.spec.companion;
+    {
+      let target = null, best = reach;
       for (const o of this.mobs) {
         if (!o.spec.hostile || o.dying || o.puppet) continue;
         const d = Math.hypot(o.pos.x - m.pos.x, o.pos.z - m.pos.z);
-        if (d < best && Math.abs(o.pos.y - m.pos.y) < 6 && Math.hypot(o.pos.x - player.pos.x, o.pos.z - player.pos.z) < (comp ? 18 : 16)) { best = d; target = o; }
+        if (d < best && Math.abs(o.pos.y - m.pos.y) < 6 && Math.hypot(o.pos.x - near.x, o.pos.z - near.z) < around) { best = d; target = o; }
       }
       // (gaps B) a companion gets its breath back once a fight is over, and its wounds mend
       if (comp) { m.calm = target ? 0 : (m.calm ?? 0) + dt; if (m.calm > 6) m.hp = Math.min(m.spec.hp, m.hp + dt * 0.5); }
@@ -2056,8 +2087,8 @@ export class MobManager {
         if (best < 1.4 + target.spec.w / 2 && m.attackCD <= 0) {
           m.attackCD = 0.9;
           this.sound?.mob(m.kind, 0.8);
-          const drops = this.hurt(target, comp ? 6 : 5, m.pos);
-          if (drops.length) this.onPetKill?.(drops);
+          const drops = this.hurt(target, comp ? 6 : 5 + 2 * guard, m.pos);
+          if (drops.length) this.onPetKill?.(drops, m);
           // (gaps B) a companion trades blows: whatever it fights hits back, a bit (a boss, hard)
           if (comp && !target.dying) {
             m.hp -= Math.max(1, (target.spec.damage ?? 3) * (target.spec.boss ? 0.8 : 0.45));
@@ -2065,12 +2096,10 @@ export class MobManager {
             if (m.hp <= 0) { m.dying = 0.4; this.sound?.poof(); this.onCompanionDown?.(m); }
           }
         }
-        return;
+        return true;
       }
     }
-    if (dp > 4) { m.state = 'follow'; m.heading = Math.atan2(player.pos.x - m.pos.x, player.pos.z - m.pos.z); }
-    else if (m.state === 'follow' && dp < 2.5) { m.state = 'idle'; m.timer = rand(1, 3); }
-    else if (m.state !== 'follow') this.think(m, dt, player);
+    return false;
   }
 
   // Can the creature see the player (nothing solid between its eyes and theirs)?
@@ -2508,6 +2537,7 @@ export class MobManager {
     const o = { k: m.kind }, n = (v) => Math.round(v);
     if (m.coat != null) o.coat = m.coat;
     if (m.profession) o.prof = m.profession;
+    if (m.petName) o.nm = m.petName; // (E6) a wolf's name
     if (m.role) o.role = m.role;
     if (m.sex) o.sex = m.sex;
     if (m.youth > 0) o.yo = n(m.youth);
@@ -2560,6 +2590,7 @@ export class MobManager {
     m.ridden = !!o.rid; m.shed = !!o.shed;
     if ((o.role ?? m.role) !== m.role) { m.role = o.role; m.profession = o.prof; m.rebuild({ profession: o.prof, role: o.role, sex: o.sex }); }
     m.youth = o.yo ?? 0;
+    m.petName = typeof o.nm === 'string' ? o.nm.slice(0, 16) : null; // (E6)
     if (m.role === 'child') m.root.scale.setScalar(m.baseScale * childScale(m.youth));
     if (o.fk != null) m.folk = o.fk;
     if (o.home && !m.home) {
@@ -2767,7 +2798,10 @@ export class MobManager {
         if (m.spec.rideable) return { give, take, said: '', ride: true };
         m.sitting = !m.sitting;
         m.state = 'idle';
-        return { give, take, said: m.sitting ? `Your ${m.kind} sits and waits here` : `Your ${m.kind} follows you again` };
+        m.post = m.sitting ? { x: m.pos.x, y: m.pos.y, z: m.pos.z } : null; // (E6) where a guarding wolf keeps watch
+        m.job = null; m.goal = null; m.hold = false;
+        const who = m.petName ?? `Your ${m.kind}`;
+        return { give, take, said: m.sitting ? (wolfLevel(m.train?.guard) ? `${who} stays here and keeps guard` : `${who} sits and waits here`) : `${who} follows you again` };
       }
       if (m.spec.tames.includes(held)) {
         take.push([held, 1]);
@@ -2866,7 +2900,7 @@ export class MobManager {
   // Pets to save: [kind, x, y, z, sitting, coat].
   pets() {
     return this.mobs.filter((m) => !m.puppet && (m.tame || (m.trusted && m.spec.horse)) && !m.dying && !m.spec.companion).map((m) => [m.kind, +m.pos.x.toFixed(2), +m.pos.y.toFixed(2), +m.pos.z.toFixed(2), !!m.sitting, m.coat ?? null,
-      m.spec.horse ? { gait: +m.gait.toFixed(2), leap: +m.leap.toFixed(2), tame: !!m.tame, stable: m.stable ?? null, baby: Math.max(0, Math.round(m.baby ?? 0)),
+      m.kind === 'wolf' ? { nm: m.petName ?? null, tr: m.train ?? null } : m.spec.horse ? { gait: +m.gait.toFixed(2), leap: +m.leap.toFixed(2), tame: !!m.tame, stable: m.stable ?? null, baby: Math.max(0, Math.round(m.baby ?? 0)),
         ...(m.bags ? { bags: m.bags.map((s) => (s ? { ...s } : null)) } : {}), ...(m.armoured ? { armoured: true } : {}), ...(m.rested > 0 ? { rested: Math.round(m.rested) } : {}) } : null]);
   }
 

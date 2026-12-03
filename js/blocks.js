@@ -3942,3 +3942,14 @@ RECIPES.push(
   { out: [IRON_SPEAR, 1], in: [[STICK, 2], [IRON_INGOT, 2]], table: true, metal: IRON_INGOT },
   { out: [CROSSBOW, 1], in: [[PLANKS, 3], [STRING, 2], [IRON_INGOT, 1], [STICK, 1]], table: true, metal: IRON_INGOT },
 );
+
+// ---------- (E6) wolf training ----------
+// Treats teach a tame wolf the start of a skill (guard, herd or track); practice takes it the rest of the way.
+// A whistle calls your wolves back to you from wherever they are, whatever they were doing.
+export const WOLF_TREAT = 3422, WHISTLE = 3423;
+ITEMS[WOLF_TREAT] = { name: 'Wolf Treat', about: 'use on your tame wolf to open its training: each lesson takes a treat' };
+ITEMS[WHISTLE] = { name: 'Whistle', stack: 1, about: 'blow it to call your wolves to you. Use it on one of your wolves to give it orders' };
+RECIPES.push(
+  { out: [WOLF_TREAT, 4], in: [[RAW_FISH, 1], [WHEAT, 1]] },
+  { out: [WHISTLE, 1], in: [[STICK, 1], [STRING, 1]] },
+);
