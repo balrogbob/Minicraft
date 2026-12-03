@@ -114,6 +114,9 @@ export class Net {
       case 'areas': this.areas = Array.isArray(m.l) ? m.l : []; break;
       case 'tp': if (Array.isArray(m.p) && m.p.every(Number.isFinite)) this.d.on.tp?.(m.p, m.by); break;
       case 'admin': if (this.isHost) this.d.on.admin?.(m); break;
+      // (E2) books and tunes
+      case 'doc': this.d.on.doc?.(m.h, m.v); break;
+      case 'tune': if (m.id !== this.id) this.d.on.tune?.(m); break;
       default: break;
     }
   }

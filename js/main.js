@@ -91,6 +91,9 @@ import { Weather } from './weather.js';
 import { Bees } from './bees.js';
 import { Paintings, paintingCells } from './paintings.js';
 import { Logic } from './logic.js';
+import { BOOK_QUILL, WRITTEN_BOOK, BLANK_ROLL, MUSIC_ROLL, INK, NOTE_BLOCK, NOTE_PITCHES, isNoteBlock, LECTERN, isLectern, PRINTING_PRESS, MUSIC_BOX, isMusicBox, INSTRUMENT_OF, TERRACOTTA as E2_TERRACOTTA } from './blocks.js';
+import { cleanDoc, hashDoc, docProp, cleanDraft, LORE_DOCS, INSTRUMENT_NAMES, MAX_PAGES, PAGE_CHARS, MAX_NOTES, MAX_TIME, NOTE_SPAN, DOC_RE } from './writing.js';
+import { Tunes, RollPlayer } from './tunes.js';
 
 // v2 = the 16k x 16k streaming world (player state here, edited chunks in IndexedDB).
 // v1 = the old 128 x 128 world, migrated into the middle of the big world on first launch.
@@ -380,6 +383,7 @@ scene.add(avatar.root);
 const net = new Net({ scene, atlas, icons: icons.canvases, ITEMS, on: {
   welcome: (m) => mpWelcome(m), block: (x, y, z, id) => mpBlock(x, y, z, id), chat: (name, text, mine, sys) => addChat(name, text, mine, sys),
   role: () => renderMp(), tp: (p, by) => mpTp(p, by), admin: (m) => mpAdmin(m),
+  doc: (h, v) => netDoc(h, v), tune: (m) => netTune(m),
   host: (me, name) => { if (me && weather.timer > 1e6) weather.timer = 120 + Math.random() * 300; addChat(null, me ? 'You are now the host: your game keeps the time and weather for everyone' : `${name ?? 'Someone'} is now the host`); clockTimer = 0; renderMp(); },
   clock: (c) => applyClock(c),
   kv: (ch, k, v) => applyKv(ch, k, v),
@@ -562,11 +566,15 @@ let reactorWarned = 0;
 //   a machine:  { kind, inputs, fuel, out } (what was in it) and/or { charge } (a grid battery's or pad's)
 //   a journal:  { note } (what's written in it)
 const packs = new Map();
+// (E2) what's written in books and played on music rolls, by hash (see the writing and music section)
+const LORE_KEYS = new Set(LORE_DOCS.map(([h]) => h));
+const docs = new Map(LORE_DOCS);
+const docAsked = new Set();
 let nextPack = 1;
 function newPack(v) { const id = nextPack++; packs.set(id, v); return id; }
 const cleanStack = (s) => (s && s.id > 0 && s.count > 0 ? {
   id: s.id, count: s.count, ...(s.wear > 0 ? { wear: +s.wear } : {}), ...(Array.isArray(s.ench) && s.ench.length ? { ench: s.ench.filter((e) => typeof e === 'string') } : {}),
-  ...(s.on === true ? { on: true } : {}), ...(s.pack > 0 ? { pack: Math.floor(s.pack) } : {}),
+  ...(s.on === true ? { on: true } : {}), ...(s.pack > 0 ? { pack: Math.floor(s.pack) } : {}), ...docProp(s),
 } : null);
 function loadPacks(list, next) {
   packs.clear();
@@ -581,6 +589,7 @@ function loadPacks(list, next) {
     }
     if (v.charge > 0) c.charge = +v.charge;
     if (typeof v.note === 'string') c.note = v.note.slice(0, 4000);
+    if (v.draft) c.draft = cleanDraft(v.draft); // (E2: a book being written)
     if (Number.isInteger(v.treasure)) c.treasure = v.treasure;
     packs.set(Math.floor(e[0]), c);
   }
@@ -826,6 +835,7 @@ async function startWorld(save, opts = {}) {
   logistics.load(save?.logistics); ordererLink = typeof save?.ordererLink === 'string' ? save.ordererLink : null;
   electric.load(save?.electric);
   loadPacks(save?.packs, save?.nextPack);
+  loadDocs(save?.docs); boxPlayers.clear(); notesOn.clear(); rollPreview = null; if (playing) { playing.rec = null; closePlay(); }
   lift = null; releaseGrapple();
   carts.load(save?.carts);
   vehicles.load(save?.vehicles);
@@ -1069,7 +1079,7 @@ function saveGame() {
     lamps: [...lamps],
     stations: stations.serialize(),
     signs: signs.serialize(),
-    frames: frames.serialize(),
+    frames: frames.serialize(), docs: saveDocs(),
     machines: machines.serialize(),
     logistics: logistics.serialize(), ordererLink,
     logic: logic.serialize(),
@@ -1132,7 +1142,7 @@ function showItemName() {
   const id = inventory.heldId();
   const el = $('item-name');
   const ench = inventory.held()?.ench;
-  el.textContent = id ? itemName(id) + (ench?.length ? ` (${ench.map((e) => ENCHANTS[e]?.name).join(', ')})` : '') : '';
+  el.textContent = id ? itemName(id) + (ench?.length ? ` (${ench.map((e) => ENCHANTS[e]?.name).join(', ')})` : '') + (inventory.held()?.doc ? ` ${docTitle(inventory.held())}` : '') : '';
   el.classList.add('show');
   clearTimeout(nameTimer);
   nameTimer = setTimeout(() => el.classList.remove('show'), 1200);
@@ -1574,6 +1584,7 @@ let tipSlot = -1;
 function itemTipHTML(s) {
   const def = ITEMS[s.id];
   const bits = [];
+  if (s.doc) bits.push(escapeHtml(docTitle(s) || 'Someone\'s work'));
   if (def?.about) bits.push(def.about);
   if (foodValue(s.id)) bits.push(`${foodValue(s.id)} food`);
   if (def?.tool) bits.push(`${def.tool.type === 'pick' ? 'pickaxe' : def.tool.type}${def.tool.tier ? `, tier ${def.tool.tier}` : ''}`);
@@ -3598,6 +3609,8 @@ const HALL_LOOT = [
   [BK.COBALT_INGOT, 2, 5, 0.8], [BK.GLOW_FUNGUS, 2, 6, 0.7], [BK.CRYSTAL_SHARD, 2, 6, 0.6], [BK.GOLD_INGOT, 2, 5, 0.6], [BK.COIN, 6, 16, 0.7],
   [BK.HALL_LAMP, 1, 3, 0.5], [BK.DELVERS_HELMET, 1, 1, 0.25], [BK.cobaltTool('sword'), 1, 1, 0.15], [BK.cobaltTool('pick'), 1, 1, 0.12],
 ];
+// (E2) one chest in four holds one of the old books (see LORE in writing.js)
+const loreBook = () => (Math.random() < 0.25 ? { id: WRITTEN_BOOK, count: 1, doc: LORE_DOCS[Math.floor(Math.random() * LORE_DOCS.length)][0] } : null);
 function rollLoot(x, y, z) {
   const out = [];
   const place = x !== undefined && placeLoot(x, y, z);
@@ -4368,6 +4381,7 @@ function signalChanged(x, y, z) {
       const on = signalAt(cx, by, cz) || signalAt(cx, by + 1, cz);
       if (on !== d.open) toggleDoor(cx, cy, cz, true);
     }
+    else if (isNoteBlock(id)) noteSignal(cx, cy, cz);
   }
 }
 
@@ -4891,6 +4905,12 @@ function placeInner() {
   if (held?.id === COPY_WAND) { useWand(); return; }
   if (held?.id === DRIVE_BELT) { useDriveBelt(); return; }
   if (held && isBackpack(held.id)) { openBackpack(held); return; }
+  // (E2) writing and music
+  const e2At = target && (isLectern(target.id) || isMusicBox(target.id) || target.id === PRINTING_PRESS);
+  if (held?.id === BOOK_QUILL && !e2At) { openBookEdit(held); return; }
+  if (held?.id === WRITTEN_BOOK && held.doc && !e2At) { openBookRead(held.doc); return; }
+  if (held?.id === MUSIC_ROLL && held.doc && !e2At) { previewRoll(held); return; }
+  if (held && INSTRUMENT_OF[held.id] && !(target && isNoteBlock(target.id))) { openPlay(INSTRUMENT_OF[held.id]); return; }
   if (held?.id === BOOK) { openGuide(); return; }
   if (held && ITEMS[held.id]?.skillBook) { readSkillBook(held.id); return; }
   if (held?.id === JOURNAL) { openJournal(held); return; }
@@ -4943,6 +4963,10 @@ function placeInner() {
     if (isCamera(tid) && !(held && isBlock(held.id))) { tiltCamera(tx, ty, tz, tid); return; }
     if (isMonitor(tid) && !(held && isBlock(held.id))) { tuneMonitor(tx, ty, tz); return; }
     if (isRecordPlayer(tid) && !(held && isBlock(held.id))) { useRecordPlayer(tx, ty, tz, tid); return; }
+    if (isNoteBlock(tid) && !(held && isBlock(held.id))) { tuneNoteBlock(tx, ty, tz, tid); return; }
+    if (isLectern(tid) && !(held && isBlock(held.id))) { useLectern(tx, ty, tz, tid, held); return; }
+    if (isMusicBox(tid) && !(held && isBlock(held.id))) { useMusicBox(tx, ty, tz, tid, held); return; }
+    if (tid === PRINTING_PRESS && !(held && isBlock(held.id))) { usePress(held); return; }
     if (isStand(tid) && !(held && isBlock(held.id) && !ITEMS[held.id]?.armour)) { useStand(tx, ty, tz); return; }
     if (isDisplay(tid) && target.ny === 1 && (frames.get(tx, ty, tz) || (held && !isBlock(held.id)))) { useDisplay(tx, ty, tz, held); return; }
     if (isChair(tid) && !(held && isBlock(held.id))) { sitOn(tx, ty, tz); return; }
@@ -5016,6 +5040,7 @@ function placeInner() {
       // a dungeon chest: its loot is put in the first time it's opened
       const st = stations.get(tx, ty, tz, 'chest');
       rollLoot(tx, ty, tz).forEach(([id, n], i) => { st.inputs[i * 2 % st.inputs.length] = { id, count: n }; });
+      const lore = loreBook(); if (lore) st.inputs[st.inputs.length - 1] = lore; // (E2) now and then, an old book
       world.setBlock(tx, ty, tz, CHEST);
     }
     if (stationKind(tid) && UPGRADES[held?.id]) { fitUpgrade(tx, ty, tz, held.id); return; }
@@ -5699,7 +5724,7 @@ function breakBlock(x, y, z) {
   let drops = dropsFor(id, tool);
   if (spannerPack >= 0) drops = [[typeof def.drop === 'number' && def.drop ? def.drop : def.variantOf || id, 1]]; // taken up with a spanner
   else if (id === WHEAT_3 || def.crop?.ripe) drops = fineHarvest(drops, x, y, z);
-  if (id === LOOT_CHEST) drops.push(...rollLoot(x, y, z));
+  if (id === LOOT_CHEST) { drops.push(...rollLoot(x, y, z)); const lore = loreBook(); if (lore) inventory.addItem(lore); }
   if (tool === ELECTRIC_DRILL && def.hardness > 0) drawCharge(inventory.held(), CHARGE_USE.drill);
   if (tool === JACKHAMMER && def.hardness > 0) {
     // the jackhammer uses a little charge for each block, and now and then shakes some dust off an ore as well
@@ -5719,6 +5744,7 @@ function breakBlock(x, y, z) {
   if (isSign(id)) signs.remove(x, y, z);
   if (isSign(id) || isBed(id)) { dropWaypoint(x, y, z); dropWaypoint(...bedPartnerOr(x, y, z, id)); }
   if (isFrame(id) || isDisplay(id)) { const item = frames.remove(x, y, z); if (item) drops.push([item, 1]); }
+  if (isLectern(id) || isMusicBox(id)) holderBroken(x, y, z);
   if (isStand(id)) drops.push(...standDrops(x, y, z));
   if (id === ZIP_POST) drops.push(...unlinkZips(x, y, z));
   if (id === LIGHTHOUSE_LAMP) beaconSpots.delete(`${x},${y},${z}`);
@@ -6059,7 +6085,7 @@ const KV = {
   },
   frame: {
     entries: () => frames.items,
-    apply: (k, v) => { if ((Number.isInteger(v) && v > 0) || (typeof v === 'string' && (v[0] === 'A' || v[0] === 'M') && v.length < 4000)) frames.items.set(k, v); else frames.items.delete(k); return frames.items.get(k); },
+    apply: (k, v) => { if ((Number.isInteger(v) && v > 0) || (typeof v === 'string' && (v[0] === 'A' || v[0] === 'M' || v[0] === 'H') && v.length < 4000)) frames.items.set(k, v); else frames.items.delete(k); return frames.items.get(k); },
   },
 };
 const kvKey = (v) => (v === undefined || v === null ? '' : JSON.stringify(v));
@@ -6681,6 +6707,7 @@ controls = null;
       const shown = (id) => !$(id).classList.contains('hidden');
       if (!$('menu').classList.contains('hidden')) $('btn-close-menu').click();
       else if (shown('station')) closeStation();
+      else if (shown('book')) closeBook();
       else if (worldMap.open) closeMap();
       else if (shown('guidebook')) closeGuidebook();
       else if (shown('skills')) closeSkills();
@@ -7101,6 +7128,418 @@ function useOrderer(target) {
 $('lp-close').addEventListener('click', closeLogistics);
 $('lp').addEventListener('click', (e) => { if (e.target.id === 'lp') closeLogistics(); });
 $('lp-search').addEventListener('input', (e) => { if (lpOpen) { lpOpen.search = e.target.value; renderLogistics(); } });
+
+// ---------- (E2) writing and music ----------
+// Books are written in a Book and Quill (the pages kept with it, like a journal's) and signed into a Written Book;
+// a written book or a recorded music roll carries only the hash of what's in it (see writing.js), and the text or
+// tune itself is kept in `docs` (saved with the world; playing together, the server keeps them and sends one when
+// a game needs it). Lecterns and music boxes keep what's in them with the item frames ('H' + { i: item, d: doc }).
+const tunes = new Tunes(sound);
+function docGet(h) {
+  if (typeof h !== 'string') return null;
+  const d = docs.get(h);
+  if (d) return d;
+  if (net.live && activeSlot === MP_SLOT && !docAsked.has(h)) { docAsked.add(h); net.send({ t: 'doc?', h }); }
+  return null;
+}
+function docPut(d) {
+  const c = cleanDoc(d);
+  if (!c) return null;
+  const h = hashDoc(c);
+  docs.set(h, c);
+  if (net.live && activeSlot === MP_SLOT) net.send({ t: 'doc', h, v: c });
+  return h;
+}
+function netDoc(h, v) {
+  const c = cleanDoc(v);
+  if (!c || typeof h !== 'string' || hashDoc(c) !== h) return;
+  docs.set(h, c); docAsked.delete(h);
+  if (bookView?.h === h) renderBook();
+}
+function loadDocs(list) {
+  docs.clear(); docAsked.clear();
+  for (const [h, d] of LORE_DOCS) docs.set(h, d);
+  for (const e of Array.isArray(list) ? list : []) { const c = Array.isArray(e) ? cleanDoc(e[1]) : null; if (c) docs.set(hashDoc(c), c); }
+}
+const saveDocs = () => [...docs].filter(([h]) => !LORE_KEYS.has(h));
+const myName = () => ((net.live ? net.name : settings.mpName) || 'A traveller').slice(0, 20);
+function docTitle(s) { const d = s?.doc && docGet(s.doc); return d ? `"${d.t || 'Untitled'}"${d.a ? ` by ${d.a}` : ''}` : ''; }
+
+// What a lectern or music box holds: { id, doc } or null.
+function holderOf(x, y, z) {
+  const v = frames.get(x, y, z);
+  if (typeof v !== 'string' || v[0] !== 'H') return null;
+  try { const o = JSON.parse(v.slice(1)); return o && o.i > 0 && DOC_RE.test(o.d ?? '') ? { id: o.i, count: 1, doc: o.d } : null; } catch { return null; }
+}
+function setHolder(x, y, z, s) {
+  if (s) frames.set(x, y, z, 'H' + JSON.stringify({ i: s.id, d: s.doc }));
+  else frames.remove(x, y, z);
+}
+// (broken: what it held drops out)
+function holderBroken(x, y, z) {
+  const s = holderOf(x, y, z);
+  frames.remove(x, y, z);
+  if (s) inventory.addItem(s);
+  boxPlayers.delete(`${x},${y},${z}`);
+}
+
+// ---- books ----
+let bookView = null; // { mode: 'edit' | 'read', stack, draft, h, page, at: lectern [x, y, z] }
+function openBookEdit(stack) {
+  if (!(stack.pack > 0) || !packs.get(stack.pack)) stack.pack = newPack({ draft: cleanDraft(null) });
+  const p = packs.get(stack.pack);
+  p.draft = cleanDraft(p.draft);
+  bookView = { mode: 'edit', stack, draft: p.draft, page: 0 };
+  showBook();
+}
+function openBookRead(h, at = null) {
+  bookView = { mode: 'read', h, page: 0, at };
+  showBook();
+}
+function showBook() {
+  paused = true; controls.reset(); document.exitPointerLock?.();
+  $('book').classList.remove('hidden');
+  renderBook();
+}
+function closeBook() {
+  if (!bookView) return;
+  if (bookView.mode === 'edit') saveBookPage();
+  bookView = null;
+  $('book').classList.add('hidden');
+  $('book-page').blur(); $('book-title').blur();
+  paused = false;
+}
+function saveBookPage() {
+  const v = bookView;
+  if (!v || v.mode !== 'edit') return;
+  v.draft.p[v.page] = $('book-page').value.slice(0, PAGE_CHARS);
+  v.draft.t = $('book-title').value.slice(0, 32);
+}
+function renderBook() {
+  const v = bookView;
+  if (!v) return;
+  const edit = v.mode === 'edit', d = edit ? null : docGet(v.h);
+  const pages = edit ? v.draft.p : d?.p ?? [];
+  v.page = Math.max(0, Math.min(v.page, Math.max(0, pages.length - 1)));
+  $('book-head').textContent = edit ? 'Book and Quill' : d ? d.t || 'Untitled' : 'A book';
+  $('book-title').classList.toggle('hidden', !edit);
+  $('book-page').classList.toggle('hidden', !edit);
+  $('book-read').classList.toggle('hidden', edit);
+  $('book-add').classList.toggle('hidden', !edit || pages.length >= MAX_PAGES);
+  $('book-sign').classList.toggle('hidden', !edit);
+  $('book-take').classList.toggle('hidden', !v.at);
+  if (edit) {
+    $('book-title').value = v.draft.t;
+    $('book-page').value = pages[v.page] ?? '';
+    $('book-by').textContent = `Written by ${myName()}. Give it a title and sign it when you're done: then it can't be changed.`;
+  } else {
+    $('book-by').textContent = d ? `by ${d.a || 'someone unknown'}` : '';
+    $('book-read').textContent = d ? pages[v.page] ?? '' : 'Fetching the book…';
+  }
+  $('book-num').textContent = pages.length ? `Page ${v.page + 1} of ${pages.length}` : '';
+  $('book-prev').disabled = v.page <= 0;
+  $('book-next').disabled = v.page >= pages.length - 1;
+}
+function turnPage(k) {
+  if (!bookView) return;
+  saveBookPage();
+  bookView.page += k;
+  renderBook();
+}
+function signBook() {
+  const v = bookView;
+  if (!v || v.mode !== 'edit') return;
+  saveBookPage();
+  const title = v.draft.t.trim();
+  if (!title) { toast('Give the book a title first', 1800); $('book-title').focus(); return; }
+  const pages = [...v.draft.p];
+  while (pages.length > 1 && !pages[pages.length - 1].trim()) pages.pop();
+  const h = docPut({ k: 'b', t: title, a: myName(), p: pages });
+  const i = inventory.slots.indexOf(v.stack);
+  if (!h || i < 0) { toast('The book has to be in your inventory to sign it', 2000); return; }
+  packs.delete(v.stack.pack);
+  inventory.slots[i] = { id: WRITTEN_BOOK, count: 1, doc: h };
+  inventory.onChange();
+  sound.pop();
+  achieve('author');
+  toast(escapeHtml(`You sign "${title}"`), 2000);
+  closeBook();
+}
+function takeLecternBook() {
+  const v = bookView;
+  if (!v?.at) return;
+  const [x, y, z] = v.at, s = holderOf(x, y, z), id = world.get(x, y, z);
+  closeBook();
+  if (!s || !isLectern(id)) return;
+  setHolder(x, y, z, null);
+  world.setBlock(x, y, z, LECTERN + BLOCKS[id].facing);
+  inventory.addItem(s);
+  sound.pop();
+}
+$('btn-close-book').addEventListener('click', closeBook);
+$('book').addEventListener('click', (e) => { if (e.target.id === 'book') closeBook(); });
+$('book-prev').addEventListener('click', () => turnPage(-1));
+$('book-next').addEventListener('click', () => turnPage(1));
+$('book-add').addEventListener('click', () => { if (!bookView || bookView.mode !== 'edit' || bookView.draft.p.length >= MAX_PAGES) return; saveBookPage(); bookView.draft.p.push(''); bookView.page = bookView.draft.p.length - 1; renderBook(); $('book-page').focus(); });
+$('book-sign').addEventListener('click', signBook);
+$('book-take').addEventListener('click', takeLecternBook);
+for (const id of ['book-page', 'book-title']) $(id).addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') closeBook(); });
+$('book-page').addEventListener('input', saveBookPage);
+$('book-title').addEventListener('input', saveBookPage);
+
+// ---- lecterns, the printing press and music boxes ----
+function useLectern(x, y, z, id, held) {
+  const f = BLOCKS[id].facing;
+  if (id >= LECTERN + 4) { const s = holderOf(x, y, z); if (s) openBookRead(s.doc, [x, y, z]); return; }
+  if (held?.id !== WRITTEN_BOOK || !held.doc) { toast('Tap the lectern with a written book to set it there for anyone to read', 2500); return; }
+  setHolder(x, y, z, held);
+  inventory.consumeHeld();
+  world.setBlock(x, y, z, LECTERN + 4 + f);
+  sound.place('wood');
+}
+function usePress(held) {
+  const book = held?.id === WRITTEN_BOOK, roll = held?.id === MUSIC_ROLL;
+  if (!(book || roll) || !held.doc) { toast('Tap the press holding a written book (with a blank book and ink) or a music roll (with a blank roll and ink) to print a copy', 3500); return; }
+  const blank = book ? BOOK : BLANK_ROLL;
+  if (!creative) {
+    if (inventory.count(blank) < 1 || inventory.count(INK) < 1) { toast(`To print a copy you need a ${book ? 'blank book' : 'blank music roll'} and ink`, 2500); return; }
+    inventory.remove(blank, 1); inventory.remove(INK, 1);
+  }
+  inventory.addItem({ id: held.id, count: 1, doc: held.doc });
+  sound.place('metal');
+  toast(escapeHtml(`Printed a copy of ${docTitle(held) || 'it'}`), 2000);
+}
+function useMusicBox(x, y, z, id, held) {
+  const s = holderOf(x, y, z);
+  if (s) {
+    setHolder(x, y, z, null);
+    world.setBlock(x, y, z, MUSIC_BOX);
+    boxPlayers.delete(`${x},${y},${z}`);
+    inventory.addItem(s);
+    sound.click();
+    return;
+  }
+  if (held?.id !== MUSIC_ROLL || !held.doc) { toast('Tap the music box with a music roll and it plays the tune over and over', 2500); return; }
+  setHolder(x, y, z, held);
+  inventory.consumeHeld();
+  world.setBlock(x, y, z, MUSIC_BOX + 1);
+  sound.click();
+  toast(escapeHtml(`The music box plays ${docTitle(held) || 'its tune'}`), 2000);
+}
+// Every music box with a roll in earshot plays it (each game plays its own; they keep fairly close in step).
+const BOX_REACH = 28;
+const boxPlayers = new Map(); // "x,y,z" -> RollPlayer
+let boxTimer = 0;
+function tickMusicBoxes(dt) {
+  const now = performance.now() / 1000;
+  if ((boxTimer -= dt) <= 0) {
+    boxTimer = 1;
+    const seen = new Set();
+    for (const [k, v] of frames.items) {
+      if (typeof v !== 'string' || v[0] !== 'H') continue;
+      const [x, y, z] = k.split(',').map(Number);
+      if (Math.hypot(x + 0.5 - player.pos.x, y + 0.5 - player.pos.y, z + 0.5 - player.pos.z) > BOX_REACH + 4 || !isMusicBox(world.get(x, y, z))) continue;
+      const s = holderOf(x, y, z), d = s && docGet(s.doc);
+      if (!d || d.k !== 'r') continue;
+      seen.add(k);
+      if (boxPlayers.get(k)?.doc !== d) {
+        boxPlayers.set(k, new RollPlayer(d, true));
+        if (captions.on) captions.show(escapeHtml(`♪ A music box plays "${d.t || 'a tune'}"`), arrowTo(player.pos, player.yaw, x + 0.5, z + 0.5));
+      }
+    }
+    for (const k of [...boxPlayers.keys()]) if (!seen.has(k)) boxPlayers.delete(k);
+  }
+  for (const [k, rp] of boxPlayers) {
+    const [x, y, z] = k.split(',').map(Number);
+    const g = hearGain(x + 0.5, y + 0.5, z + 0.5, BOX_REACH), pan = hearPan(x + 0.5, z + 0.5);
+    rp.step(now, (inst, n) => tunes.play(inst, n, g * 0.8, pan));
+  }
+  if (rollPreview) { rollPreview.step(now, (inst, n) => tunes.play(inst, n, 0.8, 0)); if (rollPreview.done) rollPreview = null; }
+}
+const hearGain = (x, y, z, reach) => Math.max(0, Math.min(1, 1.15 - Math.hypot(x - player.pos.x, y - player.pos.y, z - player.pos.z) / reach));
+const hearPan = (x, z) => {
+  const dx = x - player.pos.x, dz = z - player.pos.z, d = Math.hypot(dx, dz) || 1;
+  return ((dx * Math.cos(player.yaw) - dz * Math.sin(player.yaw)) / d) * 0.7;
+};
+// a music roll in your hand: use it to hear the tune (and again to stop it)
+let rollPreview = null;
+function previewRoll(held) {
+  if (rollPreview) { rollPreview = null; toast('Stopped', 900); return; }
+  const d = docGet(held.doc);
+  if (!d) { toast('Fetching the tune…', 1200); return; }
+  rollPreview = new RollPlayer(d, false);
+  toast(escapeHtml(`♪ ${d.t || 'Untitled'}${d.a ? ` by ${d.a}` : ''} (${INSTRUMENT_NAMES[d.i]})`), 2500);
+}
+
+// ---- note blocks ----
+// The block underneath picks the instrument.
+function noteInstrument(x, y, z) {
+  const id = world.get(x, y - 1, z), d = BLOCKS[id];
+  if (!d || id === AIR) return 'harp';
+  if (id === CLAY || id === BK.CLAY_BRICKS || id === E2_TERRACOTTA) return 'marimba';
+  return { wood: 'bass', stone: 'drum', sand: 'drum', glass: 'chime', metal: 'bells', wool: 'flute', grass: 'harp', snow: 'chime' }[d.sound] ?? 'lute';
+}
+const NOTE_NAMES = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
+const noteName = (n) => `${NOTE_NAMES[n % 12]}${3 + Math.floor(n / 12)}`;
+const NOTE_BASE = 6; // a note block's lowest note: F♯3, two octaves up to F♯5
+function playNoteBlock(x, y, z, share = true) {
+  const id = world.get(x, y, z);
+  if (!isNoteBlock(id)) return;
+  if (world.get(x, y + 1, z) !== AIR && BLOCKS[world.get(x, y + 1, z)]?.solid) return; // (muffled)
+  const inst = noteInstrument(x, y, z), n = id - NOTE_BLOCK + NOTE_BASE;
+  heardNote(inst, n, x + 0.5, y + 0.5, z + 0.5);
+  if (share && net.live && activeSlot === MP_SLOT) net.send({ t: 'tune', p: [x + 0.5, y + 0.5, z + 0.5], i: inst, n });
+  notePuffs.push({ x: x + 0.5, y: y + 1.2, z: z + 0.5, n });
+}
+function heardNote(inst, n, x, y, z) {
+  const g = hearGain(x, y, z, 40);
+  if (g <= 0) return;
+  tunes.play(inst, n, g, hearPan(x, z));
+  if (captions.on) captions.show(`♪ ${INSTRUMENT_NAMES[inst] ?? 'Music'}`, arrowTo(player.pos, player.yaw, x, z));
+}
+function tuneNoteBlock(x, y, z, id) {
+  const k = (id - NOTE_BLOCK + 1) % NOTE_PITCHES;
+  world.setBlock(x, y, z, NOTE_BLOCK + k);
+  playNoteBlock(x, y, z);
+  toast(`♪ ${noteName(k + NOTE_BASE)} (${INSTRUMENT_NAMES[noteInstrument(x, y, z)]})`, 900);
+}
+const notesOn = new Set(); // note blocks with a signal on them (they play when it comes on)
+function noteSignal(x, y, z) {
+  const k = `${x},${y},${z}`, on = signalAt(x, y, z);
+  if (on && !notesOn.has(k)) playNoteBlock(x, y, z);
+  if (on) notesOn.add(k); else notesOn.delete(k);
+}
+function netTune(m) {
+  if (!worldReady || activeSlot !== MP_SLOT || !Array.isArray(m.p) || !INSTRUMENT_NAMES[m.i]) return;
+  heardNote(m.i, Math.max(0, Math.min(NOTE_SPAN - 1, m.n | 0)), m.p[0], m.p[1], m.p[2]);
+}
+// little notes that float up from a note block as it plays
+const notePuffs = [];
+const puffMat = new THREE.SpriteMaterial({ map: (() => { const c = document.createElement('canvas'); c.width = c.height = 32; const g = c.getContext('2d'); g.font = 'bold 28px system-ui'; g.fillStyle = '#fff'; g.textAlign = 'center'; g.fillText('♪', 16, 27); const t = new THREE.CanvasTexture(c); return t; })(), transparent: true, depthWrite: false });
+const puffs = [];
+function tickNotePuffs(dt) {
+  while (notePuffs.length) {
+    const p = notePuffs.shift();
+    const s = new THREE.Sprite(puffMat.clone());
+    s.material.color.setHSL((p.n / 24) % 1, 0.8, 0.6);
+    s.scale.set(0.4, 0.4, 1); s.position.set(p.x, p.y, p.z); s.userData.noShadow = true;
+    scene.add(s); puffs.push({ s, life: 1.2 });
+  }
+  for (let i = puffs.length - 1; i >= 0; i--) {
+    const p = puffs[i];
+    p.life -= dt; p.s.position.y += dt * 0.8; p.s.material.opacity = Math.max(0, p.life / 1.2);
+    if (p.life <= 0) { scene.remove(p.s); p.s.material.dispose(); puffs.splice(i, 1); }
+  }
+}
+
+// ---- playing an instrument ----
+// The keys on screen (and on the keyboard: three rows, low to high) play the notes of a scale over three octaves.
+const PLAY_SCALES = { major: [0, 2, 4, 5, 7, 9, 11], minor: [0, 2, 3, 5, 7, 8, 10], dorian: [0, 2, 3, 5, 7, 9, 10], mixolydian: [0, 2, 4, 5, 7, 9, 10] };
+const PLAY_ROWS = [['KeyQ', 'KeyW', 'KeyE', 'KeyR', 'KeyT', 'KeyY', 'KeyU'], ['KeyA', 'KeyS', 'KeyD', 'KeyF', 'KeyG', 'KeyH', 'KeyJ'], ['KeyZ', 'KeyX', 'KeyC', 'KeyV', 'KeyB', 'KeyN', 'KeyM']];
+let playing = null; // { inst, rec: { start, notes } | null }
+const playNoteOf = (deg) => Math.min(NOTE_SPAN - 1, 12 * Math.floor(deg / 7) + (PLAY_SCALES[$('play-scale').value] ?? PLAY_SCALES.major)[deg % 7]);
+function openPlay(inst) {
+  if (playing) { closePlay(); return; }
+  playing = { inst, rec: null };
+  controls.reset(); document.exitPointerLock?.();
+  $('play-name').textContent = INSTRUMENT_NAMES[inst];
+  $('play').classList.remove('hidden');
+  $('play-save').classList.add('hidden');
+  renderPlayKeys(); renderPlay();
+}
+function closePlay() {
+  if (!playing) return;
+  if (playing.rec?.notes.length && $('play-save').classList.contains('hidden')) { stopRecording(); return; } // (ask what to do with it first)
+  playing = null;
+  $('play').classList.add('hidden');
+}
+function renderPlayKeys() {
+  const box = $('play-keys');
+  box.textContent = '';
+  PLAY_ROWS.forEach((row, r) => {
+    const line = document.createElement('div'); line.className = 'play-row';
+    row.forEach((code, i) => {
+      const deg = (2 - r) * 7 + i, b = document.createElement('button');
+      b.className = 'play-key'; b.dataset.deg = deg;
+      b.innerHTML = `<b>${noteName(playNoteOf(deg)).replace(/\d$/, '')}</b><small>${code.slice(3)}</small>`;
+      b.addEventListener('pointerdown', (e) => { e.preventDefault(); playKey(deg); });
+      line.append(b);
+    });
+    box.append(line);
+  });
+}
+function renderPlay() {
+  if (!playing) return;
+  const rec = playing.rec, hasRoll = creative || inventory.count(BLANK_ROLL) > 0;
+  const b = $('play-rec');
+  b.textContent = rec ? '■ Stop' : '● Record';
+  b.disabled = !rec && !hasRoll;
+  b.title = hasRoll ? '' : 'Carry a blank music roll to record';
+  $('play-status').textContent = rec ? (rec.notes.length ? `Recording: ${rec.notes.length} note${rec.notes.length === 1 ? '' : 's'}` : 'Recording: play to start') : hasRoll ? '' : 'Carry a blank music roll to record';
+}
+function playKey(deg) {
+  if (!playing) return;
+  const n = playNoteOf(deg);
+  tunes.play(playing.inst, n, 1, 0);
+  if (net.live && activeSlot === MP_SLOT) net.send({ t: 'tune', p: [player.pos.x, player.pos.y + 1.5, player.pos.z], i: playing.inst, n });
+  swingArm();
+  const k = $('play-keys').querySelector(`[data-deg="${deg}"]`);
+  if (k) { k.classList.add('down'); setTimeout(() => k.classList.remove('down'), 140); }
+  const rec = playing.rec;
+  if (rec) {
+    const now = performance.now();
+    if (rec.start === null) rec.start = now;
+    const t = Math.round((now - rec.start) / 10);
+    if (t > MAX_TIME || rec.notes.length >= MAX_NOTES) { stopRecording(); toast('That\'s as long as a roll can hold', 2000); return; }
+    rec.notes.push([t, n]);
+    renderPlay();
+  }
+}
+function stopRecording() {
+  const rec = playing?.rec;
+  if (!rec) return;
+  if (!rec.notes.length) { playing.rec = null; renderPlay(); return; }
+  $('play-save').classList.remove('hidden');
+  $('play-title').value = '';
+  setTimeout(() => $('play-title').focus(), 0);
+  renderPlay();
+}
+function keepRecording() {
+  const rec = playing?.rec;
+  if (!rec?.notes.length) return;
+  if (!creative && inventory.count(BLANK_ROLL) < 1) { toast('You need a blank music roll to keep it', 2000); return; }
+  const h = docPut({ k: 'r', t: $('play-title').value.trim() || 'Untitled', a: myName(), i: playing.inst, n: rec.notes });
+  if (!h) return;
+  if (!creative) inventory.remove(BLANK_ROLL, 1);
+  inventory.addItem({ id: MUSIC_ROLL, count: 1, doc: h });
+  achieve('composer');
+  toast(escapeHtml(`Your tune is on a music roll: "${docs.get(h).t}"`), 2200);
+  playing.rec = null;
+  $('play-save').classList.add('hidden');
+  renderPlay();
+}
+$('play-rec').addEventListener('click', () => {
+  if (!playing) return;
+  if (playing.rec) stopRecording();
+  else if (creative || inventory.count(BLANK_ROLL) > 0) { playing.rec = { start: null, notes: [] }; $('play-save').classList.add('hidden'); renderPlay(); }
+});
+$('play-keep').addEventListener('click', keepRecording);
+$('play-discard').addEventListener('click', () => { if (playing) { playing.rec = null; $('play-save').classList.add('hidden'); renderPlay(); } });
+$('play-close').addEventListener('click', () => { if (playing) { playing.rec = null; closePlay(); } });
+$('play-scale').addEventListener('change', () => { renderPlayKeys(); $('play-scale').blur(); });
+$('play-title').addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') keepRecording(); });
+// while playing, the letter keys are the instrument's (and Escape puts it down)
+window.addEventListener('keydown', (e) => {
+  if (!playing || e.target?.tagName === 'INPUT' || e.target?.tagName === 'SELECT' || e.target?.tagName === 'TEXTAREA') return;
+  if (e.code === 'Escape') { e.preventDefault(); e.stopPropagation(); playing.rec = null; closePlay(); return; }
+  for (let r = 0; r < 3; r++) {
+    const i = PLAY_ROWS[r].indexOf(e.code);
+    if (i < 0) continue;
+    e.preventDefault(); e.stopPropagation();
+    if (!e.repeat) playKey((2 - r) * 7 + i);
+    return;
+  }
+}, true);
 
 // ---------- v29 B: music ----------
 // What the music should sound like here and now (see music.js).
@@ -10487,6 +10926,7 @@ function stepGame(now, dt) {
     tickProgress(dt);
     tickEffects(dt);
     captions.update(dt);
+    tickMusicBoxes(dt); tickNotePuffs(dt);
     tickBoss(dt);
     tickFinale(dt);
     tickSettlement(dt); tickIsles(dt);
@@ -10643,7 +11083,7 @@ window.minicraft = {
   get riding() { return riding; }, explode, lightFuse, fuses, clockTime, compassText, place, editSign, closeSign, openInventory, closeInventory, chestMove, lamps, tickLamps, sleepUntilMorning, stations, openStation, closeStation,
   get caneToday() { return caneToday; }, get creative() { return creative; }, set creative(v) { creative = v; applyCreative(); }, toggleFly, wand, useWand, get achieved() { return achieved; }, achieve, worldMap, openMap, closeMap, openGuide, switchSlot, store, saveGame, renderWorlds, openWorlds, exportSlot, get target() { return target; }, set target(v) { target = v; }, applyKeys, renderKeys, camera, get controls() { return controls; }, loose, throwHeld, get waypoints() { return waypoints; }, toggleWaypoint, sortSlots, quickStack, dropMeteor, get meteors() { return meteors; }, weather, openTrade, closeTrade, mountMob, dismount, get ridingMob() { return ridingMob; }, effects, armourWear, useAnvil, rollLoot, settings,
   get skills() { return skills; }, set skills(v) { skills = loadSkills(v); skillsChanged(); }, train, skillPerk, openSkills, closeSkills, get reach() { return REACH; },
-  get bedSpawn() { return bedSpawn; }, fertilise, openJournal, closeJournal, get packs() { return packs; }, radiationAt, vehicles, boardVehicle, leaveVehicle, get boarded() { return boarded; }, get seated() { return seated; }, crows, onInvSlot, onStationSlot, quickMoveInv, quickMoveStation, usedIn, itemTipHTML, critters, tickPets, sealife, useRecordPlayer, recordNear, useStand, undoEdit, undoStack, get catGiftDay() { return catGiftDay; }, get villageGrowth() { return villageGrowth; }, notePlanting, tickPuzzles, airPumpNear, useStable, stableNear, horseLabel, logistics, openLogistics, closeLogistics, placeOrder, get lpOpen() { return lpOpen; }, music, musicMood, get guideDone() { return guideDone; }, get guideClaimed() { return guideClaimed; }, tickGuidebook, openGuidebook, closeGuidebook, claimGoal, goalMet, fineChance, fineHarvest, showProduce, foodContest, specialTrades, trainerTrades, readSkillBook, get quests() { return quests; }, get visited() { return visited; }, readSignpost, postSpots, wagonSpots, tickTavern, tavernName, tavernSpots, oldVillagePlots, innPlots, pavilion, openTavern, closeTavern, standRound, rentRoom, rumourPlaces, get rumours() { return rumours; }, get tale() { return tale; }, set tale(t) { tale = t; }, get talesDone() { return talesDone; }, tickTale, renderTavern, get tavernAt() { return tavernAt; }, tickRoadside, bigWagonSpots, bigWagonFits, bigWagonCells, teams, openWagon, closeWagon, travelTo, get ambush() { return ambush; }, set nextRoadEvent(e) { nextRoadEvent = e; }, tickAmbush, hearRumour, bountyOffers, passTime, villagesAround, villageQuests, acceptQuest, finishQuest, questKill, tickQuests, openQuests, closeQuests, renderQuestLog, catchAt, stockStable, tickStables, mangers, openSaddlebags, honeyAt, apiculture, scoopHive, beeEnv, fitUpgrade, piles, lightCharcoalPile, tickPiles, searchChests, takeFromChest, markChest, get chestMark() { return chestMark; }, enterPhotoMode, exitPhotoMode, snapPhoto, get photoMode() { return photoMode; }, photoCam, get lastPhoto() { return lastPhoto; }, tickStalactites, loosenStalactite, fallingRocks, shaking, workLock, findLock, tickLocks, openGates, lockJobs, hangRopeLadder, layBridge, rollUpRope, fireworks, ringBell, requestFor, festivalToday, repOf, addRep, tradeCost, tickFestival, villageEntry, hearths, tickHearths, feedHearth, chimneyTop, smoke, renderPins, togglePin, lightning, igniteAt, fires, tickFires, tickStorm, growVillage, buildVillageHouse, startSite, fillBeds, roadEndPlots, siteColumnOk, stallPrice, tickStalls, tickVillages, set catGiftDay(v) { catGiftDay = v; }, get places() { return places; }, get treasures() { return treasures; }, readTreasureMap, tickTreasure, beams, tickBeams, beaconSpots: () => beaconSpots, mistNow, tickSnow, tickExplore, sitOn, standUp, useDisplay, zips, linkZip, startZip, get zipping() { return zipping; }, burnCoal, get health() { return health; }, set health(v) { health = v; }, paintings, screens, tuneMonitor, tiltCamera, placeSwitchRail, signalAt, ailments, armourEnch, openAltar, lairNear, useBed, eat, drinkTea,
+  get bedSpawn() { return bedSpawn; }, fertilise, openJournal, closeJournal, get packs() { return packs; }, radiationAt, vehicles, boardVehicle, leaveVehicle, get boarded() { return boarded; }, get seated() { return seated; }, crows, onInvSlot, onStationSlot, quickMoveInv, quickMoveStation, usedIn, itemTipHTML, critters, tickPets, sealife, useRecordPlayer, recordNear, docs, docGet, docPut, openBookEdit, openBookRead, closeBook, signBook, takeLecternBook, openPlay, closePlay, playKey, keepRecording, stopRecording, get playing() { return playing; }, get bookView() { return bookView; }, tuneNoteBlock, noteInstrument, useLectern, usePress, useMusicBox, holderOf, boxPlayers, tunes, LORE_KEYS, useStand, undoEdit, undoStack, get catGiftDay() { return catGiftDay; }, get villageGrowth() { return villageGrowth; }, notePlanting, tickPuzzles, airPumpNear, useStable, stableNear, horseLabel, logistics, openLogistics, closeLogistics, placeOrder, get lpOpen() { return lpOpen; }, music, musicMood, get guideDone() { return guideDone; }, get guideClaimed() { return guideClaimed; }, tickGuidebook, openGuidebook, closeGuidebook, claimGoal, goalMet, fineChance, fineHarvest, showProduce, foodContest, specialTrades, trainerTrades, readSkillBook, get quests() { return quests; }, get visited() { return visited; }, readSignpost, postSpots, wagonSpots, tickTavern, tavernName, tavernSpots, oldVillagePlots, innPlots, pavilion, openTavern, closeTavern, standRound, rentRoom, rumourPlaces, get rumours() { return rumours; }, get tale() { return tale; }, set tale(t) { tale = t; }, get talesDone() { return talesDone; }, tickTale, renderTavern, get tavernAt() { return tavernAt; }, tickRoadside, bigWagonSpots, bigWagonFits, bigWagonCells, teams, openWagon, closeWagon, travelTo, get ambush() { return ambush; }, set nextRoadEvent(e) { nextRoadEvent = e; }, tickAmbush, hearRumour, bountyOffers, passTime, villagesAround, villageQuests, acceptQuest, finishQuest, questKill, tickQuests, openQuests, closeQuests, renderQuestLog, catchAt, stockStable, tickStables, mangers, openSaddlebags, honeyAt, apiculture, scoopHive, beeEnv, fitUpgrade, piles, lightCharcoalPile, tickPiles, searchChests, takeFromChest, markChest, get chestMark() { return chestMark; }, enterPhotoMode, exitPhotoMode, snapPhoto, get photoMode() { return photoMode; }, photoCam, get lastPhoto() { return lastPhoto; }, tickStalactites, loosenStalactite, fallingRocks, shaking, workLock, findLock, tickLocks, openGates, lockJobs, hangRopeLadder, layBridge, rollUpRope, fireworks, ringBell, requestFor, festivalToday, repOf, addRep, tradeCost, tickFestival, villageEntry, hearths, tickHearths, feedHearth, chimneyTop, smoke, renderPins, togglePin, lightning, igniteAt, fires, tickFires, tickStorm, growVillage, buildVillageHouse, startSite, fillBeds, roadEndPlots, siteColumnOk, stallPrice, tickStalls, tickVillages, set catGiftDay(v) { catGiftDay = v; }, get places() { return places; }, get treasures() { return treasures; }, readTreasureMap, tickTreasure, beams, tickBeams, beaconSpots: () => beaconSpots, mistNow, tickSnow, tickExplore, sitOn, standUp, useDisplay, zips, linkZip, startZip, get zipping() { return zipping; }, burnCoal, get health() { return health; }, set health(v) { health = v; }, paintings, screens, tuneMonitor, tiltCamera, placeSwitchRail, signalAt, ailments, armourEnch, openAltar, lairNear, useBed, eat, drinkTea,
 };
 
 // ---------- v31: catching bees ----------

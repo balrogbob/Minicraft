@@ -164,6 +164,7 @@ export class ItemDrops {
       if (s.wear > 0) stack.wear = s.wear;
       if (Array.isArray(s.ench) && s.ench.length) stack.ench = s.ench.filter((k) => typeof k === 'string');
       if (s.pack > 0) stack.pack = Math.floor(s.pack);
+      if (typeof s.doc === 'string' && /^[0-9a-f]{16}$/.test(s.doc)) stack.doc = s.doc; // (E2: a book or roll)
       const it = this.spawn(stack, { x, y, z });
       if (it) it.age = Math.max(0, +age || 0);
     }
