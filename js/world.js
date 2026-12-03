@@ -6,7 +6,7 @@ import {
   PUMPKIN, isWheat, WATER_FLOW, WATER_FALL, WATER_WHEEL, isWaterId, isFlowing, waterLevel, LAVA, OBSIDIAN, COBBLE, FLOWERS, isFlower, isWetId,
   COLORS, STAINED_GLASS, STAINED_PANE,
 } from './blocks.js';
-import { PALM_SAPLING, PALM_FRONDS, PALM_CROWN, SAND, STONE } from './blocks.js';
+import { PALM_SAPLING, PALM_FRONDS, PALM_CROWN, SAND, STONE, EXTRA_BLOCKS, plainBlock } from './blocks.js';
 
 // Water wheels let water run through their cell (and over them); see waterAt().
 const isWheel = (id) => id === WATER_WHEEL || id === WATER_WHEEL + 1;
@@ -108,6 +108,7 @@ class MeshPool {
       for (let i = 0; i < MESH_WORKERS; i++) {
         const w = new Worker(new URL('./mesh-worker.js', import.meta.url), { type: 'module' });
         w.onmessage = (e) => { this.busy[i]--; this.onDone(e.data); };
+        if (EXTRA_BLOCKS.length) w.postMessage({ blocks: EXTRA_BLOCKS.map((id) => [id, plainBlock(id)]) }); // (E8: mods' blocks)
         w.onerror = (e) => { e.preventDefault?.(); this.fail(new Error(`mesh worker: ${e.message || 'failed to start'}`)); };
         this.workers.push(w); this.busy.push(0);
       }
