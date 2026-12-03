@@ -392,6 +392,9 @@ body.cb .recipe .ing.missing { text-decoration: underline wavy; }
 #btn-down { position: absolute; right: max(28px, env(safe-area-inset-right)); bottom: calc(var(--slot) + 124px); }
 #btn-fly { position: absolute; right: max(108px, calc(env(safe-area-inset-right) + 80px)); bottom: calc(var(--slot) + 44px); font-size: 26px; }
 #btn-fly.on { background: #f0c838; }
+/* (E5) dodge: where the fly button sits in creative; only shown while a creature hunts you close by */
+#btn-dodge { position: absolute; right: max(108px, calc(env(safe-area-inset-right) + 80px)); bottom: calc(var(--slot) + 44px); font-size: 26px; }
+.slot .loaded { position: absolute; left: 6%; top: 2%; font-size: 11px; color: #f4e2a0; text-shadow: 0 0 2px #000, 0 0 2px #000; pointer-events: none; }
 #btn-undo { position: absolute; right: max(108px, calc(env(safe-area-inset-right) + 80px)); bottom: calc(var(--slot) + 124px); font-size: 26px; }
 .btn.round.hidden { display: none; }
 

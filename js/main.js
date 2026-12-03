@@ -96,6 +96,7 @@ import { cleanDoc, hashDoc, docProp, cleanDraft, LORE_DOCS, INSTRUMENT_NAMES, MA
 import { Tunes, RollPlayer } from './tunes.js';
 import { BANNER, BANNER_STAND, BANNER_WALL, FLAG, FLAGPOLE, LOOM, isBannerBlock } from './blocks.js';
 import { WAYGATE, WAYSTONE_SHARD, PORTAL_KEY } from './blocks.js';
+import { IRON_SPEAR, CROSSBOW, isSpear } from './blocks.js';
 import { cleanPat, patProp, parsePat, makePat, drawBanner, describePat, PATTERNS, MAX_LAYERS } from './heraldry.js';
 
 // v2 = the 16k x 16k streaming world (player state here, edited chunks in IndexedDB).
@@ -458,9 +459,17 @@ const WEAPON_DAMAGE = { [WOOD_SHOVEL]: 3, [STONE_SHOVEL]: 4, [WOOD_PICK]: 3, [ST
 let lastSwing = 0; // time of the last swing at a creature (a short pause between swings, in real time)
 let miredUntil = 0; // (gaps A) slowed by a bog lurker's mud until then (performance.now())
 
-// A creature's hit knocks you back away from it.
-mobs.onHurtPlayer = (amount, cause, from, kind) => {
+// A creature's hit knocks you back away from it. (E5) A dodge is untouchable for a moment; a swing just before a
+// blow lands (with a sword, spear or axe, facing it) parries it and leaves the creature reeling. A charge can't be
+// parried (step aside), and knocks you a long way.
+mobs.onHurtPlayer = (amount, cause, from, kind, m, how = {}) => {
   if (dead) return;
+  if (dodging()) { toast('Dodged!', 500); return; }
+  if (m && !how.charge && parried(from)) {
+    mobs.daze(m, PARRY_DAZE);
+    sound.place('stone'); toast('Parried!', 700); achieve('parry');
+    return;
+  }
   if (SPECIES[kind]?.poisons && !shieldBlocks(from, 0)) {
     poisoned = Math.max(poisoned, SPECIES[kind].poisons);
     toast(SPECIES[kind].poisonText ?? 'The spider\'s bite poisoned you!', 1800);
@@ -468,12 +477,14 @@ mobs.onHurtPlayer = (amount, cause, from, kind) => {
   }
   if (SPECIES[kind]?.mires && !shieldBlocks(from, 0)) { miredUntil = performance.now() + SPECIES[kind].mires * 1000; toast('The bog lurker\'s mud clings to your legs!', 1600); } // (gaps A)
   const dx = player.pos.x - from.x, dz = player.pos.z - from.z, len = Math.hypot(dx, dz) || 1;
-  player.kx = (dx / len) * 7; player.kz = (dz / len) * 7;
-  if (player.onGround) player.vel.y = 4.5;
+  const knock = how.charge ? 13 : 7;
+  player.kx = (dx / len) * knock; player.kz = (dz / len) * knock;
+  if (player.onGround) player.vel.y = how.charge ? 6.5 : 4.5;
   if (shieldBlocks(from, amount)) return;
   if (SPECIES[kind]?.deep && inventory.count(BK.DEEPWARD_CHARM) > 0) amount *= 0.5; // (next Cb2: the Deepward Charm)
   damage(armoured(amount), cause);
 };
+mobs.onBonk = () => achieve('bonk'); // (E5) a hornback charged into a wall
 mobs.onShoot = (origin, dir, dmg, kind) => { const a = arrows.shootThorn(origin, dir, dmg); if (a) a.from = kind; };
 
 function giveDrops(drops) {
@@ -1159,7 +1170,7 @@ function slotHTML(s) {
     const left = Math.max(0, 1 - s.wear / (maxWear(s.id) || chargeCap(s.id))); // (or, for battery-powered things, the charge left)
     bar = `<span class="wear"><i style="--w:${Math.round(left * 100)}%;--wc:hsl(${Math.round(settings.cbUi ? 30 + left * 180 : left * 120)},70%,${settings.cbUi ? Math.round(62 - left * 22) : 45}%)"></i></span>`;
   }
-  return `<img src="${s.pat ? bannerIcon(s.pat) : icons[s.id]}" alt=""${s.ench?.length ? ' class="enchanted"' : ''}><span class="count">${s.count > 1 ? s.count : ''}</span>${bar}`;
+  return `<img src="${s.pat ? bannerIcon(s.pat) : icons[s.id]}" alt=""${s.ench?.length ? ' class="enchanted"' : ''}><span class="count">${s.count > 1 ? s.count : ''}</span>${bar}${s.loaded ? '<span class="loaded" title="Loaded">➶</span>' : ''}`;
 }
 
 const hotbarEls = [];
@@ -2474,13 +2485,14 @@ function hitMob() {
     // fight a night creature: damage depends on what's in your hand
     const now = performance.now();
     if (now - lastSwing < (isSword(inventory.heldId()) ? 300 : 450) * (1 - skillPerk('melee', 'swing'))) return; // swords swing quicker
-    lastSwing = now;
+    lastSwing = now; parryAt = now;
     swingArm();
     const held = inventory.held(), m = targetMob.mob;
     const dmg = ((WEAPON_DAMAGE[inventory.heldId()] ?? ITEMS[inventory.heldId()]?.tool?.damage ?? 2) + (hasEnch(held, 'keen') ? 3 : 0)) * (1 + skillPerk('melee', 'meleeDmg'));
     if (hasEnch(held, 'flame') && !m.spec.burns) m.burning = 4;
     const wasDying = !!m.dying;
     giveDrops(mobs.hurt(m, dmg, player.pos));
+    if (mobs.blocked) { toast(`It hides behind its slab: get round its side, or parry its swing`, 1500); wearOutHeld(1); return; }
     if (!wasDying) foughtSkill('melee', m, dmg);
     wearOutHeld(1);
     return;
@@ -4870,6 +4882,7 @@ function placeInner() {
   if (isRod(held?.id)) { useRod(held.id); return; }
   // with the bow in hand a tap always shoots (a quick, short shot), whatever you're looking at
   if (held?.id === BOW) { shootArrow(Math.max(0.25, Math.min(1, bowCharge / FULL_DRAW))); bowCharge = 0; return; }
+  if (held?.id === CROSSBOW) { if (held.loaded) fireCrossbow(); else toast('Hold to wind the crossbow (it takes an arrow)', 1600); return; }
   if (riding) { getOutOfCart(); return; }
   if (ridingMob) { dismount(); return; }
   if (boarded) { leaveVehicle(); return; }
@@ -5617,6 +5630,7 @@ function updateBreaking(dt) {
     return;
   }
   if (bowCharge) { bowCharge = 0; $('charge').classList.remove('show'); }
+  if (updateSpearAndCrossbow(dt)) { crack.visible = false; breakState.key = ''; breakState.progress = 0; return; }
   // the rod is for fishing, not digging: holding it does nothing
   if (isRod(inventory.heldId())) { crack.visible = false; breakState.key = ''; breakState.progress = 0; return; }
   // holding on an animal taps it again every half second instead of breaking blocks. The first
@@ -6681,6 +6695,7 @@ downBtn.addEventListener('touchcancel', setDown(false), { passive: false });
 downBtn.addEventListener('mousedown', setDown(true));
 downBtn.addEventListener('mouseup', setDown(false));
 $('btn-fly').addEventListener('click', () => toggleFly());
+$('btn-dodge').addEventListener('pointerdown', (e) => { e.preventDefault(); dodge(); }); // (E5)
 $('btn-undo').addEventListener('click', () => undoEdit());
 $('map').addEventListener('click', () => { if (!paused) openMap(); });
 
@@ -6711,7 +6726,8 @@ controls = null;
     toggleQuests: () => ($('quests').classList.contains('hidden') ? openQuests() : closeQuests()),
     toggleFly,
     throwItem: (all) => !photoMode && throwHeld(all),
-    quickHold: () => inventory.heldId() === BOW,
+    quickHold: () => inventory.heldId() === BOW || inventory.heldId() === CROSSBOW || isSpear(inventory.heldId()),
+    dodge: () => dodge(),
     onToggle: () => renderToggles(),
     isPaused: () => paused,
     toggleMenu: () => { if ($('menu').classList.contains('hidden')) { if (!paused) $('btn-menu').click(); } else $('btn-close-menu').click(); },
@@ -6773,12 +6789,13 @@ function applyCreative() {
   }
 }
 function toggleFly() {
-  if (!creative || riding || ridingMob || photoMode) return;
+  if (!creative || riding || ridingMob || photoMode) return creative; // (in creative the key is taken, even when it can't fly now)
   player.flying = !player.flying;
   player.vel.y = 0;
   fallTop = null;
   applyCreative();
   toast(player.flying ? 'Flying: jump to rise, Shift (or ⤓) to sink' : 'Flying off', 1500);
+  return true;
 }
 
 // The palette: every block and item, built once and filtered by the recipe search box.
@@ -7881,6 +7898,113 @@ function tickGateArrive(dt) {
 $('btn-close-gates').addEventListener('click', closeGatePanel);
 $('gates').addEventListener('click', (e) => { if (e.target.id === 'gates') closeGatePanel(); });
 $('gate-name').addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape' || e.key === 'Enter') closeGatePanel(); });
+
+// ---------- (E5) combat depth ----------
+// Dodge: a quick hop the way you're walking (or back), untouchable for a moment. Parry: swing at a creature (with a
+// sword, spear or axe, facing it) just before its blow lands, and it's turned aside and the creature left reeling.
+// Spears jab from further off, or are thrown (hold to draw back); a crossbow is wound once and shoots when you like.
+const DODGE_SECS = 0.4, DODGE_COOLDOWN = 1000, DODGE_PUSH = 15;
+const PARRY_MS = 320, PARRY_DAZE = 1.8;
+const SPEAR_DRAW = 0.8, SPEAR_REACH = 2, BOLT_DAMAGE = 11, WIND_SECS = 1.25;
+let dodgeUntil = 0, dodgeReady = 0, parryAt = 0;
+let spearCharge = 0, windCharge = 0, crossWait = false, dodgeShown = 0;
+const dodging = () => performance.now() < dodgeUntil;
+function dodge() {
+  const now = performance.now();
+  if (paused || dead || photoMode || player.flying || riding || ridingMob || boarded || zipping || player.gliding || now < dodgeReady) return false;
+  if (!player.onGround && !player.inWater) return false;
+  let mx = controls.moveX, mz = controls.moveZ;
+  if (Math.hypot(mx, mz) < 0.2) { mx = 0; mz = -1; } // (standing still: hop back)
+  const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw), rx = Math.cos(player.yaw), rz = -Math.sin(player.yaw);
+  let wx = fx * mz + rx * mx, wz = fz * mz + rz * mx;
+  const l = Math.hypot(wx, wz) || 1; wx /= l; wz /= l;
+  const push = DODGE_PUSH * (player.inWater ? 0.5 : 1);
+  player.kx = wx * push; player.kz = wz * push;
+  if (player.onGround) player.vel.y = Math.max(player.vel.y, 3);
+  dodgeUntil = now + DODGE_SECS * 1000; dodgeReady = now + DODGE_COOLDOWN;
+  hunger = Math.max(0, hunger - 0.05);
+  sound.swish();
+  return true;
+}
+// Was a creature's blow (from `from`) parried? A swing at a creature only just now, with a weapon, facing the blow.
+function parried(from) {
+  if (performance.now() - parryAt > PARRY_MS || !from) return false;
+  if (!['sword', 'spear', 'axe'].includes(ITEMS[inventory.heldId()]?.tool?.type)) return false;
+  const look = player.lookDir(), dx = from.x - player.pos.x, dz = from.z - player.pos.z;
+  return (dx * look.x + dz * look.z) / ((Math.hypot(dx, dz) || 1) * (Math.hypot(look.x, look.z) || 1)) > 0.35;
+}
+// The touch button to dodge shows while a creature is hunting you close by (outside creative).
+function tickDodgeButton(dt) {
+  if ((dodgeShown -= dt) > 0) return;
+  dodgeShown = 0.3;
+  const near = !creative && !dead && mobs.mobs.some((m) => m.spec.hostile && !m.dying && m.hunting && m.pos.distanceToSquared(player.pos) < 256);
+  $('btn-dodge').classList.toggle('hidden', !near);
+}
+
+// Holding with a spear draws it back (let go to throw; a short press just jabs); holding with a crossbow winds it.
+// true while one of them is in hand (so nothing else happens with a held press).
+function updateSpearAndCrossbow(dt) {
+  const held = inventory.held(), id = held?.id ?? 0;
+  const show = (k) => { $('charge').style.setProperty('--charge', String(k)); $('charge').classList.toggle('show', k > 0); };
+  if (isSpear(id)) {
+    if (controls.breaking) spearCharge = Math.min(SPEAR_DRAW, spearCharge + dt);
+    else if (spearCharge > 0) {
+      if (spearCharge >= 0.2) throwSpear(spearCharge / SPEAR_DRAW);
+      else if (targetMob) hitMob();
+      spearCharge = 0;
+    }
+    show(spearCharge >= 0.2 ? spearCharge / SPEAR_DRAW : 0);
+    return true;
+  }
+  if (id === CROSSBOW) {
+    if (!controls.breaking) { crossWait = false; windCharge = 0; } else if (held.loaded) { if (!crossWait) { fireCrossbow(); crossWait = true; } } else if (!crossWait) {
+      windCharge += dt * (1 + skillPerk('ranged', 'draw'));
+      if (windCharge >= WIND_SECS) { windCharge = 0; crossWait = true; loadCrossbow(held); }
+    }
+    show(windCharge / WIND_SECS);
+    return true;
+  }
+  if (spearCharge || windCharge) { spearCharge = windCharge = 0; show(0); }
+  return false;
+}
+function throwSpear(power) {
+  const s = inventory.held();
+  if (!s || !isSpear(s.id)) return;
+  swingArm();
+  const item = { ...s, count: 1 };
+  if (!creative && settings.wear && !(hasEnch(s, 'sturdy') && Math.random() < 0.5)) item.wear = (item.wear ?? 0) + 1;
+  if (item.wear >= maxWear(item.id)) { toast(`Your ${itemName(s.id).toLowerCase()} broke as you threw it!`, 1800); item.broken = true; }
+  if (!creative) { inventory.slots[inventory.selected] = null; inventory.refill(s.id); inventory.onChange(); }
+  if (item.broken) { sound.breakBlock('stone'); return; }
+  arrows.throwSpear(player.eye, player.lookDir(), power, item, item.id === IRON_SPEAR);
+  parryAt = 0;
+}
+const spearThrowDamage = (a) => Math.round((ITEMS[a.spear.id]?.throwDmg ?? 6) * (0.45 + 0.55 * a.power)) + (hasEnch(a.spear, 'keen') ? 3 : 0);
+// A thrown spear that hit something, or lay too long, drops where it is (shared in multiplayer: it's yours).
+function dropSpear(a) {
+  if (creative) return; // (in creative you kept it)
+  net.capture++;
+  try { loose.spawn({ ...a.spear, count: 1 }, { x: a.pos.x, y: a.pos.y, z: a.pos.z }, { x: 0, y: 1.5, z: 0 }, 0.2); } finally { net.capture--; }
+}
+// Winding takes an arrow (a silver one first); the crossbow stays loaded (even put away) until you shoot.
+function loadCrossbow(s) {
+  const silver = inventory.count(SILVER_ARROW) > 0;
+  if (!silver && inventory.count(ARROW) <= 0) { toast('You need arrows'); return; }
+  if (!(Math.random() < skillPerk('ranged', 'saveArrow'))) inventory.remove(silver ? SILVER_ARROW : ARROW, 1); // (Fletcher)
+  s.loaded = silver ? 2 : 1;
+  inventory.onChange();
+  sound.click();
+  toast(silver ? 'Loaded with a silver arrow' : 'Loaded', 800);
+}
+function fireCrossbow() {
+  const s = inventory.held();
+  if (!s?.loaded) return;
+  const silver = s.loaded === 2;
+  delete s.loaded;
+  arrows.shootBolt(player.eye, player.lookDir(), silver);
+  wearOutHeld(1);
+  inventory.onChange();
+}
 
 // ---------- v29 B: music ----------
 // What the music should sound like here and now (see music.js).
@@ -11248,7 +11372,7 @@ function stepGame(now, dt) {
     world.tickPlants(dt);
     world.tickLeaves(dt);
     tickLamps(dt);
-    tickExplore(dt); tickTreasure(dt); tickQuests(dt); tickGateArrive(dt); tickAmbush(dt); tickTeams(dt); tickLocks(dt); tickPiles(dt); tickStables(dt); tickStalactites(dt); tickSnow(dt); tickVillages(dt); tickStorm(dt); tickFires(dt); tickPuzzles(dt); tickHearths(dt);
+    tickExplore(dt); tickTreasure(dt); tickQuests(dt); tickGateArrive(dt); tickDodgeButton(dt); tickAmbush(dt); tickTeams(dt); tickLocks(dt); tickPiles(dt); tickStables(dt); tickStalactites(dt); tickSnow(dt); tickVillages(dt); tickStorm(dt); tickFires(dt); tickPuzzles(dt); tickHearths(dt);
     crows.update(dt, world, player.pos, {
       day: lightUniforms.uDay.value,
       eat: (x, y, z) => world.setBlock(x, y, z, WHEAT_3 - 2), // back to green shoots
@@ -11294,20 +11418,25 @@ function stepGame(now, dt) {
       world, mobs, player, light: { day: lightUniforms.uDay.value, flicker: lightUniforms.uFlicker.value, ambient: lightUniforms.uAmbient.value },
       // arrows bump animals, and hurt creatures more the further the bow was drawn
       onHitMob: (m, arrow, from) => {
+        if (arrow.spear) dropSpear(arrow);
         if (m.spec.hostile) {
-          const dmg = Math.round(2 + 6 * arrow.power) * (arrow.silver ? 2 : 1) * (1 + skillPerk('ranged', 'arrowDmg')), wasDying = !!m.dying;
-          giveDrops(mobs.hurt(m, dmg, from));
-          if (!wasDying) foughtSkill('ranged', m, dmg);
+          const base = arrow.spear ? spearThrowDamage(arrow) : arrow.bolt ? BOLT_DAMAGE : Math.round(2 + 6 * arrow.power);
+          const dmg = base * (arrow.silver ? 2 : 1) * (1 + skillPerk(arrow.spear ? 'melee' : 'ranged', arrow.spear ? 'meleeDmg' : 'arrowDmg')), wasDying = !!m.dying;
+          if (arrow.spear && hasEnch(arrow.spear, 'flame') && !m.spec.burns) m.burning = 4;
+          giveDrops(mobs.hurt(m, dmg, from, false, { pierce: !!arrow.bolt }));
+          if (mobs.blocked) toast(`The ${SPECIES[m.kind].name?.toLowerCase() ?? m.kind}'s slab turns it aside`, 1200);
+          else if (!wasDying) foughtSkill(arrow.spear ? 'melee' : 'ranged', m, dmg);
         }
         else mobs.bump(m, from);
       },
+      onSpearLost: (a) => dropSpear(a),
       onHitPlayer: (dmg, from, a) => {
-        if (dead || shieldBlocks(from, dmg)) return;
+        if (dead || dodging() || shieldBlocks(from, dmg)) return;
         damage(armoured(dmg), a?.from && SPECIES[a.from] ? SPECIES[a.from].cause : a?.trap ? 'A dart trap got you.' : 'A thornspitter shot you full of thorns.');
         if (SPECIES[a?.from]?.shot === 'frost' && !guarded('chill')) { ailments.chill = Math.min(1.5, ailments.chill + 0.35); }
       },
     });
-    for (const id of picked) { inventory.add(id, 1); sound.pop(); }
+    for (const id of picked) { if (typeof id === 'object') { if (inventory.addItem(id) > 0) dropSpear({ spear: id, pos: player.pos.clone().setY(player.pos.y + 1) }); } else inventory.add(id, 1); sound.pop(); }
     updateFishing(dt);
     bees.update(dt, world, player, { day: lightUniforms.uDay.value, flicker: lightUniforms.uFlicker.value, ambient: lightUniforms.uAmbient.value }, sky.light);
     mobs.sneaking = controls.down && player.onGround; // (deer let you creep up on them)
@@ -11379,7 +11508,8 @@ function stepGame(now, dt) {
 
   const look = player.lookDir();
   target = paused ? null : world.raycast(eye, look, REACH);
-  targetMob = paused ? null : mobs.raycast(eye, look, REACH);
+  targetMob = paused ? null : mobs.raycast(eye, look, REACH + (isSpear(inventory.heldId()) ? SPEAR_REACH : 0)); // (E5: a spear reaches further)
+  if (targetMob && targetMob.t > REACH && !targetMob.mob.spec.hostile) targetMob = null; // (at night creatures only)
   targetCart = paused || riding ? null : carts.raycast(eye, look, REACH);
   if (targetCart && ((target && target.t < targetCart.t) || (targetMob && targetMob.t < targetCart.t))) targetCart = null;
   if (targetCart) { target = null; targetMob = null; }
@@ -11429,7 +11559,7 @@ window.minicraft = {
   get riding() { return riding; }, explode, lightFuse, fuses, clockTime, compassText, place, editSign, closeSign, openInventory, closeInventory, chestMove, lamps, tickLamps, sleepUntilMorning, stations, openStation, closeStation,
   get caneToday() { return caneToday; }, get creative() { return creative; }, set creative(v) { creative = v; applyCreative(); }, toggleFly, wand, useWand, get achieved() { return achieved; }, achieve, worldMap, openMap, closeMap, openGuide, switchSlot, store, saveGame, renderWorlds, openWorlds, exportSlot, get target() { return target; }, set target(v) { target = v; }, applyKeys, renderKeys, camera, get controls() { return controls; }, loose, throwHeld, get waypoints() { return waypoints; }, toggleWaypoint, sortSlots, quickStack, dropMeteor, get meteors() { return meteors; }, weather, openTrade, closeTrade, mountMob, dismount, get ridingMob() { return ridingMob; }, effects, armourWear, useAnvil, rollLoot, settings,
   get skills() { return skills; }, set skills(v) { skills = loadSkills(v); skillsChanged(); }, train, skillPerk, openSkills, closeSkills, get reach() { return REACH; },
-  get bedSpawn() { return bedSpawn; }, fertilise, openJournal, closeJournal, get packs() { return packs; }, radiationAt, vehicles, boardVehicle, leaveVehicle, get boarded() { return boarded; }, get seated() { return seated; }, crows, onInvSlot, onStationSlot, quickMoveInv, quickMoveStation, usedIn, itemTipHTML, critters, tickPets, sealife, useRecordPlayer, recordNear, docs, docGet, docPut, openBookEdit, openBookRead, closeBook, signBook, takeLecternBook, openPlay, closePlay, playKey, keepRecording, stopRecording, get playing() { return playing; }, get bookView() { return bookView; }, tuneNoteBlock, noteInstrument, useLectern, usePress, useMusicBox, holderOf, boxPlayers, tunes, LORE_KEYS, placeBanner, bannerBroken, namedBanners, renderInventory, placeGate, useGate, gateBroken, gateList, travelGate, closeGatePanel, tickOldWays, startOldWays, knowsOldWays, get oldWays() { return oldWays; }, set oldWays(o) { oldWays = o; }, openLoom, closeLoom, get loomStack() { return loomStack; }, bannerIcon, useStand, undoEdit, undoStack, get catGiftDay() { return catGiftDay; }, get villageGrowth() { return villageGrowth; }, notePlanting, tickPuzzles, airPumpNear, useStable, stableNear, horseLabel, logistics, openLogistics, closeLogistics, placeOrder, get lpOpen() { return lpOpen; }, music, musicMood, get guideDone() { return guideDone; }, get guideClaimed() { return guideClaimed; }, tickGuidebook, openGuidebook, closeGuidebook, claimGoal, goalMet, fineChance, fineHarvest, showProduce, foodContest, specialTrades, trainerTrades, readSkillBook, get quests() { return quests; }, get visited() { return visited; }, readSignpost, postSpots, wagonSpots, tickTavern, tavernName, tavernSpots, oldVillagePlots, innPlots, pavilion, openTavern, closeTavern, standRound, rentRoom, rumourPlaces, get rumours() { return rumours; }, get tale() { return tale; }, set tale(t) { tale = t; }, get talesDone() { return talesDone; }, tickTale, renderTavern, get tavernAt() { return tavernAt; }, tickRoadside, bigWagonSpots, bigWagonFits, bigWagonCells, teams, openWagon, closeWagon, travelTo, get ambush() { return ambush; }, set nextRoadEvent(e) { nextRoadEvent = e; }, tickAmbush, hearRumour, bountyOffers, passTime, villagesAround, villageQuests, acceptQuest, finishQuest, questKill, tickQuests, openQuests, closeQuests, renderQuestLog, catchAt, stockStable, tickStables, mangers, openSaddlebags, honeyAt, apiculture, scoopHive, beeEnv, fitUpgrade, piles, lightCharcoalPile, tickPiles, searchChests, takeFromChest, markChest, get chestMark() { return chestMark; }, enterPhotoMode, exitPhotoMode, snapPhoto, get photoMode() { return photoMode; }, photoCam, get lastPhoto() { return lastPhoto; }, tickStalactites, loosenStalactite, fallingRocks, shaking, workLock, findLock, tickLocks, openGates, lockJobs, hangRopeLadder, layBridge, rollUpRope, fireworks, ringBell, requestFor, festivalToday, repOf, addRep, tradeCost, tickFestival, villageEntry, hearths, tickHearths, feedHearth, chimneyTop, smoke, renderPins, togglePin, lightning, igniteAt, fires, tickFires, tickStorm, growVillage, buildVillageHouse, startSite, fillBeds, roadEndPlots, siteColumnOk, stallPrice, tickStalls, tickVillages, set catGiftDay(v) { catGiftDay = v; }, get places() { return places; }, get treasures() { return treasures; }, readTreasureMap, tickTreasure, beams, tickBeams, beaconSpots: () => beaconSpots, mistNow, tickSnow, tickExplore, sitOn, standUp, useDisplay, zips, linkZip, startZip, get zipping() { return zipping; }, burnCoal, get health() { return health; }, set health(v) { health = v; }, paintings, screens, tuneMonitor, tiltCamera, placeSwitchRail, signalAt, ailments, armourEnch, openAltar, lairNear, useBed, eat, drinkTea,
+  get bedSpawn() { return bedSpawn; }, fertilise, openJournal, closeJournal, get packs() { return packs; }, radiationAt, vehicles, boardVehicle, leaveVehicle, get boarded() { return boarded; }, get seated() { return seated; }, crows, onInvSlot, onStationSlot, quickMoveInv, quickMoveStation, usedIn, itemTipHTML, critters, tickPets, sealife, useRecordPlayer, recordNear, docs, docGet, docPut, openBookEdit, openBookRead, closeBook, signBook, takeLecternBook, openPlay, closePlay, playKey, keepRecording, stopRecording, get playing() { return playing; }, get bookView() { return bookView; }, tuneNoteBlock, noteInstrument, useLectern, usePress, useMusicBox, holderOf, boxPlayers, tunes, LORE_KEYS, placeBanner, bannerBroken, namedBanners, renderInventory, placeGate, useGate, gateBroken, gateList, travelGate, closeGatePanel, tickOldWays, startOldWays, knowsOldWays, dodge, dodging, parried, tickDodgeButton, throwSpear, loadCrossbow, fireCrossbow, updateSpearAndCrossbow, hitMob, get targetMob() { return targetMob; }, set targetMob(v) { targetMob = v; }, set parryAt(v) { parryAt = v; }, get oldWays() { return oldWays; }, set oldWays(o) { oldWays = o; }, openLoom, closeLoom, get loomStack() { return loomStack; }, bannerIcon, useStand, undoEdit, undoStack, get catGiftDay() { return catGiftDay; }, get villageGrowth() { return villageGrowth; }, notePlanting, tickPuzzles, airPumpNear, useStable, stableNear, horseLabel, logistics, openLogistics, closeLogistics, placeOrder, get lpOpen() { return lpOpen; }, music, musicMood, get guideDone() { return guideDone; }, get guideClaimed() { return guideClaimed; }, tickGuidebook, openGuidebook, closeGuidebook, claimGoal, goalMet, fineChance, fineHarvest, showProduce, foodContest, specialTrades, trainerTrades, readSkillBook, get quests() { return quests; }, get visited() { return visited; }, readSignpost, postSpots, wagonSpots, tickTavern, tavernName, tavernSpots, oldVillagePlots, innPlots, pavilion, openTavern, closeTavern, standRound, rentRoom, rumourPlaces, get rumours() { return rumours; }, get tale() { return tale; }, set tale(t) { tale = t; }, get talesDone() { return talesDone; }, tickTale, renderTavern, get tavernAt() { return tavernAt; }, tickRoadside, bigWagonSpots, bigWagonFits, bigWagonCells, teams, openWagon, closeWagon, travelTo, get ambush() { return ambush; }, set nextRoadEvent(e) { nextRoadEvent = e; }, tickAmbush, hearRumour, bountyOffers, passTime, villagesAround, villageQuests, acceptQuest, finishQuest, questKill, tickQuests, openQuests, closeQuests, renderQuestLog, catchAt, stockStable, tickStables, mangers, openSaddlebags, honeyAt, apiculture, scoopHive, beeEnv, fitUpgrade, piles, lightCharcoalPile, tickPiles, searchChests, takeFromChest, markChest, get chestMark() { return chestMark; }, enterPhotoMode, exitPhotoMode, snapPhoto, get photoMode() { return photoMode; }, photoCam, get lastPhoto() { return lastPhoto; }, tickStalactites, loosenStalactite, fallingRocks, shaking, workLock, findLock, tickLocks, openGates, lockJobs, hangRopeLadder, layBridge, rollUpRope, fireworks, ringBell, requestFor, festivalToday, repOf, addRep, tradeCost, tickFestival, villageEntry, hearths, tickHearths, feedHearth, chimneyTop, smoke, renderPins, togglePin, lightning, igniteAt, fires, tickFires, tickStorm, growVillage, buildVillageHouse, startSite, fillBeds, roadEndPlots, siteColumnOk, stallPrice, tickStalls, tickVillages, set catGiftDay(v) { catGiftDay = v; }, get places() { return places; }, get treasures() { return treasures; }, readTreasureMap, tickTreasure, beams, tickBeams, beaconSpots: () => beaconSpots, mistNow, tickSnow, tickExplore, sitOn, standUp, useDisplay, zips, linkZip, startZip, get zipping() { return zipping; }, burnCoal, get health() { return health; }, set health(v) { health = v; }, paintings, screens, tuneMonitor, tiltCamera, placeSwitchRail, signalAt, ailments, armourEnch, openAltar, lairNear, useBed, eat, drinkTea,
 };
 
 // ---------- v31: catching bees ----------

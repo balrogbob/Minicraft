@@ -72,6 +72,8 @@ export const ACHIEVEMENTS = [
   { id: 'author', icon: '✒', name: 'Penned It', about: 'Write a book and sign it.' },
   { id: 'oldways', icon: '◎', name: 'The Old Ways', about: 'Bring three waystone shards back to a waygate.' },
   { id: 'waygate', icon: '🌀', name: 'Stepping Through', about: 'Travel by waygate.' },
+  { id: 'parry', icon: '⚔', name: 'Turned Aside', about: 'Parry a creature\'s blow.' },
+  { id: 'bonk', icon: '🐂', name: 'Headlong', about: 'Make a hornback charge into a wall.' },
   { id: 'herald', icon: '⚑', name: 'Raise the Flag', about: 'Fly a flag of your own design from a flagpole.' },
   { id: 'composer', icon: '🎼', name: 'Composer', about: 'Record a tune of your own onto a music roll.' },
 ];

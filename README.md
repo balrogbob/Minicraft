@@ -33,6 +33,7 @@ image or audio files.
 - [Writing and music](#writing-and-music)
 - [Banners and flags](#banners-and-flags)
 - [Waygates](#waygates)
+- [Spears, crossbows, dodging and parrying](#spears-crossbows-dodging-and-parrying)
 - [Skills](#skills)
 - [Worlds, creative mode, the map and achievements](#worlds-creative-mode-the-map-and-achievements)
 - [Recent fixes](#recent-fixes)
@@ -313,6 +314,9 @@ menu, right-stick click the view, d-pad up the guidebook, d-pad down fly (creati
 | Trade | Tap the wandering trader | Right click |
 | Mark a sign or bed on the map | Tap it holding the map | Right click |
 | Shoot the bow | Hold to draw, release to shoot (tap: quick shot) | Hold and release left button (right click: quick shot) |
+| Jab / throw a spear | Tap a creature to jab; hold to draw back, let go to throw | Click to jab; hold left button and let go to throw |
+| Wind / shoot the crossbow | Hold to wind it (takes an arrow); tap to shoot | Hold left button to wind; click to shoot |
+| Dodge | ⤳ button (shows while a creature hunts you close by) | C (d-pad down on a gamepad) |
 | Jump / swim up | ⤒ button (auto-jump also steps up 1-block ledges) | Space |
 | Sprint (a third faster; hungrier work, and not with 3 loaves or fewer) | Push the stick well past its rim | Double-tap W, or hold R (left stick click on a gamepad) |
 | Select item | Tap a hotbar slot | 1–9 / mouse wheel |
@@ -1823,7 +1827,8 @@ heaps of mud whose blows leave your legs clogged and slow for a few seconds (the
 if you stand in the light they come for you from far off. They're weak and drop string. In the **red canyons**,
 **scuttlers** sit curled up among the rocks as boulders, by day as well as by night, until you come within a few
 blocks; then they unfold six legs and run at you, and curl up again once they lose you. They don't dissolve in
-daylight, and drop terracotta and flint. Four difficulty levels in the ☰ menu:
+daylight, and drop terracotta and flint. **Hornbacks**, **bulwarks** and **stalkers** each fight their own way: see
+[Creatures that fight differently](#creatures-that-fight-differently). Four difficulty levels in the ☰ menu:
 **Peaceful** (they roam but only fight back if you attack them), **Worrying** (easy), **Scary** (hard) and
 **Terrifying** (nightmare).
 
@@ -2317,6 +2322,41 @@ gate is just dead stone.
 Gates are shared: everyone sees everyone's gates and can step through to any of them. Each player follows The Old
 Ways for themselves, though. You can't work a gate, even someone else's, until you've done it.
 
+## Spears, crossbows, dodging and parrying
+
+### Weapons
+
+- **Flint Spear** (two sticks and two flint) and **Iron Spear** (two sticks and two iron ingots), at a table. Tap a
+  creature to jab it: a spear reaches two blocks further than a sword. Hold to draw it back and let go to throw it.
+  It flies in an arc and hits harder the further you drew it back. A thrown spear sticks where it lands, or drops
+  where it hit; walk over it to pick it up again. It wears a little with each throw. Spears take Keen and Flame.
+- **Crossbow** (three planks, two wheat string, an iron ingot and a stick), at a table. Hold to wind it. That takes
+  an arrow (a silver one first), and it stays loaded until you shoot, even put away; a loaded crossbow has a ➶ on
+  its slot. Tap to shoot. The bolt flies fast and flat, always hits for 11 (twice that with silver), and goes
+  straight through a bulwark's slab.
+
+### Dodging and parrying
+
+- **Dodge** (C, ⤳, or d-pad down): a quick hop the way you're walking, or back if you're standing still. For a
+  moment nothing can touch you, not even thorns. Then there's a second's pause before you can dodge again.
+- **Parry**: swing at a creature with a sword, spear or axe, facing it, just before its blow lands. The blow is
+  turned aside and the creature is left reeling for a couple of seconds. A reeling creature can't guard itself, and
+  every hit on it lands half again as hard. A charge is too heavy to parry: get out of the way.
+
+### Creatures that fight differently
+
+- **Hornbacks** are stocky, horned beasts that keep to open ground. From a few blocks off one lowers its horns and
+  paws the ground, then charges in a straight line. Step aside or dodge and it runs on past. If it hits you, it
+  throws you a long way. If it runs into a wall, it stands dazed. They drop leather.
+- **Bulwarks** carry a carved stone slab in front of them, and blows from the front glance off it. Get round their
+  side, parry their slow, heavy swing (they haul their arm back first), or shoot them with a crossbow. They drop
+  cobblestone, flint and sometimes iron.
+- **Stalkers** are lean, striped hunters. They circle you a few blocks off, crouch, then pounce. Move as one
+  springs and it lands on nothing, and is slow to gather itself. They drop hide.
+- New achievements: **Turned Aside** (parry a blow) and **Headlong** (make a hornback charge into a wall).
+- Playing together, everyone sees a creature drawing back, charging or reeling, and a bulwark's slab stops anyone's
+  blows.
+
 ## Skills
 
 Doing things makes you better at them. Each of ten skills has a level from 1 to 20, raised by doing that thing.
@@ -2472,7 +2512,7 @@ The **world map** (M, ☰ → World map, or tap the corner map) shows all the la
 around, pinch or scroll to zoom, and tap to put down a waypoint (or tap one to take it away). Waypoints show
 on the hand-held map too.
 
-☰ → **Guide & achievements** lists 73 achievements for each world (with a pop-up as you earn them) and a short
+☰ → **Guide & achievements** lists 75 achievements for each world (with a pop-up as you earn them) and a short
 guide to how everything works.
 
 ## Recent fixes
@@ -2484,6 +2524,9 @@ guide to how everything works.
 
 ## Version history
 
+- **Combat depth**: spears to jab or throw, a crossbow that stays loaded, a dodge and a timed parry, and three new
+  night creatures that fight differently: hornbacks charge, bulwarks hide behind stone slabs, and stalkers circle and
+  pounce. See [Spears, crossbows, dodging and parrying](#spears-crossbows-dodging-and-parrying).
 - **Waygates**: carved stone gates that link up with each other. Follow The Old Ways (three waystone shards, at
   ruins, wrecks and a dungeon) to learn the portal key, then set a key into each gate to attune it and step through
   to any other. See [Waygates](#waygates).

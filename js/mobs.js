@@ -12,6 +12,7 @@ import { AIR, WATER, LEAVES, isLeaves, LOG, GRASS, SAND, DIRT, WOOL, BUCKET, MIL
   SUN_SCARAB, FROST_HEART, EMBER_CORE, SUN_MASK, FROST_CIRCLET, EMBER_CROWN, SILVER_INGOT, OBSIDIAN, STRING, BLOCKS, LAVA, SEEDS, BERRIES, EGG, TRUFFLE, SADDLE, APPLE, CARROT, SUGAR, STONE, GRAVEL, GLOW_SHELL, SADDLEBAGS, HORSE_ARMOUR, RAW_PORK, RAW_CHICKEN } from './blocks.js';
 import { SEA_LEVEL, H } from './terrain.js';
 import { MUD, CATTAIL, FLINT, TERRA_COL, DRY_GRASS, RED_SAND } from './blocks.js';
+import { LEATHER, IRON_INGOT } from './blocks.js';
 import { skyBrightness, lightBrightness } from './world.js';
 import { THORN_SPEED, THORN_GRAVITY } from './arrows.js';
 
@@ -484,6 +485,102 @@ const SPECIES = {
         const leg = b.pivot(root, [sx * 0.4, 0.34, z]);
         b.box(leg, [0.36, 0.06, 0.06], dark, [sx * 0.16, 0, 0]);
         b.box(leg, [0.06, 0.32, 0.06], dark, [sx * 0.33, -0.15, 0]);
+        parts.legs.push(leg);
+      }
+      return parts;
+    },
+  },
+
+  // ---------- (E5) creatures that fight in other ways ----------
+  // A hornback lowers its head, paws the ground and charges in a straight line: step aside (or dodge) and it runs
+  // on past, and if it runs into a wall it stands dazed for a moment, open to a hit.
+  hornback: {
+    w: 1.1, h: 1.3, speed: 0.9, chaseSpeed: 2.5, fleeSpeed: 2.5, sink: 1, stride: 8, legSwing: 0.6,
+    avoidWater: true, hostile: true, openGround: true, hp: 26, damage: 5, reach: 1.7, attackEvery: 1.3, weight: 18, heavy: true,
+    charges: { min: 4, max: 13, wind: 0.9, speed: 10.5, every: 4, dmg: 1.6 },
+    name: 'Hornback', cause: 'A hornback ran you down.',
+    drops: () => [[LEATHER, 1 + (Math.random() < 0.5 ? 1 : 0)]],
+    build(b, root) {
+      // a stocky, shaggy beast with a heavy brow and two horns curling forward, eyes glowing under the brow
+      const hide = 0x4a3a52, shag = 0x352a3c, horn = 0xd8ccb0, eye = 0xff7a3a;
+      const parts = { legs: [] };
+      const body = parts.torso = b.pivot(root, [0, 0.62, 0]);
+      b.box(body, [0.95, 0.62, 1.25], hide, [0, 0.12, -0.05]);
+      b.box(body, [1.02, 0.4, 0.6], shag, [0, 0.3, 0.3]); // shaggy shoulders
+      const head = parts.head = b.pivot(body, [0, 0.22, 0.62]);
+      b.box(head, [0.56, 0.46, 0.5], shag, [0, 0, 0.2]);
+      b.box(head, [0.42, 0.24, 0.16], hide, [0, -0.12, 0.48]); // muzzle
+      for (const s of [-1, 1]) {
+        b.box(head, [0.09, 0.06, 0.03], eye, [s * 0.16, 0.07, 0.455], true);
+        b.box(head, [0.3, 0.1, 0.1], horn, [s * 0.36, 0.2, 0.2]);
+        b.box(head, [0.1, 0.1, 0.32], horn, [s * 0.5, 0.2, 0.38]);
+        b.box(head, [0.08, 0.16, 0.08], horn, [s * 0.5, 0.3, 0.56]);
+      }
+      for (const [x, z] of [[-0.3, 0.42], [0.3, 0.42], [-0.3, -0.48], [0.3, -0.48]]) {
+        const leg = b.pivot(root, [x, 0.5, z]);
+        b.box(leg, [0.22, 0.5, 0.22], shag, [0, -0.25, 0]);
+        parts.legs.push(leg);
+      }
+      return parts;
+    },
+  },
+  // A bulwark carries a slab of stone before it: hits from the front glance off it. Get round its side, parry its
+  // slow swing (which leaves it reeling), or shoot it with a crossbow, whose bolts go through.
+  bulwark: {
+    w: 0.9, h: 1.9, speed: 0.8, chaseSpeed: 2.1, fleeSpeed: 2.1, sink: 1.2, stride: 6, legSwing: 0.5,
+    avoidWater: true, hostile: true, guards: true, hp: 26, damage: 6, reach: 1.8, attackEvery: 1.6, windup: 0.55, weight: 16, heavy: true,
+    name: 'Bulwark', cause: 'A bulwark battered you.',
+    drops: () => [[COBBLE, 2], ...(Math.random() < 0.5 ? [[FLINT, 1]] : []), ...(Math.random() < 0.15 ? [[IRON_INGOT, 1]] : [])],
+    build(b, root) {
+      // a hunched figure of grey bark and stone, holding a carved slab in front of it, one eye glowing above it
+      const bark = 0x4d4a44, dark = 0x33312d, slab = 0x8a8478, rune = 0x9fe0ff;
+      const parts = { legs: [], arms: [] };
+      const torso = parts.torso = b.pivot(root, [0, 0.85, 0]);
+      b.box(torso, [0.72, 0.8, 0.5], bark, [0, 0.38, -0.04]);
+      const head = parts.head = b.pivot(torso, [0, 0.8, 0.06]);
+      b.box(head, [0.44, 0.4, 0.42], dark, [0, 0.14, 0.04]);
+      b.box(head, [0.12, 0.08, 0.03], rune, [0.08, 0.18, 0.26], true);
+      for (const s of [-1, 1]) {
+        const arm = b.pivot(torso, [s * 0.46, 0.66, 0.02]);
+        b.box(arm, [0.2, 0.7, 0.22], bark, [0, -0.32, 0.06]);
+        parts.arms.push(arm);
+        const leg = b.pivot(root, [s * 0.2, 0.85, 0]);
+        b.box(leg, [0.24, 0.85, 0.26], dark, [0, -0.42, 0]);
+        parts.legs.push(leg);
+      }
+      const shield = parts.shield = b.pivot(torso, [0, 0.36, 0.42]);
+      b.box(shield, [0.95, 1.25, 0.12], slab, [0, 0, 0]);
+      b.box(shield, [0.12, 0.5, 0.02], rune, [0, 0.1, 0.07], true);
+      b.box(shield, [0.4, 0.08, 0.02], rune, [0, 0.2, 0.07], true);
+      return parts;
+    },
+  },
+  // A stalker circles you at a distance, low to the ground, then crouches and pounces. Move as it springs and it
+  // lands on nothing, and is slow to gather itself.
+  stalker: {
+    w: 0.7, h: 0.8, speed: 1.2, chaseSpeed: 3.6, fleeSpeed: 3.6, sink: 0.6, stride: 16, legSwing: 0.7,
+    avoidWater: true, hostile: true, hp: 14, damage: 4, reach: 1.4, attackEvery: 1, weight: 20,
+    pounces: { min: 3.5, max: 8, wind: 0.6, every: 3.2, dmg: 1.5 },
+    name: 'Stalker', cause: 'A stalker pounced on you.',
+    drops: () => [[HIDE, 1], ...(Math.random() < 0.3 ? [[FEATHER, 1]] : [])],
+    build(b, root) {
+      // long and lean, dark with pale stripes, a narrow head, a long tail and pale blue eyes
+      const fur = 0x2c3038, stripe = 0x6a7080, eye = 0x9ad8ff;
+      const parts = { legs: [] };
+      const body = parts.torso = b.pivot(root, [0, 0.45, 0]);
+      b.box(body, [0.5, 0.34, 1.05], fur, [0, 0.06, 0]);
+      for (const z of [-0.3, 0, 0.3]) b.box(body, [0.52, 0.05, 0.08], stripe, [0, 0.24, z]);
+      const head = parts.head = b.pivot(body, [0, 0.12, 0.5]);
+      b.box(head, [0.34, 0.28, 0.4], fur, [0, 0.02, 0.18]);
+      for (const s of [-1, 1]) {
+        b.box(head, [0.07, 0.05, 0.03], eye, [s * 0.1, 0.07, 0.385], true);
+        b.box(head, [0.07, 0.14, 0.05], fur, [s * 0.12, 0.22, 0.06]); // ears
+      }
+      const tail = parts.tail = b.pivot(body, [0, 0.12, -0.52]);
+      b.box(tail, [0.08, 0.08, 0.7], fur, [0, 0.06, -0.34]);
+      for (const [x, z] of [[-0.17, 0.36], [0.17, 0.36], [-0.17, -0.36], [0.17, -0.36]]) {
+        const leg = b.pivot(root, [x, 0.38, z]);
+        b.box(leg, [0.13, 0.38, 0.13], fur, [0, -0.19, 0]);
         parts.legs.push(leg);
       }
       return parts;
@@ -1781,7 +1878,7 @@ export class MobManager {
     } else if (surface && night && few('moth') && Math.random() < 0.08) kind = 'moth';
     else {
       // (cave spiders keep to the dark under a roof of rock)
-      const kinds = (surface || w.skyAt(x, y, z) > 0 ? SURFACE_KINDS : HOSTILE_KINDS).filter((k) => !SPECIES[k].land || SPECIES[k].land === land);
+      const kinds = (surface || w.skyAt(x, y, z) > 0 ? SURFACE_KINDS : HOSTILE_KINDS).filter((k) => (!SPECIES[k].land || SPECIES[k].land === land) && (surface || !SPECIES[k].openGround));
       let r = Math.random() * kinds.reduce((t, k) => t + SPECIES[k].weight, 0);
       kind = kinds[0];
       for (const k of kinds) { r -= SPECIES[k].weight; if (r <= 0) { kind = k; break; } }
@@ -1994,6 +2091,9 @@ export class MobManager {
     m.attackCD = Math.max(0, m.attackCD - dt);
     m.angry = Math.max(0, m.angry - dt);
     m.swingT = Math.max(0, m.swingT - dt);
+    m.winding = m.state === 'wind' || m.windT > 0; m.rushing = m.state === 'charge' || m.state === 'leap'; // (E5, for the others to see)
+    // (E5) a dazed creature (it ran into a wall, missed a pounce or had its blow parried) stands reeling
+    if (m.dazed > 0) { m.dazed -= dt; m.state = 'dazed'; m.windT = 0; m.hunting = true; return; }
     if (m.raid && this.thinkRaider(m, dt, player, ctx)) return;
     const ex = player.pos.x - m.pos.x, ez = player.pos.z - m.pos.z;
     const ey = (player.pos.y + 0.9) - (m.pos.y + spec.h * 0.5);
@@ -2004,6 +2104,11 @@ export class MobManager {
     if (spec.lurks) {
       if (!m.awake && (m.angry > 0 || (!ctx.playerDead && diff.sight > 0 && d < spec.lurks && Math.abs(ey) < 3))) { m.awake = true; m.lostFor = 0; }
       if (!m.awake) { m.state = 'idle'; m.hunting = false; m.timer = 1; return; }
+    }
+    // (E5) a charge or a pounce, once begun, goes on whether or not it can still see you
+    if ((m.state === 'charge' || m.state === 'leap') && (spec.charges || spec.pounces) && !ctx.playerDead) {
+      this.thinkLunge(m, dt, player, d, ey, Math.atan2(ex, ez), diff);
+      return;
     }
     let range = m.angry > 0 ? 28 : diff.sight;
     // (gaps A) cinder moths find you from far off when you stand in the light
@@ -2021,6 +2126,7 @@ export class MobManager {
     if (spec.swims) m.flyTo = player.pos.y + 0.1;
     if (!m.hunting) { m.hunting = true; this.sound?.mob(m.kind, Math.max(0.3, 1 - d / 30)); } // a warning noise
     const toward = Math.atan2(ex, ez);
+    if ((spec.charges || spec.pounces) && this.thinkLunge(m, dt, player, d, ey, toward, diff)) { m.closeEnough = false; return; }
     if (spec.ranged) {
       const r = spec.ranged;
       if (d > r.max) { m.state = 'chase'; m.heading = toward; }
@@ -2040,16 +2146,80 @@ export class MobManager {
     } else {
       m.state = 'chase';
       m.heading = toward;
-      if (d < spec.reach && Math.abs(ey) < 1.6 && m.attackCD <= 0) {
+      if (spec.windup) {
+        // (E5) a slow, heavy swing: it draws back first (a moment to step away, or to parry), then strikes
+        if (m.windT > 0) {
+          if ((m.windT -= dt) <= 0) {
+            m.windT = 0; m.attackCD = spec.attackEvery / diff.speed; m.swingT = 0.3;
+            if (d < spec.reach + 0.5 && Math.abs(ey) < 1.6) this.onHurtPlayer?.(spec.damage * diff.dmg * (m.dmgMul ?? 1), spec.cause, m.pos.clone(), m.kind, m, {});
+          }
+        } else if (d < spec.reach && Math.abs(ey) < 1.6 && m.attackCD <= 0) m.windT = spec.windup / Math.max(0.7, diff.speed);
+      } else if (d < spec.reach && Math.abs(ey) < 1.6 && m.attackCD <= 0) {
         m.attackCD = spec.attackEvery / diff.speed;
         m.swingT = 0.3;
-        this.onHurtPlayer?.(spec.damage * diff.dmg * (m.dmgMul ?? 1), spec.cause, m.pos.clone(), m.kind);
+        this.onHurtPlayer?.(spec.damage * diff.dmg * (m.dmgMul ?? 1), spec.cause, m.pos.clone(), m.kind, m, {});
       }
     }
     m.closeEnough = !spec.ranged && d < spec.reach * 0.6;
   }
 
+  // (E5) A hornback's charge or a stalker's pounce. true while it's busy with one (or circling you before one).
+  thinkLunge(m, dt, player, d, ey, toward, diff) {
+    const spec = m.spec, L = spec.charges ?? spec.pounces;
+    m.lungeCD = Math.max(0, (m.lungeCD ?? 1.5) - dt);
+    const hit = (k, how) => this.onHurtPlayer?.(spec.damage * L.dmg * k * diff.dmg * (m.dmgMul ?? 1), spec.cause, m.pos.clone(), m.kind, m, how);
+    if (m.state === 'wind') {
+      m.heading = toward; // it keeps its eyes on you while it gathers itself
+      if ((m.windT -= dt) > 0) return true;
+      m.windT = 0;
+      this.sound?.mob(m.kind, 1);
+      if (spec.charges) { m.state = 'charge'; m.chargeT = 1.6; m.bonked = false; return true; }
+      // spring so as to land where you are now: a fixed flight time, and the height to match
+      const t = 0.55, dy = player.pos.y - m.pos.y;
+      m.state = 'leap'; m.leapT = 0;
+      m.leapV = { x: (player.pos.x - m.pos.x) / t, z: (player.pos.z - m.pos.z) / t };
+      m.vel.y = (dy + 0.5 * GRAVITY * t * t) / t;
+      m.onGround = false;
+      return true;
+    }
+    if (m.state === 'charge') {
+      m.chargeT -= dt;
+      if (d < spec.w / 2 + 0.75 && Math.abs(ey) < 1.6) { hit(1, { charge: true }); m.state = 'chase'; m.lungeCD = L.every; return true; }
+      if (m.bonked) { m.state = 'dazed'; m.dazed = 2.2; m.lungeCD = L.every; m.flash = 0.25; this.sound?.place?.('stone'); this.onBonk?.(m); return true; }
+      if (m.chargeT <= 0) { m.state = 'chase'; m.lungeCD = L.every; return false; }
+      return true;
+    }
+    if (m.state === 'leap') {
+      m.leapT += dt;
+      const landed = m.onGround || m.inWater || (m.vel.y <= 0 && this.world.isSolid(Math.floor(m.pos.x), Math.floor(m.pos.y - 0.05), Math.floor(m.pos.z)));
+      if (m.leapT > 0.15 && landed || m.leapT > 2.5) {
+        m.leapV = null; m.lungeCD = L.every;
+        if (d < 1.7 && Math.abs(ey) < 1.8) { hit(1, { pounce: true }); m.state = 'chase'; }
+        else { m.state = 'dazed'; m.dazed = 1.3; } // landed on nothing: slow to gather itself
+      }
+      return true;
+    }
+    if (!m.sees || !(m.onGround || m.inWater) || Math.abs(ey) > 2.5 || d < L.min) return false;
+    if (d <= L.max && m.lungeCD <= 0) { m.state = 'wind'; m.windT = L.wind / Math.max(0.7, diff.speed); m.heading = toward; return true; }
+    if (spec.pounces && d <= L.max + 2) { // circle round you while it waits for its moment
+      m.circle ??= Math.random() < 0.5 ? 1 : -1;
+      m.state = 'circle'; m.heading = toward + m.circle * (d < L.min + 1.5 ? 2.1 : 1.45);
+      return true;
+    }
+    return false;
+  }
+
+  // (E5) Daze a creature for `secs` (its blow was parried): it stands reeling, and hits on it land harder.
+  daze(m, secs) {
+    if (m.dying || !this.take(m)) return false;
+    m.dazed = secs; m.state = 'dazed'; m.windT = 0; m.flash = 0.25; m.leapV = null;
+    m.attackCD = Math.max(m.attackCD ?? 0, 0.6);
+    return true;
+  }
+
   speedOf(m) {
+    if (m.state === 'charge') return m.spec.charges?.speed ?? 0;
+    if (m.state === 'circle') return m.spec.chaseSpeed * 0.6 * (m.speedMul ?? 1);
     if (m.state === 'ride') return m.rideSpeed ?? 0;
     if (m.state === 'follow') return m.spec.followSpeed ?? m.spec.speed * 3;
     if (m.state === 'flee') return m.spec.fleeSpeed;
@@ -2116,7 +2286,7 @@ export class MobManager {
     const w = this.world, spec = m.spec;
     let speed = this.speedOf(m);
     let dx = Math.sin(m.heading), dz = Math.cos(m.heading);
-    const hunting = m.state === 'chase' || m.state === 'retreat' || m.state === 'aim' || m.state === 'follow';
+    const hunting = m.state === 'chase' || m.state === 'retreat' || m.state === 'aim' || m.state === 'follow' || m.state === 'charge' || m.state === 'circle' || m.state === 'wind';
     if (spec.swims) { // (a serpent turns back at the edge of the water)
       const ax = Math.floor(m.pos.x + dx * (spec.w / 2 + 0.6)), az = Math.floor(m.pos.z + dz * (spec.w / 2 + 0.6)), fy = Math.floor(m.pos.y + 0.3);
       if (speed && !w.isWater(ax, fy, az) && !w.isWater(ax, fy - 1, az)) {
@@ -2131,6 +2301,7 @@ export class MobManager {
     }
     m.vel.x = dx * speed + m.kx;
     m.vel.z = dz * speed + m.kz;
+    if (m.state === 'leap' && m.leapV) { m.vel.x = m.leapV.x; m.vel.z = m.leapV.z; } // (E5) in mid-pounce
     const decay = Math.exp(-5 * dt);
     m.kx *= decay; m.kz *= decay;
 
@@ -2179,6 +2350,7 @@ export class MobManager {
       if ((bx || bz) && speed && spec.flies) m.vel.y = Math.max(m.vel.y, 3); // (up and over)
       else if ((bx || bz) && speed) {
         if ((wasGround || m.inWater) && this.canStepUp(m, dx, dz)) m.vel.y = Math.max(m.vel.y, m.inWater ? 6 : 7.5);
+        else if (m.state === 'charge') m.bonked = true; // (E5) ran headlong into a wall
         else if (wasGround && !hunting) m.heading += rand(Math.PI * 0.5, Math.PI * 1.5); // a wall: turn away
       }
     }
@@ -2251,8 +2423,28 @@ export class MobManager {
     m.headTilt += (tilt - m.headTilt) * Math.min(1, dt * 4);
     if (p.head && !m.spec.ranged) p.head.rotation.x = m.headTilt;
     if (p.tail) p.tail.rotation.z = Math.sin(m.phase * 0.7 + 1) * 0.15;
+    this.animateFight(m, p, dt);
     m.root.position.copy(m.pos);
     m.root.rotation.y = m.yaw;
+  }
+
+  // (E5) How a creature shows what it's about to do: a hornback lowers its horns, a stalker crouches low, a bulwark
+  // hauls its arm back; a dazed one's head lolls.
+  animateFight(m, p, dt) {
+    const spec = m.spec;
+    if (!spec.charges && !spec.pounces && !spec.windup) return;
+    const winding = m.winding || m.state === 'wind' || m.windT > 0, rushing = m.rushing || m.state === 'charge' || m.state === 'leap';
+    if (p.head) {
+      if (spec.charges && (winding || rushing)) p.head.rotation.x = 0.55;
+      p.head.rotation.z = m.dazed > 0 ? Math.sin(performance.now() / 90) * 0.35 : 0;
+    }
+    m.crouch = (m.crouch ?? 0) + ((spec.pounces && winding ? 1 : 0) - (m.crouch ?? 0)) * Math.min(1, dt * 10);
+    if (p.torso && spec.pounces) p.torso.position.y = 0.45 - 0.18 * m.crouch;
+    if (spec.windup && p.arms) {
+      const back = winding ? -2.4 : 0;
+      p.arms[1].rotation.x = Math.min(p.arms[1].rotation.x, back);
+      if (p.shield) p.shield.rotation.x = m.dazed > 0 ? 0.6 : 0; // (reeling, its guard drops)
+    }
   }
 
   // Same lighting as the blocks: max(daylight x sunlight, warm torch light, ambient).
@@ -2283,6 +2475,7 @@ export class MobManager {
     const f = m.flags | 0;
     m.moving = !!(f & 1); m.state = f & 2 ? 'graze' : f & 4 ? 'flee' : m.moving ? 'walk' : 'idle';
     m.hunting = !!(f & 8); m.inWater = !!(f & 32); m.onGround = !!(f & 128);
+    m.winding = !!(f & 512); m.dazed = f & 1024 ? 0.1 : 0; m.rushing = !!(f & 2048); // (E5)
     if (f & 16 && !(m.swingT > 0)) m.swingT = 0.3;
     if (m.swingT > 0) m.swingT -= dt;
     if (f & 64 && !(m.flash > 0)) m.flash = 0.25;
@@ -2390,7 +2583,8 @@ export class MobManager {
       if (m.ridden) m.claimUntil = now + 8000;
       seen.add(m.uid);
       const f = (m.moving ? 1 : 0) | (m.state === 'graze' ? 2 : 0) | (m.state === 'flee' ? 4 : 0) | (m.hunting ? 8 : 0) | (m.swingT > 0 ? 16 : 0) |
-        (m.inWater ? 32 : 0) | (m.flash > 0 ? 64 : 0) | (m.onGround ? 128 : 0) | (this.isPet(m) || m.claimUntil > now ? 256 : 0);
+        (m.inWater ? 32 : 0) | (m.flash > 0 ? 64 : 0) | (m.onGround ? 128 : 0) | (this.isPet(m) || m.claimUntil > now ? 256 : 0) |
+        (m.winding ? 512 : 0) | (m.dazed > 0 ? 1024 : 0) | (m.rushing ? 2048 : 0);
       const e = [m.uid, +m.pos.x.toFixed(2), +m.pos.y.toFixed(2), +m.pos.z.toFixed(2), +m.yaw.toFixed(2), f];
       const look = JSON.stringify(this.lookOf(m));
       if (look !== m.sentLook || now > (m.lookAt ?? 0)) { m.sentLook = look; m.lookAt = now + 2500; e.push(JSON.parse(look)); }
@@ -2678,8 +2872,22 @@ export class MobManager {
 
   // The player hits a night creature for `amount`. It gets knocked back, flashes, and hunts the
   // player for a while (even on Peaceful). Returns its drops if that hit defeated it.
-  hurt(m, amount, from, quiet = false) { // (quiet: a guard did it, so it isn't one of yours)
+  // (E5) how: { pierce } for a crossbow bolt, which goes through a bulwark's slab. this.blocked says if the slab
+  // took the hit (nothing else happens then).
+  hurt(m, amount, from, quiet = false, how = {}) { // (quiet: a guard did it, so it isn't one of yours)
+    this.blocked = false;
     if (m.dying || !m.spec.hostile || !this.take(m)) return [];
+    if (m.spec.guards && !(m.dazed > 0) && !how.pierce && from) {
+      const fx = from.x - m.pos.x, fz = from.z - m.pos.z, l = Math.hypot(fx, fz) || 1;
+      if ((fx * Math.sin(m.yaw) + fz * Math.cos(m.yaw)) / l > 0.3) {
+        this.blocked = true;
+        m.angry = 30; m.seeTimer = 0;
+        m.kx = -fx / l * 1.5; m.kz = -fz / l * 1.5;
+        this.sound?.place?.('stone');
+        return [];
+      }
+    }
+    if (m.dazed > 0) amount *= 1.5; // (E5) a reeling creature can't guard itself
     m.hp -= amount;
     m.angry = 30;
     m.seeTimer = 0;

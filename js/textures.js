@@ -4126,3 +4126,22 @@ ITEM_PAINTERS[PORTAL_KEY] = (ctx) => { // a gold key with a pearl set in its bow
   rect(ctx, 8, 11, 3, 1, [214, 170, 50]); rect(ctx, 8, 13, 2, 1, [214, 170, 50]);
   rect(ctx, 7, 8, 1, 7, [250, 214, 90]);
 };
+
+// ---------- (E5) spears and the crossbow ----------
+import { FLINT_SPEAR, IRON_SPEAR, CROSSBOW } from './blocks.js';
+const spearPainter = (head, edge) => (ctx) => { // a long shaft from corner to corner, with a leaf-shaped head
+  for (let i = 1; i <= 10; i++) { px(ctx, i, 15 - i, [138, 98, 56]); px(ctx, i + 1, 15 - i, [104, 72, 40]); }
+  px(ctx, 4, 11, [80, 56, 32]); px(ctx, 5, 10, [80, 56, 32]); // binding
+  for (const [x, y] of [[11, 4], [12, 3], [13, 2], [12, 4], [11, 3], [13, 3], [12, 2], [14, 1]]) px(ctx, x, y, head);
+  for (const [x, y] of [[10, 4], [11, 5], [14, 2], [13, 1]]) px(ctx, x, y, edge);
+};
+ITEM_PAINTERS[FLINT_SPEAR] = spearPainter([70, 72, 82], [120, 122, 134]);
+ITEM_PAINTERS[IRON_SPEAR] = spearPainter([196, 198, 206], [236, 238, 244]);
+ITEM_PAINTERS[CROSSBOW] = (ctx) => { // a wooden stock with an iron bow across its front and a drawn string
+  for (let i = 3; i <= 13; i++) { px(ctx, i, 16 - i, [128, 88, 48]); px(ctx, i - 1, 16 - i, [96, 64, 34]); }
+  for (let i = 0; i <= 8; i++) px(ctx, 6 + i, 1 + i, [176, 180, 190]); // the bow (iron), corner to corner
+  px(ctx, 5, 1, [140, 144, 156]); px(ctx, 15, 10, [140, 144, 156]);
+  for (let i = 0; i <= 5; i++) px(ctx, 7 + Math.round(i * 0.4), 3 + i, [232, 214, 160]); // string
+  for (let i = 0; i <= 5; i++) px(ctx, 10 + i, 7 + Math.round(i * 0.4), [232, 214, 160]);
+  rect(ctx, 2, 12, 2, 2, [70, 46, 24]); // the butt
+};

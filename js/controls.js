@@ -8,7 +8,7 @@
 //          E = inventory, 1-9 / wheel = hotbar.
 // Gamepad (v38, standard layout): left stick walk, right stick look, A jump, B crouch / back, X throw,
 //          Y inventory, LB/RB hotbar, LT place / use, RT break, Back map, Start menu, right stick click
-//          change view, d-pad up guidebook, d-pad left/right hotbar.
+//          change view, d-pad up guidebook, d-pad left/right hotbar, d-pad down fly (creative) or dodge.
 
 const TAP_MS = 250;
 const HOLD_MS = 280;
@@ -27,6 +27,7 @@ export const KEY_ACTIONS = [
   ['jump', 'Jump / swim / fly up', 'Space'], ['down', 'Sneak / fly down (creative)', 'ShiftLeft'], ['sprint', 'Sprint (or double-tap forward)', 'KeyR'], ['inventory', 'Inventory', 'KeyE'],
   ['map', 'World map', 'KeyM'], ['fly', 'Fly on/off (creative)', 'KeyF'], ['drop', 'Throw item (Shift: whole stack)', 'KeyQ'],
   ['guidebook', 'Guidebook', 'KeyG'], ['skills', 'Skills', 'KeyK'], ['quests', 'Quest log', 'KeyJ'], ['view', 'Change view (first / third person)', 'KeyV'], ['chat', 'Chat (multiplayer)', 'KeyT'],
+  ['dodge', 'Dodge (the way you\'re walking, or back)', 'KeyC'],
 ];
 export const DEFAULT_KEYS = Object.fromEntries(KEY_ACTIONS.map(([a, , k]) => [a, k]));
 // How a key code is shown: "KeyW" -> "W", "Digit3" -> "3", "ShiftLeft" -> "Left Shift".
@@ -233,7 +234,7 @@ export class Controls {
     if (pressed(8)) this.hooks.toggleMap?.();
     if (pressed(11)) this.hooks.toggleView?.();
     if (pressed(12)) this.hooks.toggleGuidebook?.();
-    if (pressed(13)) this.hooks.toggleFly?.();
+    if (pressed(13) && !this.hooks.toggleFly?.()) this.hooks.dodge?.(); // (E5: outside creative, d-pad down dodges)
   }
 
   // Take the mouse (look around by moving it). Only from a click or key press: browsers allow it no other way.
@@ -304,6 +305,7 @@ export class Controls {
       if (this.hooks.isPaused()) return;
       if (e.code === this.binds.chat) { e.preventDefault(); this.hooks.openChat?.(); return; }
       if (e.code === this.binds.fly) { this.hooks.toggleFly?.(); return; }
+      if (e.code === this.binds.dodge) { if (!e.repeat) this.hooks.dodge?.(); return; } // (E5)
       if (e.code === this.binds.drop) { this.hooks.throwItem?.(e.shiftKey || e.ctrlKey); return; }
       if (/^Digit[1-9]$/.test(e.code)) this.hooks.selectSlot(+e.code.slice(5) - 1);
       if (!e.repeat && this.toggleSprint && e.code === this.binds.sprint) { this.sprintOn = !this.sprintOn; this.hooks.onToggle?.(); }
