@@ -131,6 +131,7 @@ html, body {
 
 #sleep { position: absolute; inset: 0; background: #000; opacity: 0; pointer-events: none; transition: opacity 1.2s ease; }
 #sleep.show { opacity: 1; pointer-events: auto; }
+#sleep.gate-flash { background: radial-gradient(circle, #e8dcff 0%, #8a5cf0 45%, #1a0f38 100%); transition: opacity 0.6s ease; }
 
 #charge {
   position: absolute; left: 50%; top: calc(50% + 18px); width: 44px; height: 5px; transform: translateX(-50%);
@@ -312,6 +313,14 @@ body.cb .recipe .ing.missing { text-decoration: underline wavy; }
 .play-save input { flex: 1; min-width: 0; font-size: 15px; padding: 6px; border-radius: 6px; }
 /* (E3) the loom */
 .loom-panel { width: min(620px, 100%); }
+.gates-panel { width: min(440px, 100%); display: flex; flex-direction: column; gap: 8px; }
+#gate-name { font-size: 15px; padding: 6px; border-radius: 6px; }
+.gate-list { display: flex; flex-direction: column; gap: 6px; max-height: 50vh; overflow-y: auto; }
+.gate-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; background: rgba(120, 90, 220, 0.14); }
+.gate-row b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gate-row small { opacity: 0.75; white-space: nowrap; }
+.gate-ring { color: #9a70ff; font-size: 18px; }
+@media (max-width: 520px) { .gate-row { flex-wrap: wrap; } .gate-row small { flex-basis: 100%; order: 3; } }
 .loom-body { display: flex; gap: 14px; padding: 0 14px 14px; overflow: auto; }
 .loom-show { display: flex; flex-direction: column; align-items: center; gap: 8px; width: 120px; flex: none; }
 #game #loom canvas { position: static; inset: auto; }

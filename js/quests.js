@@ -252,3 +252,38 @@ export function bountyOffers(g, v, period, towns, peaceful) {
   }
   return out;
 }
+
+// ---------- (E4) The Old Ways ----------
+// The quest that teaches you to make a portal key: three waystone shards, at the two old ruins or wrecks nearest where
+// it starts and in the nearest old dungeon, brought back to a waygate. A spot that can't be found is left null (its
+// shard turns up straight away).
+export const OLD_WAYS_STEPS = 4; // 0..2 a shard each, 3 back to a gate (4: done)
+export function oldWaysSpots(g, x, z) {
+  const cx0 = Math.floor(x / CHUNK), cz0 = Math.floor(z / CHUNK), R = 24, places = [], dungeons = [];
+  for (let cz = cz0 - R; cz <= cz0 + R; cz++) for (let cx = cx0 - R; cx <= cx0 + R; cx++) {
+    const r = g.ruinAt?.(cx, cz);
+    if (r) places.push({ place: 'ruin', x: r.x + 3, y: r.y, z: r.z + 3 });
+    const w = g.wreckAt?.(cx, cz);
+    if (w) places.push({ place: 'wreck', x: w.x + 2, y: w.y, z: w.z });
+    const d = g.dungeonAt?.(cx, cz);
+    if (d) dungeons.push({ place: 'dungeon', x: d.x, y: d.y, z: d.z });
+  }
+  const near = (list) => list.map((p) => ({ ...p, d: Math.hypot(p.x - x, p.z - z) })).sort((a, b) => a.d - b.d).map(({ d, ...p }) => p);
+  const ps = near(places), ds = near(dungeons);
+  return [ps[0] ?? null, ps[1] ?? null, ds[0] ?? null];
+}
+export const OLD_WAYS_PLACE = { ruin: 'the old ruin', wreck: 'the shipwreck', dungeon: 'the old dungeon' };
+// what it asks of you now, and where ([x, z, name] or null)
+export function oldWaysStep(o) {
+  if (o.step < 3) {
+    const s = o.spots[o.step];
+    const n = ['first', 'second', 'third'][o.step];
+    return [s ? `Find the ${n} waystone shard, at ${OLD_WAYS_PLACE[s.place]}` : `Find the ${n} waystone shard`, s ? [s.x, s.z, OLD_WAYS_PLACE[s.place]] : null];
+  }
+  return ['Bring the three waystone shards to a waygate', null];
+}
+export function loadOldWays(o) {
+  if (!o || !Number.isInteger(o.step) || o.step < 0 || o.step > OLD_WAYS_STEPS || !Array.isArray(o.spots) || o.spots.length !== 3) return null;
+  const spot = (s) => (s && OLD_WAYS_PLACE[s.place] && [s.x, s.y, s.z].every(Number.isFinite) ? { place: s.place, x: s.x, y: s.y, z: s.z } : null);
+  return { step: o.step, spots: o.spots.map(spot) };
+}

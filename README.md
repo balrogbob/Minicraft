@@ -32,6 +32,7 @@ image or audio files.
 - [Guidebook and music](#guidebook-and-music)
 - [Writing and music](#writing-and-music)
 - [Banners and flags](#banners-and-flags)
+- [Waygates](#waygates)
 - [Skills](#skills)
 - [Worlds, creative mode, the map and achievements](#worlds-creative-mode-the-map-and-achievements)
 - [Recent fixes](#recent-fixes)
@@ -2281,6 +2282,41 @@ A banner's tooltip describes its design, and its icon shows the design.
 
 Everyone sees the same designs, and a design that isn't valid is ignored.
 
+## Waygates
+
+A waygate is a carved stone plinth with a ring standing over it. Once it's attuned, it links up with every other
+attuned waygate in the world, and you can step through to any of them. Until you've learned the old ways, though, a
+gate is just dead stone.
+
+### The Old Ways
+
+- Make a **Waygate** at a table: six stone bricks, two crystal shards and an obsidian. Set it down: the ring faces
+  you.
+- Tap it. Carved around the ring is a riddle, and **The Old Ways** goes into your quest log (J). It asks for three
+  **waystone shards**: one at each of the two old ruins or shipwrecks nearest where you started it, and one in the
+  nearest old dungeon. Each place is marked on your map, one at a time.
+- Get close to each place to find its shard. If there's no such place near enough, the shard turns up straight away.
+- Bring all three shards back to any waygate and tap it. The shards fit into the ring and you learn how to make a
+  **Portal Key**: two gold ingots, two crystal shards and a pearl, at a table. Until then, the key isn't in your
+  crafting list, and auto-crafters won't make it.
+- In creative mode you already know the old ways.
+
+### Using gates
+
+- Tap a waygate holding a portal key to **attune** it. The key is used up, the ring fills with a slow violet light,
+  and the gate gets a name (Waygate 1, Waygate 2...). Type a new name in its panel.
+- Tap an attuned gate to see every other attuned gate, how far away it is and which way. **Step through** to go
+  there. You arrive standing in that gate's ring, facing out the way it faces.
+- If the far gate has been broken or something's blocking it, you're set down on the ground beside it.
+- Breaking an attuned gate gives back the gate and its key.
+- Attuned gates show on the world map as violet rings with their names.
+- New achievements: **The Old Ways** and **Stepping Through**.
+
+### Playing together
+
+Gates are shared: everyone sees everyone's gates and can step through to any of them. Each player follows The Old
+Ways for themselves, though. You can't work a gate, even someone else's, until you've done it.
+
 ## Skills
 
 Doing things makes you better at them. Each of ten skills has a level from 1 to 20, raised by doing that thing.
@@ -2436,7 +2472,7 @@ The **world map** (M, ☰ → World map, or tap the corner map) shows all the la
 around, pinch or scroll to zoom, and tap to put down a waypoint (or tap one to take it away). Waypoints show
 on the hand-held map too.
 
-☰ → **Guide & achievements** lists 71 achievements for each world (with a pop-up as you earn them) and a short
+☰ → **Guide & achievements** lists 73 achievements for each world (with a pop-up as you earn them) and a short
 guide to how everything works.
 
 ## Recent fixes
@@ -2448,6 +2484,9 @@ guide to how everything works.
 
 ## Version history
 
+- **Waygates**: carved stone gates that link up with each other. Follow The Old Ways (three waystone shards, at
+  ruins, wrecks and a dungeon) to learn the portal key, then set a key into each gate to attune it and step through
+  to any other. See [Waygates](#waygates).
 - **Banners and flags**: dye banners and add up to six of 22 patterns at a loom, then name them. Stand them up,
   hang them on walls or fly them as flags from flagpoles, where they ripple in the wind. Named ones mark the map. See
   [Banners and flags](#banners-and-flags).
