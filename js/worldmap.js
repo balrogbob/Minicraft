@@ -217,6 +217,13 @@ export class WorldMap {
       }
       ctx.font = 'bold 13px sans-serif';
     }
+    // (E3) named banners: a little flag in the banner's colour
+    for (const b of this.hooks.banners?.() ?? []) {
+      const [bx, by] = this.toScreen(b.x + 0.5, b.z + 0.5);
+      ctx.fillStyle = '#000'; ctx.fillRect(bx - 1, by - 12, 2, 13); ctx.fillRect(bx, by - 13, 11, 9);
+      ctx.fillStyle = `rgb(${b.rgb.join(',')})`; ctx.fillRect(bx + 1, by - 12, 9, 7);
+      ctx.font = 'bold 11px sans-serif'; label(ctx, b.name, bx, by - 16); ctx.font = 'bold 13px sans-serif';
+    }
     // waypoints
     this.hooks.marks().forEach((w, i) => {
       const [mx, my] = this.toScreen(w.x + 0.5, w.z + 0.5);

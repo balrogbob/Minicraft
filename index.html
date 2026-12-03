@@ -195,6 +195,30 @@
         </div>
       </div>
     </div>
+    <!-- (E3) the loom: colours, patterns and a name for a banner -->
+    <div id="loom" class="overlay hidden">
+      <div class="panel loom-panel" role="dialog" aria-labelledby="loom-head">
+        <div class="panel-head"><h2 id="loom-head">Loom</h2><button class="btn small" id="btn-close-loom" aria-label="Close">✕</button></div>
+        <div class="loom-body">
+          <div class="loom-show">
+            <canvas id="loom-preview" width="80" height="160" aria-hidden="true"></canvas>
+            <div id="loom-about" class="loom-about" aria-live="polite"></div>
+          </div>
+          <div class="loom-side">
+            <div class="loom-label">Colour</div>
+            <div id="loom-colours" class="loom-swatches"></div>
+            <div class="loom-label">Add a pattern <small id="loom-cost"></small></div>
+            <div id="loom-patterns" class="loom-patterns"></div>
+            <div class="look-row">
+              <button class="btn small" id="loom-base">Dye it</button>
+              <button class="btn small" id="loom-undo">Take off the last pattern</button>
+            </div>
+            <input id="loom-name" type="text" maxlength="20" spellcheck="false" placeholder="Name it (named banners show on the map)" aria-label="Name">
+            <div id="loom-copy" class="loom-copies"></div>
+          </div>
+        </div>
+      </div>
+    </div>
     <!-- (E2) playing an instrument: the game keeps going -->
     <div id="play" class="panel hidden" role="dialog" aria-labelledby="play-name">
       <div class="panel-head">

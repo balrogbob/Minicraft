@@ -31,6 +31,7 @@ image or audio files.
 - [Inventory and recipes](#inventory-and-recipes)
 - [Guidebook and music](#guidebook-and-music)
 - [Writing and music](#writing-and-music)
+- [Banners and flags](#banners-and-flags)
 - [Skills](#skills)
 - [Worlds, creative mode, the map and achievements](#worlds-creative-mode-the-map-and-achievements)
 - [Recent fixes](#recent-fixes)
@@ -2241,6 +2242,45 @@ to take the mark off. Marks off the edge of the map show as arrows pointing towa
 - The server checks each code against the text, so nobody can change a book someone else wrote.
 - Notes from instruments and note blocks are passed on to everyone close enough to hear them.
 
+## Banners and flags
+
+Banners and flags carry a design of your own: a dyed cloth with up to six patterns on it, plus a name.
+
+### Making them
+
+- **Banner**: six wool and a stick, at a table. A new banner is plain white.
+- **Flagpole** (four): an iron ingot and two sticks, at a table.
+- **Loom**: four planks, three string and two sticks, at a table.
+
+### The loom
+
+Tap a loom while holding a banner to open it.
+
+- Pick a colour from the swatches.
+- **Dye it** recolours the whole cloth. Each pattern button adds that pattern on top, in the chosen colour. Both cost
+  one dye of that colour. In creative mode they're free.
+- There are 22 patterns, including bands, halves, a cross, a border, a roundel, a diamond, a chevron, checks, stripes,
+  a star, a sun, a tree and waves. A banner holds up to six.
+- **Undo** takes off the last pattern. The dye isn't given back.
+- Type a **name** to give the banner a name.
+- **Copy** buttons appear for other designed banners in your bag. Copying a design onto a plain banner is free.
+
+A banner's tooltip describes its design, and its icon shows the design.
+
+### Putting them up
+
+- On top of a block, a banner stands on its own pole.
+- On the side of a block, it hangs on the wall.
+- On a flagpole, it flies as a **flag** from the top of the pole, facing you. The wind makes it ripple, harder in rain
+  and storms.
+- Breaking a banner or flag gives it back with its design.
+- A named banner or flag shows on the world map with its name, which makes it a good landmark.
+- Flying a flag of your own design earns **Raise the Flag**.
+
+### Playing together
+
+Everyone sees the same designs, and a design that isn't valid is ignored.
+
 ## Skills
 
 Doing things makes you better at them. Each of ten skills has a level from 1 to 20, raised by doing that thing.
@@ -2396,7 +2436,7 @@ The **world map** (M, ☰ → World map, or tap the corner map) shows all the la
 around, pinch or scroll to zoom, and tap to put down a waypoint (or tap one to take it away). Waypoints show
 on the hand-held map too.
 
-☰ → **Guide & achievements** lists 70 achievements for each world (with a pop-up as you earn them) and a short
+☰ → **Guide & achievements** lists 71 achievements for each world (with a pop-up as you earn them) and a short
 guide to how everything works.
 
 ## Recent fixes
@@ -2408,6 +2448,9 @@ guide to how everything works.
 
 ## Version history
 
+- **Banners and flags**: dye banners and add up to six of 22 patterns at a loom, then name them. Stand them up,
+  hang them on walls or fly them as flags from flagpoles, where they ripple in the wind. Named ones mark the map. See
+  [Banners and flags](#banners-and-flags).
 - **Writing and music**: books to write, sign, read, set on lecterns and print; five instruments to play and record
   onto music rolls; music boxes; and note blocks that play on a tap or a signal. Old books turn up in chests. See
   [Writing and music](#writing-and-music).
@@ -2587,6 +2630,7 @@ guide to how everything works.
 | `js/net.js` | Multiplayer: talking to the server and showing the other players |
 | `server/server.js` | The multiplayer server (Node.js, no packages): serves the game and keeps the shared world, its admin settings and commands |
 | `js/writing.js` | Books and music rolls as data, shared by the server and the game: the limits, the checks, the codes, and the old books found in chests |
+| `js/heraldry.js` | Banner designs as short codes, shared by the server and the game: the patterns, checking a design, and drawing one |
 | `js/tunes.js` | The instruments' sounds and playing back a roll |
 | `js/admin.js` | Rules the server and the game share: protected areas, what counts as using a block, ban and mute times |
 | `js/player.js` | Player physics, collision (with half-height blocks and stepping up stairs) and swimming |

@@ -4073,3 +4073,27 @@ ITEM_PAINTERS[HARP] = (ctx) => {
   for (let i = 0; i < 11; i++) px(ctx, 13 - Math.round(i * 0.2), 7 + Math.round(i * 0.7) > 14 ? 14 : 7 + Math.round(i * 0.7), [176, 112, 54]);
   for (let x = 4; x < 13; x += 2) for (let y = 2 + Math.round((x - 2) * 0.5); y < 14; y++) px(ctx, x, y, [230, 230, 236]);
 };
+
+// ---------- (E3) banners and flags ----------
+import { BANNER } from './blocks.js';
+P[T.LOOM_SIDE] = (t) => { // a wooden frame with the warp threads strung down it and a shuttle across
+  for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) {
+    const frame = x < 2 || x > 13 || y < 2 || y > 13;
+    const warp = !frame && x % 2 === 0, cloth = !frame && y > 9;
+    t.set(x, y, frame ? t.vary([118, 78, 44], 0.06) : cloth ? t.vary((x + y) % 2 ? [176, 52, 48] : [200, 70, 60], 0.04) : warp ? [226, 220, 204] : [52, 34, 20]);
+  }
+  for (let x = 3; x < 13; x++) t.set(x, 7, [150, 104, 60]); // the shuttle bar
+};
+P[T.LOOM_TOP] = (t) => { // the beam with a roll of woven cloth on it
+  for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) {
+    const beam = y < 3 || y > 12;
+    t.set(x, y, beam ? t.vary([118, 78, 44], 0.06) : t.vary(y % 2 ? [54, 82, 180] : [236, 204, 56], 0.05));
+  }
+};
+ITEM_PAINTERS[BANNER] = (ctx) => { // a white banner on its crossbar
+  rect(ctx, 2, 1, 12, 1, [120, 80, 44]);
+  rect(ctx, 7, 0, 2, 16, [120, 80, 44]);
+  rect(ctx, 3, 2, 10, 12, [236, 236, 232]);
+  rect(ctx, 3, 2, 1, 12, [200, 200, 196]);
+  for (const x of [3, 6, 9, 12]) rect(ctx, x, 14, 1, 1, [236, 236, 232]);
+};
