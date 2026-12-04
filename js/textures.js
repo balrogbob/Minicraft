@@ -4114,6 +4114,11 @@ P[T.GATE_TOP] = (t) => { // a circle cut into the top, with a glow in its groove
     t.set(x, y, Math.abs(d - 5) < 0.9 ? [150, 120, 230] : t.vary(d < 4 ? [84, 82, 98] : [70, 68, 82], 0.07));
   }
 };
+P[T.HUSHSTONE] = (t) => { // (R1) pale, faintly violet stone with soft grey flecks
+  t.fill([200, 196, 212], 0.06);
+  t.speckle([176, 172, 192], 0.18, 0.05);
+  t.speckle([222, 218, 232], 0.1, 0.04);
+};
 ITEM_PAINTERS[WAYSTONE_SHARD] = (ctx) => { // a jagged sliver of dark stone with a glowing rune
   const rows = [[7, 2], [6, 4], [6, 5], [5, 6], [5, 6], [4, 7], [4, 7], [4, 7], [5, 6], [5, 5], [6, 4], [6, 3], [7, 2]];
   rows.forEach(([x, w], i) => rect(ctx, x, 2 + i, w, 1, i % 3 ? [76, 74, 90] : [96, 94, 110]));

@@ -12,18 +12,18 @@ import { PALM_SAPLING, PALM_FRONDS, PALM_CROWN, SAND, STONE, EXTRA_BLOCKS, plain
 const isWheel = (id) => id === WATER_WHEEL || id === WATER_WHEEL + 1;
 const MOULD_SECONDS = 60; // (v33) seconds, on average, for each step of chocolate setting in a mould
 const TAP_SECONDS = 90; // (v32) seconds, on average, for a tree tap to fill another level of latex
-import { Generator, CHUNK, H, SEA_LEVEL, WORLD_SIZE, WORLD_CHUNKS, CHUNK_VOLUME, cellIndex, DEEP_Y, DEEP_KEY, MIN_Y } from './terrain.js';
+import { Generator, CHUNK, H, SEA_LEVEL, WORLD_SIZE, WORLD_CHUNKS, CHUNK_VOLUME, cellIndex, DEEP_Y, DEEP_KEY, MIN_Y, HUSH_X, HUSH_SIZE, HUSH_CX, HUSH_CHUNKS, HUSH_KEY, inHush } from './terrain.js';
 import { lightBrightness, skyBrightness, shareShapes, meshJob, PW, PL } from './mesher.js';
 export { lightBrightness, skyBrightness };
 
-export { CHUNK, H, SEA_LEVEL, WORLD_SIZE, WORLD_CHUNKS, DEEP_Y, DEEP_KEY };
+export { CHUNK, H, SEA_LEVEL, WORLD_SIZE, WORLD_CHUNKS, DEEP_Y, DEEP_KEY, HUSH_X, HUSH_SIZE, HUSH_KEY, inHush };
 
 
 export const chunkKey = (cx, cz) => cx * WORLD_CHUNKS + cz;
 
 // Light-propagation queues hold packed global coordinates ((next Cb) y lifted by 128, so the deep layer's are
 // positive too: see unpackY).
-const S1 = WORLD_SIZE, S2 = WORLD_SIZE * WORLD_SIZE;
+const S1 = 4 * WORLD_SIZE, S2 = S1 * S1; // ((R1) wide enough for the Hush, out past the world)
 const pack = (x, y, z) => x + z * S1 + (y + 128) * S2;
 const unpackY = (p) => Math.floor(p / S2) - 128;
 
@@ -174,8 +174,8 @@ export class World {
   // The loaded chunk holding column (x, z), or null. (next Cb) With a y below 0, the deep layer's chunk there;
   // without one (or at y 0 and up), the chunk of the world above.
   chunkAt(x, z, y = 0) {
-    if (x < 0 || z < 0 || x >= WORLD_SIZE || z >= WORLD_SIZE) return null;
     const cx = x >> 4, cz = z >> 4;
+    if (!this.inWorld(cx, cz)) return null;
     if (y < 0) {
       const ld = this.lastDeep;
       if (ld && ld.cx === cx && ld.cz === cz) return ld;
@@ -190,13 +190,13 @@ export class World {
     return c ?? null;
   }
   // (next Cb) a loaded chunk by its key (a deep chunk's is its column's plus DEEP_KEY)
-  byKey(key) { return key >= DEEP_KEY ? this.deep.get(key) : this.chunks.get(key); }
+  byKey(key) { return key >= DEEP_KEY && key < HUSH_KEY ? this.deep.get(key) : this.chunks.get(key); } // ((R1) the Hush's are past them)
   // (next Cb) every loaded chunk: the world's, then the deep layer's
   *allChunks() { yield* this.chunks.values(); yield* this.deep.values(); }
   // (next Cb) the bottom of the world: 0, or DEEP_Y in a world with its deep layer
   get minY() { return MIN_Y; }
 
-  inBounds(x, y, z) { return x >= 0 && z >= 0 && x < WORLD_SIZE && z < WORLD_SIZE && y >= MIN_Y && y < H; }
+  inBounds(x, y, z) { return this.inWorld(x >> 4, z >> 4) && y >= (inHush(x) ? 0 : MIN_Y) && y < H; }
 
   get(x, y, z) {
     if (y < MIN_Y || y >= H) return AIR;
@@ -942,7 +942,10 @@ export class World {
     return list;
   }
 
-  inWorld(cx, cz) { return cx >= 0 && cz >= 0 && cx < WORLD_CHUNKS && cz < WORLD_CHUNKS; }
+  // (R1) the world, or the Hush out past it
+  inWorld(cx, cz) {
+    return cz >= 0 && ((cx >= 0 && cx < WORLD_CHUNKS && cz < WORLD_CHUNKS) || (cx >= HUSH_CX && cx < HUSH_CX + HUSH_CHUNKS && cz < HUSH_CHUNKS));
+  }
 
   // A chunk can be meshed once its 8 neighbours are loaded (for face culling, AO and light at the edges).
   // (next Cb) its neighbours in its own layer (kOff: DEEP_KEY for the deep layer)
@@ -957,9 +960,10 @@ export class World {
   // (next Cb) Which layers are loaded around a player at height py. In a world with its deep layer, that layer
   // loads once you're down to y 10 and goes again above y 15; the world above goes once you're 10 blocks into
   // the deep (y -10) and comes back above y -5. (Between the two, near the seam, both are there.)
-  layersAt(py) {
+  // (R1) The Hush (px out past the world) has no deep layer.
+  layersAt(py, px = 0) {
     const L = this.layers;
-    if (MIN_Y >= 0) { L.deep = false; L.surface = true; return L; }
+    if (MIN_Y >= 0 || inHush(px)) { L.deep = false; L.surface = true; return L; }
     if (py < 10) L.deep = true; else if (py > 15) L.deep = false;
     if (py < -10) L.surface = false; else if (py > -5) L.surface = true;
     return L;
@@ -972,7 +976,7 @@ export class World {
     this.scene = scene; this.materials = materials; // (for meshes coming back from the workers)
     const pcx = Math.floor(px / CHUNK), pcz = Math.floor(pz / CHUNK);
     const R = this.renderDistance;
-    const L = this.layersAt(py);
+    const L = this.layersAt(py, px);
     // 1. load: one ring wider than we draw, so every drawn chunk has its neighbours
     // (and the chunks something keeps loaded, wherever they are: drone pads' networks). The layer you're in first.
     const kept = [...this.keepLoaded].map((s) => s.split(',').map(Number)).map(([cx, cz]) => [cx - pcx, cz - pcz]);
@@ -993,7 +997,7 @@ export class World {
           if (t0 - this.failed.get(key) < 5000) continue; // retry a failed chunk every 5 s
           this.failed.delete(key);
         }
-        const make = () => (y0 ? this.generator.generateDeep(cx, cz) : this.generator.generateChunk(cx, cz));
+        const make = () => (y0 ? this.generator.generateDeep(cx, cz) : cx >= HUSH_CX ? this.generator.generateHush(cx, cz) : this.generator.generateChunk(cx, cz));
         if (this.store.has(key)) {
           this.pending.add(key);
           this.store.load(key).then((data) => {
@@ -1071,7 +1075,7 @@ export class World {
   // (next Cb) py: in the deep layer, its chunks
   readiness(px, pz, r, py = H) {
     const pcx = Math.floor(px / CHUNK), pcz = Math.floor(pz / CHUNK);
-    const deep = py < 0 && MIN_Y < 0, map = deep ? this.deep : this.chunks, kOff = deep ? DEEP_KEY : 0;
+    const deep = py < 0 && MIN_Y < 0 && !inHush(px), map = deep ? this.deep : this.chunks, kOff = deep ? DEEP_KEY : 0;
     let ready = 0, total = 0;
     for (const [dx, dz] of this.ring(r)) {
       const cx = pcx + dx, cz = pcz + dz;
@@ -1225,7 +1229,7 @@ export class World {
     }
     // (Cb1) a chunk of the world in a deep world, with the deep layer under it not loaded: a black floor at y -1,
     // so a shaft dug through y 0 shows black, not sky, until the deep layer is there
-    const floor = !deep && !lo && MIN_Y < 0;
+    const floor = !deep && !lo && MIN_Y < 0 && c.cx < HUSH_CX; // ((R1) not in the Hush: nothing under it at all)
     if (floor) data.fill(STONE, 0, PL);
     const wheels = [], x0 = c.cx * CHUNK - 1, z0 = c.cz * CHUNK - 1;
     for (const [k, id] of this.wheelWater) {

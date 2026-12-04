@@ -95,6 +95,8 @@ function cloudFade() {
   return t;
 }
 
+export const HUSH_BREATH = 1200; // (R1) seconds for one breath of the Hush's light, dim to bright and back
+
 export class Sky {
   constructor(scene) {
     this.scene = scene;
@@ -164,6 +166,15 @@ export class Sky {
       sky = sky.map((v, i) => v + (grey[i] * Math.max(light, 0.25) - v) * k);
       light *= 1 - 0.3 * w.overcast;
     }
+    // (R1) the Hush: no sun and no night, only a still violet twilight that slowly brightens and dims (its "breath",
+    // HUSH_BREATH seconds round)
+    if (this.hush) {
+      this.breathT = ((this.breathT ?? 0) + dt) % HUSH_BREATH;
+      const b = 0.5 - 0.5 * Math.cos((this.breathT / HUSH_BREATH) * Math.PI * 2); // 0 dim .. 1 bright
+      light = 0.34 + 0.16 * b;
+      sky = [0.2 + 0.08 * b, 0.17 + 0.07 * b, 0.3 + 0.1 * b];
+    }
+    this.hushBright = this.hush ? light : null;
     this.light = light;
     this.skyColor.setRGB(sky[0], sky[1], sky[2], THREE.SRGBColorSpace);
 
@@ -213,14 +224,15 @@ export class Sky {
     this.stars.rotation.z = a;
     const night = Math.max(0, Math.min(1, (0.3 - light) / 0.08 + 0.1));
     this.stars.material.opacity = underwater ? 0 : night * (1 - (w.overcast ?? 0));
-    this.sun.visible = this.moon.visible = (w.overcast ?? 0) < 0.6 && vk < 0.5;
+    this.sun.visible = this.moon.visible = (w.overcast ?? 0) < 0.6 && vk < 0.5 && !this.hush;
+    if (this.hush) this.stars.material.opacity = 0.35; // ((R1) faint, and still: see above)
     if (vk >= 0.5) this.stars.material.opacity = 0;
 
     // clouds: white by day, warm at sunrise and sunset, dim at night, grey and thicker when it's overcast
     const oc = w.overcast ?? 0;
     this.cloudDrift += dt * (0.8 + 1.6 * oc); // (blocks a second, east: faster in a storm)
     const cl = this.clouds, tex = cl.material.map, span = CLOUD_N * CLOUD_PX;
-    cl.visible = !underwater && (this.mistLevel ?? 0) < 0.3 && vk < 0.5;
+    cl.visible = !underwater && (this.mistLevel ?? 0) < 0.3 && vk < 0.5 && !this.hush;
     cl.position.set(camPos.x, CLOUD_Y, camPos.z);
     tex.offset.set((camPos.x - this.cloudDrift - CLOUD_SIZE / 2) / span, -(camPos.z + CLOUD_SIZE / 2) / span);
     const warm = Math.max(0, 1 - Math.abs(light - 0.6) / 0.25) * (light < 0.95 ? 1 : 0);

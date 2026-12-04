@@ -62,7 +62,7 @@ export class FarLand {
 
   // every frame: (cx, cz) the chunk the loaded square is centred on, r its radius in chunks
   update(camPos, cx, cz, r) {
-    this.group.visible = this.on && !!this.gen;
+    this.group.visible = this.on && !!this.gen && !this.hush; // ((R1) none in the Hush)
     if (!this.group.visible) return;
     const inner = (r + 0.5) * CHUNK; // (the loaded square runs from cx - r to cx + r chunks)
     this.uInner.value = inner - 2;

@@ -19,7 +19,7 @@ import {
   PALM_FRONDS, PALM_CROWN, OYSTER_BED, LANTERN, BED, BED_FOOT,
   IRON_ORE, GOLD_ORE, SILVER_ORE, SULPHUR_ORE,
 } from './blocks.js';
-import { DEEP_MOSS, GLOW_FUNGUS, FUNGUS_STEM, FUNGUS_CAP, COBALT_ORE, HALL_BRICK, HALL_LAMP, HALL_SHRINE } from './blocks.js';
+import { DEEP_MOSS, GLOW_FUNGUS, FUNGUS_STEM, FUNGUS_CAP, COBALT_ORE, HALL_BRICK, HALL_LAMP, HALL_SHRINE, HUSHSTONE } from './blocks.js';
 import { planVillage, stampVillage, villageCovers, fitSize, SIZE_ORDER, SIZE_CHANCE, VILLAGE_SIZES } from './villages.js';
 
 export const CHUNK = 16;
@@ -42,6 +42,14 @@ export function setTerrainProfile(tall) {
 export const OLD_CHUNK_VOLUME = 16 * 16 * 64;
 export const WORLD_CHUNKS = 1024; // 1024 x 1024 chunks
 export const WORLD_SIZE = CHUNK * WORLD_CHUNKS; // 16384 x 16384 blocks
+// (R1) The Hush, the realm behind the waygates, lies out past the world's edge: x from HUSH_X, z from 0, HUSH_SIZE
+// blocks each way (an eighth of the world's). Being somewhere else entirely, everything kept by position (chests,
+// signs, gates, creatures, multiplayer edits) keeps to its own realm by itself, and its chunk keys (from
+// HUSH_KEY up) never meet the deep layer's (DEEP_KEY up to HUSH_KEY).
+export const HUSH_X = 2 * WORLD_SIZE, HUSH_SIZE = WORLD_SIZE / 8, HUSH_CX = HUSH_X / CHUNK, HUSH_CHUNKS = HUSH_SIZE / CHUNK;
+export const HUSH_KEY = HUSH_CX * WORLD_CHUNKS;
+export const inHush = (x) => x >= HUSH_X;
+export const HUSH_LANDING = { x: HUSH_X + HUSH_SIZE / 2, y: 65, z: HUSH_SIZE / 2 }; // (where you arrive: see generateHush)
 const GREAT_SEA = 2000, ISLAND_AT = 0.16, ISLE_WARMTH = 0.05; // (next Ca) how far the great sea reaches in from its side of the world
 export const CHUNK_VOLUME = CHUNK * CHUNK * H;
 
@@ -276,6 +284,7 @@ export class Generator {
   }
   // The land a column is in: 'swamp', 'forest', 'steppe', 'canyon', or the climate (biomeAt) where it's none of those.
   landAt(x, z) {
+    if (x >= HUSH_X) return 'hush'; // (R1: the Hush is none of the world's lands)
     if (this.isleLand(x, z)) return 'isle'; // (next Ca: the great sea's islands are a land of their own)
     const t = this.climate(x, z);
     const climate = t < -0.2 ? 'tundra' : t > 0.2 ? 'desert' : 'temperate';
@@ -326,6 +335,7 @@ export class Generator {
   // (next Ca) Whether a column is out in the great sea (its islands' land, not the mainland coast).
   isleLand(x, z) { return this.seaLayout === 1 && this.seaReach(x, z) > 60; }
   biomeAt(x, z) {
+    if (x >= HUSH_X) return 'hush'; // (R1)
     const t = this.climate(x, z);
     return t < -0.2 ? 'tundra' : t > 0.2 ? 'desert' : 'temperate'; // about a sixth of the world each
   }
@@ -683,6 +693,31 @@ export class Generator {
     this.temple(data, cx, cz);
     this.island(data, cx, cz);
     this.isle(data, cx, cz, hAt);
+    return data;
+  }
+
+  // (R1) A chunk of the Hush: the Landing (a round island of hushstone, its top at height 64) where you arrive,
+  // and now and then a small island floating at some height, over nothing at all. (R3 brings the real land.)
+  generateHush(cx, cz) {
+    const data = new Uint16Array(CHUNK_VOLUME), x0 = cx * CHUNK, z0 = cz * CHUNK, seed = this.seed ^ 0x40517a;
+    const L = HUSH_LANDING, top = L.y - 1;
+    const isle = (ox, oz, r, ty) => {
+      for (let lz = 0; lz < CHUNK; lz++) for (let lx = 0; lx < CHUNK; lx++) {
+        const d = Math.hypot(x0 + lx + 0.5 - ox, z0 + lz + 0.5 - oz);
+        if (d > r) continue;
+        const depth = Math.max(1, Math.round((1 - d / r) * r * 0.6 + hash3(seed, x0 + lx, 7, z0 + lz) * 2)); // (a rounded underside)
+        for (let y = Math.max(0, ty - depth); y <= ty; y++) data[cellIndex(lx, y, lz)] = HUSHSTONE;
+      }
+    };
+    if (Math.abs(x0 + 8 - L.x) < 40 && Math.abs(z0 + 8 - L.z) < 40) isle(L.x, L.z, 22, top);
+    // a small island in about one chunk in five (the one whose spot it is draws all of it that falls in this chunk)
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+      const ax = cx + dx, az = cz + dz;
+      if (hash3(seed, ax, 1, az) > 0.2) continue;
+      const ox = ax * CHUNK + 4 + hash3(seed, ax, 2, az) * 8, oz = az * CHUNK + 4 + hash3(seed, ax, 3, az) * 8;
+      if (Math.hypot(ox - L.x, oz - L.z) < 48) continue; // (none crowding the Landing)
+      isle(ox, oz, 3 + hash3(seed, ax, 4, az) * 6, 40 + Math.floor(hash3(seed, ax, 5, az) * 50));
+    }
     return data;
   }
 

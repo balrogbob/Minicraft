@@ -1899,6 +1899,7 @@ export class MobManager {
     const w = this.world;
     if (!w) return;
     this.spawnTimer -= dt;
+    if (ctx.hush) this.spawnTimer = this.traderTimer = this.villageTimer = this.hostileTimer = 1; // ((R1) nothing of the world's turns up in the Hush)
     if (this.spawnTimer <= 0) {
       this.spawnTimer = 0.4;
       this.trySpawn(player);

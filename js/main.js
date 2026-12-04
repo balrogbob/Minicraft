@@ -46,7 +46,8 @@ import { Smoke } from './smoke.js';
 import { Fireworks } from './fireworks.js';
 import { makePalette } from './voxels.js';
 import { createAtlas, createGlowMask, createIcons, createCrackCanvases, createWaterCanvas, createHudIcons, paintSeason, ATLAS_COLS } from './textures.js';
-import { World, CHUNK, WORLD_SIZE, chunkKey, DEEP_KEY, skyBrightness, lightBrightness } from './world.js';
+import { World, CHUNK, WORLD_SIZE, chunkKey, DEEP_KEY, skyBrightness, lightBrightness, inHush } from './world.js';
+import { HUSH_LANDING } from './terrain.js';
 import { buildBuilding, houseStyle, tavernSignAt } from './buildings.js';
 import { growthPlots, K_NONE, K_EDGE } from './villages.js';
 import { localIndex, CHUNK_VOLUME, OLD_CHUNK_VOLUME, H, SEA_LEVEL, SNOW_LINE, WORLD_CHUNKS } from './terrain.js';
@@ -888,6 +889,7 @@ async function startWorld(save, opts = {}) {
   health = Number.isFinite(save?.health) && save.health > 0 ? Math.min(MAX_HEALTH, save.health) : MAX_HEALTH;
   poisoned = Number.isFinite(save?.poisoned) ? Math.max(0, save.poisoned) : 0;
   bedSpawn = save?.bed && Number.isFinite(save.bed.x) ? save.bed : null;
+  hushReturn = save?.hushReturn && Number.isFinite(save.hushReturn.x) ? save.hushReturn : null; // (R1)
   lamps.clear();
   for (const [key, secs] of save?.lamps ?? []) if (typeof key === 'string' && Number.isFinite(secs)) lamps.set(key, secs);
   stations.load(save?.stations);
@@ -1101,6 +1103,7 @@ function saveGame() {
     health,
     poisoned,
     bed: bedSpawn,
+    ...(hushReturn ? { hushReturn } : {}), // (R1)
     lamps: [...lamps],
     stations: stations.serialize(),
     signs: signs.serialize(),
@@ -6808,6 +6811,7 @@ function applyCreative() {
   if (!creative) player.flying = false;
   $('btn-fly').classList.toggle('hidden', !creative);
   $('btn-undo').classList.toggle('hidden', !creative);
+  $('btn-hush').classList.toggle('hidden', !creative); // (R1)
   if (!creative) undoStack.length = 0;
   $('btn-fly').classList.toggle('on', player.flying);
   $('btn-down').classList.toggle('hidden', !player.flying);
@@ -7880,7 +7884,7 @@ function closeGatePanel() {
 function renderGatePanel() {
   const list = $('gate-list');
   list.innerHTML = '';
-  const here = gateAt, others = gateList().filter((g) => !(g.x === here.x && g.y === here.y && g.z === here.z))
+  const here = gateAt, others = gateList().filter((g) => !(g.x === here.x && g.y === here.y && g.z === here.z) && inHush(g.x) === inHush(here.x)) // ((R1) gates in the same realm)
     .map((g) => ({ ...g, d: Math.hypot(g.x - here.x, g.z - here.z) })).sort((a, b) => a.d - b.d);
   if (!others.length) { list.innerHTML = '<p class="hint">No other gate is attuned yet. Build another waygate somewhere else and set a key into it.</p>'; return; }
   for (const g of others) {
@@ -8320,6 +8324,7 @@ const worldMap = new WorldMap($('worldmap'), $('bigmap'), minimap, {
 });
 function openMap() {
   if (!world || !worldReady) return;
+  if (inHush(player.pos.x)) { toast('Your map is of the world: it doesn\'t reach the Hush', 2200); return; } // (R1)
   paused = true; controls.reset(); document.exitPointerLock?.();
   worldMap.record(world);
   worldMap.show(true, world, player);
@@ -11551,6 +11556,7 @@ function frame(now) {
     if (openStationAt && (stationRefresh -= dt) <= 0) { stationRefresh = 0.15; renderStation(); }
   } catch (err) { reportError(err); }
   try { world.update(player.pos.x, player.pos.z, scene, materials, 6, dt, player.pos.y); } catch (err) { reportError(err); }
+  farLand.hush = inHush(player.pos.x); // (R1: the distant land is the world's; there's none in the Hush)
   farLand.update(player.pos, Math.floor(player.pos.x / CHUNK), Math.floor(player.pos.z / CHUNK), settings.viewDistance);
   gfx.sunDir.copy(sky.sunDir); gfx.clouds = sky.cloudInfo(); gfx.overcast = weather?.overcast ?? 0; gfx.underwater = !!player.eyeInWater;
   // (v46) the ground gets wet while it rains and dries off slowly after (it glints in the sun, see addTorchLight)
@@ -11691,7 +11697,7 @@ function stepGame(now, dt) {
     bees.update(dt, world, player, { day: lightUniforms.uDay.value, flicker: lightUniforms.uFlicker.value, ambient: lightUniforms.uAmbient.value }, sky.light);
     mobs.sneaking = controls.down && player.onGround; // (deer let you creep up on them)
     mobs.update(dt, player, { day: lightUniforms.uDay.value, flicker: lightUniforms.uFlicker.value, ambient: lightUniforms.uAmbient.value },
-      { difficulty: difficulty(), daylight: sky.light, storm: !!weather.storm, playerDead: dead, day, ride: ridingMob && { moveX: controls.moveX, moveZ: controls.moveZ, yaw: player.yaw, jump: controls.jump } });
+      { difficulty: difficulty(), daylight: sky.light, storm: !!weather.storm, playerDead: dead, day, hush: inHush(player.pos.x), ride: ridingMob && { moveX: controls.moveX, moveZ: controls.moveZ, yaw: player.yaw, jump: controls.jump } });
     if (ridingMob) followMount();
   }
   // write edited chunks to storage shortly (1.5 s) after the player stops changing them
@@ -11733,16 +11739,18 @@ function stepGame(now, dt) {
   try { updateMe(paused ? 0 : dt); } catch (err) { reportError(err); }
 
   const biome = world.generator.biomeAt(Math.floor(player.pos.x), Math.floor(player.pos.z));
+  const hush = inHush(player.pos.x); // (R1: no weather in the Hush, and its own sky)
   // in winter it snows rather than rains in temperate land
-  weather.update(paused ? 0 : dt, eye, biome === 'temperate' && seasonOf(day) === 3 ? 'tundra' : biome, world.skyAt(Math.floor(eye.x), Math.min(H - 1, Math.floor(eye.y) + 1), Math.floor(eye.z)),
+  weather.update(paused ? 0 : dt, eye, biome === 'temperate' && seasonOf(day) === 3 ? 'tundra' : biome, hush ? 0 : world.skyAt(Math.floor(eye.x), Math.min(H - 1, Math.floor(eye.y) + 1), Math.floor(eye.z)),
     eye.y > HAIL_HEIGHT(), Math.cos(sky.time * Math.PI * 2), sky.light);
-  sky.weather = { overcast: weather.overcast, level: weather.level, kind: weather.kind };
-  world.raining = weather.raining && biome !== 'desert';
+  sky.weather = hush ? { overcast: 0, level: 0, kind: 'rain' } : { overcast: weather.overcast, level: weather.level, kind: weather.kind };
+  sky.hush = hush;
+  world.raining = weather.raining && biome !== 'desert' && !hush;
   world.daylight = sky.light; // (v34: drying racks)
   sound.weather(paused ? 0 : weather.level, weather.kind);
   if (worldReady) music.update(dt, paused ? null : musicMood(dt), paused ? null : recordNear(dt));
   const before = sky.time;
-  if (world && worldReady) { tickBeams(paused ? 0 : dt); sky.mist = mistNow(); }
+  if (world && worldReady) { tickBeams(paused ? 0 : dt); sky.mist = inHush(player.pos.x) ? 0 : mistNow(); }
   sky.voidK = world.minY < 0 ? Math.max(0, Math.min(1, (-2 - eye.y) / 10)) : 0; // (Cb1: black below the surface layer)
   sky.update(paused ? 0 : dt, eye, lightUniforms.uDay, player.eyeInWater);
   if (sky.time < before) { // the clock wrapped round to sunrise
@@ -12574,3 +12582,43 @@ $('mod-file').addEventListener('change', async (e) => {
 });
 $('btn-mod-reload').addEventListener('click', () => window.location.reload());
 Object.assign(window.minicraft, { modsLoaded, modList, saveModList, addMod, openModsPanel, closeModsPanel, renderModsPanel, runCommand, modUse }); // (E8)
+
+// ---------- (R1) the Hush ----------
+// The realm behind the waygates lies out past the world's edge (see HUSH_X in terrain.js). Going there and back
+// is a step like a waygate's: a flash, then you're standing somewhere else while that part loads. hushReturn is
+// where you left the world from, so you can go back to it.
+let hushReturn = null;
+async function realmStep(x, y, z, yaw, done) {
+  if (ridingMob) dismount();
+  if (riding) getOutOfCart();
+  if (boarded) leaveVehicle();
+  sound.ding(0.8);
+  $('sleep').classList.add('show', 'gate-flash');
+  await new Promise((r) => setTimeout(r, 700));
+  player.spawn(x, y, z);
+  player.vel.set(0, 0, 0); fallTop = null;
+  if (Number.isFinite(yaw)) { player.yaw = yaw; player.pitch = 0; }
+  await new Promise((r) => setTimeout(r, 500));
+  $('sleep').classList.remove('show', 'gate-flash');
+  done?.();
+  updateHushButton();
+}
+function goToHush() {
+  if (inHush(player.pos.x)) return Promise.resolve(false);
+  hushReturn = { x: player.pos.x, y: player.pos.y, z: player.pos.z };
+  const L = HUSH_LANDING;
+  return realmStep(L.x + 0.5, L.y + 0.02, L.z + 0.5, 0, () => toast('The Hush: everything is very still', 2500)).then(() => true);
+}
+function leaveHush() {
+  if (!inHush(player.pos.x)) return Promise.resolve(false);
+  // back where you left the world from; or failing that your bed, or where the world began
+  let to = hushReturn;
+  if (!to && bedSpawn) to = { x: bedSpawn.x + 0.5, y: bedSpawn.y + 1, z: bedSpawn.z + 0.5 };
+  if (!to) { const s = world.generator.findSpawn(); to = { x: s.x + 0.5, y: s.h + 1, z: s.z + 0.5 }; }
+  hushReturn = null;
+  return realmStep(to.x, to.y, to.z, NaN, () => toast('Back in the world', 2000)).then(() => true);
+}
+function updateHushButton() { $('btn-hush').textContent = inHush(player?.pos.x ?? 0) ? 'Back to the world' : 'Go to the Hush'; }
+$('btn-hush').addEventListener('click', () => { $('menu').classList.add('hidden'); paused = false; if (inHush(player.pos.x)) leaveHush(); else goToHush(); });
+Object.assign(window.minicraft, { goToHush, leaveHush, inHush: () => inHush(player.pos.x), HUSH_LANDING });
+Object.defineProperty(window.minicraft, 'hushReturn', { get: () => hushReturn, configurable: true });
