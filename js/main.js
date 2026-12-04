@@ -46,7 +46,7 @@ import { Smoke } from './smoke.js';
 import { Fireworks } from './fireworks.js';
 import { makePalette } from './voxels.js';
 import { createAtlas, createGlowMask, createIcons, createCrackCanvases, createWaterCanvas, createHudIcons, paintSeason, ATLAS_COLS } from './textures.js';
-import { World, CHUNK, WORLD_SIZE, chunkKey, DEEP_KEY, skyBrightness, lightBrightness, inHush } from './world.js';
+import { World, CHUNK, WORLD_SIZE, chunkKey, DEEP_KEY, skyBrightness, lightBrightness, inHush, HUSH_X } from './world.js';
 import { HUSH_LANDING } from './terrain.js';
 import { buildBuilding, houseStyle, tavernSignAt } from './buildings.js';
 import { growthPlots, K_NONE, K_EDGE } from './villages.js';
@@ -98,7 +98,7 @@ import { BOOK_QUILL, WRITTEN_BOOK, BLANK_ROLL, MUSIC_ROLL, INK, NOTE_BLOCK, NOTE
 import { cleanDoc, hashDoc, docProp, cleanDraft, LORE_DOCS, INSTRUMENT_NAMES, MAX_PAGES, PAGE_CHARS, MAX_NOTES, MAX_TIME, NOTE_SPAN, DOC_RE } from './writing.js';
 import { Tunes, RollPlayer } from './tunes.js';
 import { BANNER, BANNER_STAND, BANNER_WALL, FLAG, FLAGPOLE, LOOM, isBannerBlock } from './blocks.js';
-import { WAYGATE, WAYSTONE_SHARD, PORTAL_KEY } from './blocks.js';
+import { WAYGATE, WAYSTONE_SHARD, PORTAL_KEY, HUSHSTONE } from './blocks.js';
 import { IRON_SPEAR, CROSSBOW, isSpear } from './blocks.js';
 import { WOLF_TREAT, WHISTLE } from './blocks.js';
 import { DRY_GRASS, DRY_BUSH, DRY_TUFT, RED_SAND, TERRA_COL } from './blocks.js';
@@ -6061,6 +6061,9 @@ function queueEdit(x, y, z, id) {
   if (!list) pendingEdits.set(k, (list = []));
   list.push([x, y, z, id]);
 }
+// (R2) are others' changes to this spot still waiting for its part of the world to load?
+const editsWaiting = (x, y, z) => pendingEdits.size > 0 && pendingEdits.has(chunkKey(Math.floor(x / CHUNK), Math.floor(z / CHUNK)) + (y < 0 ? DEEP_KEY : 0));
+frames.waiting = editsWaiting;
 function applyEdit(x, y, z, id) {
   if (world.get(x, y, z) === id) return;
   netApplying = true;
@@ -6211,6 +6214,7 @@ function tickNet(dt) {
   if (worldReady) { tickMobsNet(); tickBed(); }
   if ((pendingTimer -= dt) <= 0) { pendingTimer = 0.4; applyPending(); }
   const p = player.pos;
+  net.realmOf = inHush; // (R2)
   net.update(dt, net.live && activeSlot === MP_SLOT && !dead ? {
     pos: p, yaw: player.yaw, pitch: player.pitch, held: inventory.heldId(), speed: Math.hypot(player.vel.x, player.vel.z),
     swimming: player.inWater && !player.onGround, onGround: player.onGround, gliding: player.gliding,
@@ -7764,8 +7768,11 @@ $('loom-name').addEventListener('input', () => { if (!loomStack) return; const {
 // attuned: give it a name, and from then on it sends you to any other attuned gate. You only know how to make a key,
 // and to work a gate, once you've followed "The Old Ways": three waystone shards, at two old ruins or wrecks and an old
 // dungeon, brought back to a gate. Each gate is kept with the item frames ('W' + facing + attuned + '|' + name), so
-// it's saved and shared like them; frames.js draws the ring.
-const GATE_RE = /^W[0-3][01](?:\|[^|<>]{1,20})?$/;
+// it's saved and shared like them; frames.js draws the ring. (R2) The third character is 0 for an empty ring, 1 for
+// attuned, 2 for a threshold (a second key set into an attuned gate: it opens on the Hush too) and 3 for a threshold
+// that was never made by anyone (the Landing's, and each threshold's twin in the Hush: breaking those gives no keys).
+const GATE_RE = /^W[0-3][0-3](?:\|[^|<>]{1,20})?$/;
+const isThreshold = (v) => v?.[2] === '2' || v?.[2] === '3';
 function cleanGate(v) { return typeof v === 'string' && GATE_RE.test(v) && (v[2] === '0') === !v.includes('|') ? v : null; }
 let oldWays = null; // { step: 0..4, spots: [ruin or wreck, ruin or wreck, dungeon] }
 const knowsOldWays = () => creative || oldWays?.step === 4;
@@ -7783,15 +7790,15 @@ function placeGate() {
 // (broken: an attuned gate gives its key back, as well as itself)
 function gateBroken(x, y, z) {
   const v = frames.remove(x, y, z);
-  if (v && v[2] === '1') inventory.add(PORTAL_KEY, 1);
+  if (v && (v[2] === '1' || v[2] === '2')) inventory.add(PORTAL_KEY, v[2] === '2' ? 2 : 1);
 }
-// every attuned gate: [{ x, y, z, name, f }]
+// every attuned gate: [{ x, y, z, name, f, th (a threshold) }]
 function gateList() {
   const out = [];
   for (const [k, v] of frames.items) {
-    if (typeof v !== 'string' || v[0] !== 'W' || v[2] !== '1') continue;
+    if (typeof v !== 'string' || v[0] !== 'W' || v[2] === '0') continue;
     const [x, y, z] = k.split(',').map(Number);
-    out.push({ x, y, z, name: gateName(v), f: +v[1] });
+    out.push({ x, y, z, name: gateName(v), f: +v[1], th: isThreshold(v) });
     if (out.length >= 200) break;
   }
   return out;
@@ -7867,6 +7874,7 @@ function openGatePanel(x, y, z) {
   gateAt = { x, y, z };
   const v = gateOf(x, y, z);
   $('gate-name').value = gateName(v);
+  $('gates-head').textContent = isThreshold(v) ? 'Threshold' : 'Waygate';
   renderGatePanel();
   $('gates').classList.remove('hidden');
   paused = true; controls.reset(); document.exitPointerLock?.();
@@ -7874,7 +7882,7 @@ function openGatePanel(x, y, z) {
 function closeGatePanel() {
   if (gateAt) {
     const v = gateOf(gateAt.x, gateAt.y, gateAt.z), name = $('gate-name').value.replace(/[\u0000-\u001f\u007f|<>]/g, '').trim().slice(0, 20);
-    if (v && v[2] === '1' && name && name !== gateName(v)) frames.set(gateAt.x, gateAt.y, gateAt.z, `W${v[1]}1|${name}`);
+    if (v && v[2] !== '0' && name && name !== gateName(v)) frames.set(gateAt.x, gateAt.y, gateAt.z, `W${v[1]}${v[2]}|${name}`);
   }
   gateAt = null;
   $('gates').classList.add('hidden');
@@ -7884,9 +7892,24 @@ function closeGatePanel() {
 function renderGatePanel() {
   const list = $('gate-list');
   list.innerHTML = '';
+  const v = gateOf(gateAt.x, gateAt.y, gateAt.z), hush = inHush(gateAt.x);
+  // (R2) an attuned gate in the world can be made a threshold, with a second key
+  $('btn-gate-other').classList.toggle('hidden', !(v?.[2] === '1' && !hush));
+  if (isThreshold(v)) {
+    const row = document.createElement('div');
+    row.className = 'gate-row threshold';
+    row.innerHTML = '<span class="gate-ring">◎</span><b></b><small></small>';
+    row.querySelector('b').textContent = hush ? 'The world' : 'The Hush';
+    row.querySelector('small').textContent = hush ? (isLandingGate(gateAt) ? 'back the way you came' : 'the threshold nearest the world below') : 'through the other door';
+    const b = document.createElement('button');
+    b.className = 'btn small'; b.textContent = 'Step through';
+    b.addEventListener('click', () => crossThreshold());
+    row.appendChild(b);
+    list.appendChild(row);
+  }
   const here = gateAt, others = gateList().filter((g) => !(g.x === here.x && g.y === here.y && g.z === here.z) && inHush(g.x) === inHush(here.x)) // ((R1) gates in the same realm)
     .map((g) => ({ ...g, d: Math.hypot(g.x - here.x, g.z - here.z) })).sort((a, b) => a.d - b.d);
-  if (!others.length) { list.innerHTML = '<p class="hint">No other gate is attuned yet. Build another waygate somewhere else and set a key into it.</p>'; return; }
+  if (!others.length && !isThreshold(v)) { list.innerHTML = '<p class="hint">No other gate is attuned yet. Build another waygate somewhere else and set a key into it.</p>'; return; }
   for (const g of others) {
     const row = document.createElement('div');
     row.className = 'gate-row';
@@ -7923,7 +7946,7 @@ async function travelGate(g) {
 }
 function tickGateArrive(dt) {
   const a = gateArrive;
-  if (!a || !world.chunkAt(a.x, a.z, a.y)) { if (a && (a.t -= dt) < 0) gateArrive = null; return; }
+  if (!a || !world.chunkAt(a.x, a.z, a.y) || editsWaiting(a.x, a.y, a.z)) { if (a && (a.t -= dt) < 0) gateArrive = null; return; }
   gateArrive = null;
   if (world.get(a.x, a.y, a.z) === WAYGATE && !world.isSolid(a.x, a.y + 1, a.z) && !world.isSolid(a.x, a.y + 2, a.z)) return;
   const gy = groundAt(a.x + 2, a.z) ?? a.y;
@@ -8307,7 +8330,7 @@ const worldMap = new WorldMap($('worldmap'), $('bigmap'), minimap, {
     ...quests.map(questTarget).filter(Boolean).map(([x, z, name]) => ({ kind: 'quest', x, z, name })),
     ...(tale ? [taleStep(tale)[1]].map(([x, z, name]) => ({ kind: 'quest', x, z, name })) : []),
     ...(oldWays && oldWays.step < 3 && oldWaysStep(oldWays)[1] ? [oldWaysStep(oldWays)[1]].map(([x, z, name]) => ({ kind: 'quest', x, z, name })) : [])],
-  gates: () => gateList(),
+  gates: () => gateList().filter((g) => !inHush(g.x)),
   home: () => bedSpawn ?? (world.spawnCache ??= world.generator.findSpawn()),
   toggleMark(x, z, near) {
     if (near) { waypoints = waypoints.filter((w) => w !== near); toast(`Removed ${near.name}`, 1200); sound.click(); return; }
@@ -11627,7 +11650,7 @@ function stepGame(now, dt) {
     world.tickPlants(dt);
     world.tickLeaves(dt);
     tickLamps(dt);
-    tickExplore(dt); tickTreasure(dt); tickQuests(dt); tickGateArrive(dt); tickDodgeButton(dt); tickAmbush(dt); tickTeams(dt); tickLocks(dt); tickPiles(dt); tickStables(dt); tickStalactites(dt); tickSnow(dt); tickVillages(dt); tickStorm(dt); tickFires(dt); tickLandHazards(dt); modEmit('tick', dt); tickPuzzles(dt); tickHearths(dt);
+    tickExplore(dt); tickTreasure(dt); tickQuests(dt); tickGateArrive(dt); tickThresholds(dt); tickDodgeButton(dt); tickAmbush(dt); tickTeams(dt); tickLocks(dt); tickPiles(dt); tickStables(dt); tickStalactites(dt); tickSnow(dt); tickVillages(dt); tickStorm(dt); tickFires(dt); tickLandHazards(dt); modEmit('tick', dt); tickPuzzles(dt); tickHearths(dt);
     crows.update(dt, world, player.pos, {
       day: lightUniforms.uDay.value,
       eat: (x, y, z) => world.setBlock(x, y, z, WHEAT_3 - 2), // back to green shoots
@@ -12612,9 +12635,7 @@ function goToHush() {
 function leaveHush() {
   if (!inHush(player.pos.x)) return Promise.resolve(false);
   // back where you left the world from; or failing that your bed, or where the world began
-  let to = hushReturn;
-  if (!to && bedSpawn) to = { x: bedSpawn.x + 0.5, y: bedSpawn.y + 1, z: bedSpawn.z + 0.5 };
-  if (!to) { const s = world.generator.findSpawn(); to = { x: s.x + 0.5, y: s.h + 1, z: s.z + 0.5 }; }
+  const to = worldReturn();
   hushReturn = null;
   return realmStep(to.x, to.y, to.z, NaN, () => toast('Back in the world', 2000)).then(() => true);
 }
@@ -12622,3 +12643,120 @@ function updateHushButton() { $('btn-hush').textContent = inHush(player?.pos.x ?
 $('btn-hush').addEventListener('click', () => { $('menu').classList.add('hidden'); paused = false; if (inHush(player.pos.x)) leaveHush(); else goToHush(); });
 Object.assign(window.minicraft, { goToHush, leaveHush, inHush: () => inHush(player.pos.x), HUSH_LANDING });
 Object.defineProperty(window.minicraft, 'hushReturn', { get: () => hushReturn, configurable: true });
+
+// ---------- (R2) thresholds ----------
+// A second portal key set into an attuned gate (in the world) makes it a threshold, with a pale gold ring. Its list
+// gains "The Hush": you step out at its twin, a threshold at the same x and z divided by 8 in the Hush, built the
+// first time anyone goes through (on the nearest island there, or failing that on a little platform of hushstone).
+// A threshold in the Hush takes you back to the world: the Landing's back the way you came (or to your bed, or the
+// world's start), and any other to the threshold nearest the part of the world below it.
+const nearLanding = (x, z) => inHush(x) && Math.abs(x - HUSH_LANDING.x) < 32 && Math.abs(z - HUSH_LANDING.z) < 32;
+const LANDING_GATE = { x: HUSH_LANDING.x, y: HUSH_LANDING.y, z: HUSH_LANDING.z - 5 };
+const isLandingGate = (g) => g.x === LANDING_GATE.x && g.y === LANDING_GATE.y && g.z === LANDING_GATE.z;
+const twinSpot = (x, z) => ({ x: HUSH_X + Math.floor(x / 8), z: Math.max(0, Math.floor(z / 8)) });
+function openOtherDoor() {
+  const g = gateAt, v = g && gateOf(g.x, g.y, g.z);
+  if (!v || v[2] !== '1' || inHush(g.x)) return false;
+  if (!inventory.count(PORTAL_KEY)) { toast('It takes a second portal key to open the other door', 2500); return false; }
+  inventory.remove(PORTAL_KEY, 1);
+  frames.set(g.x, g.y, g.z, `W${v[1]}2|${gateName(v)}`);
+  sound.ding(0.5);
+  toast('The second key turns, and the ring\'s light pales to gold. Through it, something very quiet is waiting.', 4000);
+  $('gates-head').textContent = 'Threshold';
+  renderGatePanel();
+  return true;
+}
+// Where you go back to from the Landing: the gate you came through, your bed, or where the world began.
+function worldReturn() {
+  if (hushReturn && !inHush(hushReturn.x)) return hushReturn;
+  if (bedSpawn && !inHush(bedSpawn.x)) return { x: bedSpawn.x + 0.5, y: bedSpawn.y + 1, z: bedSpawn.z + 0.5 };
+  const s = world.generator.findSpawn();
+  return { x: s.x + 0.5, y: s.h + 1, z: s.z + 0.5 };
+}
+let twinBuild = null; // { x, z, name, t } while a twin is waiting for its part of the Hush to load
+async function crossThreshold() {
+  const g = gateAt, v = g && gateOf(g.x, g.y, g.z);
+  if (!isThreshold(v)) return false;
+  if (inHush(g.x)) {
+    // the Landing's goes back the way you came; any other to the world's threshold nearest the land below it
+    if (!isLandingGate(g)) {
+      const bx = (g.x - HUSH_X) * 8, bz = g.z * 8;
+      const t = gateList().filter((o) => o.th && !inHush(o.x)).map((o) => ({ ...o, d: Math.hypot(o.x - bx, o.z - bz) })).sort((a, b) => a.d - b.d)[0];
+      if (t && t.d < 400) { hushReturn = null; await travelGate(t); updateHushButton(); return true; }
+    }
+    closeGatePanel();
+    const to = worldReturn();
+    hushReturn = null;
+    await realmStep(to.x, to.y, to.z, NaN, () => toast('Back in the world', 2000));
+    return true;
+  }
+  hushReturn = { x: g.x + 0.5, y: g.y + 1.02, z: g.z + 0.5 }; // (the gate you came through)
+  const at = twinSpot(g.x, g.z), name = gateName(v);
+  const twin = gateList().filter((o) => o.th && inHush(o.x) && !isLandingGate(o) && Math.abs(o.x - at.x) < 28 && Math.abs(o.z - at.z) < 28)
+    .sort((a, b) => Math.hypot(a.x - at.x, a.z - at.z) - Math.hypot(b.x - at.x, b.z - at.z))[0];
+  if (twin) { await travelGate(twin); updateHushButton(); return true; }
+  closeGatePanel();
+  twinBuild = { x: at.x, z: at.z, name, f: +v[1], t: 20 };
+  await realmStep(at.x + 0.5, 100, at.z + 0.5, NaN, () => toast('The Hush: everything is very still', 2500));
+  return true;
+}
+// The twin is built once its part of the Hush has loaded: on the island top nearest the spot (with a little room
+// around it), or on a new platform of hushstone. Until then you wait, held still, in the quiet.
+function tickThresholds(dt) {
+  if (inHush(player.pos.x) && nearLanding(player.pos.x, player.pos.z)) landingGate();
+  const b = twinBuild;
+  if (!b) return;
+  if (!inHush(player.pos.x)) { if (b.armed) twinBuild = null; return; } // (not there yet: the flash)
+  b.armed = true;
+  player.vel.set(0, 0, 0); fallTop = null;
+  const R = 24;
+  let ready = true;
+  for (let dz = -R; dz <= R && ready; dz += 8) for (let dx = -R; dx <= R; dx += 8) if (!world.chunkAt(b.x + dx, b.z + dz, 64) || editsWaiting(b.x + dx, 64, b.z + dz)) { ready = false; break; }
+  if (!ready && (b.t -= dt) > 0) return;
+  twinBuild = null;
+  let best = null;
+  if (ready) {
+    for (let dz = -R; dz <= R; dz++) for (let dx = -R; dx <= R; dx++) {
+      const d = dx * dx + dz * dz;
+      if (d > R * R || (best && d >= best.d)) continue;
+      const x = b.x + dx, z = b.z + dz, y = topSolid(x, z);
+      if (y < 0 || y > 120) continue;
+      if ([HUSH_LANDING, LANDING_GATE].some((q) => Math.abs(x - q.x) <= 2 && Math.abs(z - q.z) <= 2)) continue; // (not in the Landing's way)
+      if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([ox, oz]) => topSolid(x + ox, z + oz) !== y)) continue;
+      best = { x, y: y + 1, z, d };
+    }
+  }
+  if (!best) { // (no island near: a platform of hushstone)
+    best = { x: b.x, y: 65, z: b.z };
+    for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) if (world.get(b.x + dx, 64, b.z + dz) === AIR) world.setBlock(b.x + dx, 64, b.z + dz, HUSHSTONE);
+  }
+  for (let y = best.y; y < best.y + 3; y++) if (world.get(best.x, y, best.z) !== AIR) world.setBlock(best.x, y, best.z, AIR);
+  world.setBlock(best.x, best.y, best.z, WAYGATE);
+  frames.set(best.x, best.y, best.z, `W${b.f}3|${b.name || 'Threshold'}`);
+  // (between frames, so this frame's fall check doesn't count the drop from where you waited)
+  setTimeout(() => {
+    player.spawn(best.x + 0.5, best.y + 1.02, best.z + 0.5);
+    player.vel.set(0, 0, 0); fallTop = null;
+    const [fx, fz] = FACING_DIRS[b.f] ?? [0, 1];
+    player.yaw = Math.atan2(-fx, -fz); player.pitch = 0;
+  }, 0);
+  toast(`You step out at ${b.name}'s twin, in the Hush`, 2500);
+}
+// the highest solid block in a column (-1 for none)
+function topSolid(x, z) {
+  for (let y = 126; y >= 0; y--) if (world.isSolid(x, y, z)) return y;
+  return -1;
+}
+// The Landing always has its threshold (put back if it's gone, once that part has loaded).
+function landingGate() {
+  const L = LANDING_GATE;
+  if (!world.chunkAt(L.x, L.z, L.y)) return;
+  if (world.get(L.x, L.y, L.z) === WAYGATE) { if (!gateOf(L.x, L.y, L.z)) frames.set(L.x, L.y, L.z, 'W03|The Landing'); return; }
+  if (world.get(L.x, L.y - 1, L.z) !== HUSHSTONE) return;
+  if (world.get(L.x, L.y, L.z) !== AIR || world.get(L.x, L.y + 1, L.z) !== AIR) return;
+  world.setBlock(L.x, L.y, L.z, WAYGATE);
+  frames.set(L.x, L.y, L.z, 'W03|The Landing');
+}
+$('btn-gate-other').addEventListener('click', openOtherDoor);
+Object.assign(window.minicraft, { openOtherDoor, crossThreshold, twinSpot, LANDING_GATE, tickThresholds, worldReturn, openGatePanel });
+Object.defineProperty(window.minicraft, 'twinBuild', { get: () => twinBuild, configurable: true });

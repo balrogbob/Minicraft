@@ -320,6 +320,7 @@ body.cb .recipe .ing.missing { text-decoration: underline wavy; }
 .gate-row b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gate-row small { opacity: 0.75; white-space: nowrap; }
 .gate-ring { color: #9a70ff; font-size: 18px; }
+.gate-row.threshold .gate-ring { color: #f0d48a; }
 @media (max-width: 520px) { .gate-row { flex-wrap: wrap; } .gate-row small { flex-basis: 100%; order: 3; } }
 /* (E8) mods */
 .mods-panel { width: min(520px, 100%); display: flex; flex-direction: column; gap: 8px; max-height: 92vh; overflow-y: auto; }

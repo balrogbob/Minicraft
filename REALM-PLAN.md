@@ -154,6 +154,14 @@ This ties the Hush back into the existing story without changing how the Fallen 
 > - **What's special-cased**: `inHush(x)` covers the few things that differ. These are the sky, weather, spawning,
 >   the far land, the deep layer, the world map and the generator (`generateHush`, and the `'hush'` land).
 >
+> **As built in R2.** Thresholds follow "Getting there" with one change: a threshold sends you to its own twin,
+> not to the Landing. The Landing keeps a threshold of its own (rebuilt if it's broken), which takes you back the way
+> you came; the creative menu's button goes there.
+> - A gate's attuned flag is 2 for a threshold someone made and 3 for one nobody did (the twins and the Landing's).
+> - A twin in the Hush takes you to the world's threshold nearest the land below it.
+> - Playing together, players in the other realm aren't drawn, and a gate's frame waits for others' changes to its
+>   chunk before it's tidied away. Hosts and edits need nothing more, since the Hush is just far away.
+>
 > The rest of this section is the original design, kept for reference.
 
 ### The realm as a third layer
