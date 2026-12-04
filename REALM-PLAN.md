@@ -144,6 +144,18 @@ This ties the Hush back into the existing story without changing how the Fallen 
 
 ## How it would be built
 
+> **As built in R1.** The Hush ended up simpler than the third-map design below. It lies *past the edge of the
+> world*:
+> - **Where**: x from `HUSH_X` (twice the world's width), z from 0, 2,048 blocks each way. Its chunk keys run
+>   from `HUSH_KEY` (1 << 21) up, so they never meet the deep layer's.
+> - **What carries over unchanged**: the world's ordinary chunk map, streaming, light, meshing and saving all
+>   work there as they are. Everything kept by position stays in its own realm by itself: chests, signs, gates,
+>   creatures, drops, graves, and multiplayer edits and hosts.
+> - **What's special-cased**: `inHush(x)` covers the few things that differ. These are the sky, weather, spawning,
+>   the far land, the deep layer, the world map and the generator (`generateHush`, and the `'hush'` land).
+>
+> The rest of this section is the original design, kept for reference.
+
 ### The realm as a third layer
 
 The deep layer (next Cb1) already shows the way:

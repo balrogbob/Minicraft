@@ -14,7 +14,7 @@ image or audio files.
 - [Controls](#controls) ([accessibility](#accessibility))
 - [Getting started](#getting-started)
 - [Basics](#basics)
-- [The world](#the-world)
+- [The world](#the-world) ([the Hush](#the-hush))
 - [Food, cooking and fishing](#food-cooking-and-fishing)
 - [Farming](#farming)
 - [Mining and metals](#mining-and-metals)
@@ -470,6 +470,18 @@ stronger.
 
 The guidebook has a chapter, **The Deep**, and there are achievements for reaching the deep, standing on a
 cavern floor and beating the Hollow Warden.
+
+### The Hush
+
+Behind the waygates lies **the Hush**, a realm of its own: pale **hushstone** islands hanging over nothing, under a
+still violet twilight. There's no sun and no night there, only a slow breath of brighter and dimmer light (about 20
+minutes round). There's no weather, and none of the world's creatures turn up there.
+
+- You arrive on **the Landing**, a round island of hushstone. Coming back, you're set down where you left the world.
+- The Hush is somewhere else entirely, so what you build there stays there, and it's saved like the rest of the
+  world. It doesn't show on your world map.
+- **For now** the way there is in creative mode: **Go to the Hush** in the menu (and **Back to the world**). The way
+  through the waygates, and the rest of the realm, are coming: see [REALM-PLAN.md](REALM-PLAN.md).
 
 ### Trees
 
@@ -2675,6 +2687,8 @@ guide to how everything works.
 
 ## Version history
 
+- **The Hush (R1)**: the realm behind the waygates now exists, out past the edge of the world: hushstone islands
+  under a still twilight sky. For now it's reached from the menu in creative mode. See [The Hush](#the-hush).
 - **Mods**: a simple mod API. A mod is one JavaScript file that adds blocks, items, recipes and chat commands, and
   reacts to what happens. Add mods in the menu (**Mods…**). See [Making mods](#making-mods), and `mods/example-mod.js`.
 - **Hazards**: earthquakes shake the red canyons and bring rock down off the cliffs, rivers flood after

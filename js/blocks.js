@@ -3915,6 +3915,10 @@ RECIPES.push(
 Object.assign(T, { GATE_SIDE: 556, GATE_TOP: 557 });
 export const WAYGATE = 1751;
 export const WAYSTONE_SHARD = 3417, PORTAL_KEY = 3418;
+// (R1) the Hush: its pale stone (more of the realm comes in later stages)
+Object.assign(T, { HUSHSTONE: 558 });
+export const HUSHSTONE = 1752;
+block(HUSHSTONE, { name: 'Hushstone', tex: T.HUSHSTONE, hardness: 2, tool: 'pick', sound: 'stone' });
 block(WAYGATE, { name: 'Waygate', side: T.GATE_SIDE, top: T.GATE_TOP, bottom: T.BRICKS, hardness: 4, tool: 'pick', needsTool: true, sound: 'stone' });
 ITEMS[WAYGATE] = { name: 'Waygate', about: 'a ring of carved stone. Attune it with a portal key and it links up with every other attuned waygate' };
 ITEMS[WAYSTONE_SHARD] = { name: 'Waystone Shard', about: 'a sliver of an old gate, still faintly warm. Bring three to a waygate' };
