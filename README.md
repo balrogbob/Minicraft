@@ -482,7 +482,26 @@ minutes round). There's no weather, and none of the world's creatures turn up th
 - The Hush is somewhere else entirely, so what you build there stays there, and it's saved like the rest of the
   world. It doesn't show on your world map.
 - In creative mode the menu also has **Go to the Hush** (to the Landing) and **Back to the world**.
-- The rest of the realm (its land, its creatures and the Vigil) is coming: see [REALM-PLAN.md](REALM-PLAN.md).
+- The rest of the realm (its creatures and the Vigil) is coming: see [REALM-PLAN.md](REALM-PLAN.md).
+
+#### The land of the Hush
+
+- **Islands** of every size hang at many heights, from little rocks a few blocks across to great flat tops fifty
+  wide. Some are linked by **old arch-stone bridges**, three blocks wide, sagging and missing the odd stone.
+- **Lantern groves**: crooked **lanternwood** trees whose leaves glow softly. The leaves never fall, and now and then
+  drop a **lantern pod** (a little food). Lanternwood logs make lanternwood planks.
+- **Still pools** of **quietwater**, which never flows: pour it anywhere, even in mid-air, and it stays put. A bucket
+  takes it up and pours it again, and you can swim in it.
+- **Echo halls**: the broken brick floors, walls and columns of something long gone, each with a chest of things from
+  the Hush (gleam, pods, crystal, coins, lamps, now and then a portal key).
+- **Gleam ore** shows as pale gold flecks in the islands' undersides. It needs a cobalt pick, and smelts (or washes)
+  into **gleam**.
+- **Building**: hushstone makes **hushstone bricks**; bricks and **arch stone** come as slabs, stairs and walls; a
+  **lantern lamp** (2 lanternwood planks, 3 pods and glass) gives full light.
+- **The mist sea** lies far below. Its fog closes in round you and slows your fall; fall right through it and the
+  mist gives you back where you last stood, a few hearts down. What falls into it is lost.
+- The Hush's light breathes on the world's own clock, so everyone playing together sees the same breath. Sound is
+  muffled there, and there's no night, so a bed does nothing.
 
 ### Trees
 
@@ -2710,6 +2729,10 @@ guide to how everything works.
 
 ## Version history
 
+- **The land of the Hush (R3)**: the Hush gets its land: islands of every size at many heights, old arch bridges,
+  lantern groves, still pools of quietwater (which never flows), echo halls with chests, and gleam ore. Hushstone
+  bricks and arch stone with slabs, stairs and walls, lanternwood, lantern pods and lamps. The mist sea slows your
+  fall and gives you back; the breath follows the world's clock; sound is muffled there and beds do nothing.
 - **Thresholds (R2)**: a second portal key turns an attuned waygate into a threshold, with a pale gold ring. Step
   through to its twin in the Hush, at an eighth of its x and z, and back. The Landing has a threshold too. Players in
   the other realm aren't seen. See [Thresholds](#thresholds).

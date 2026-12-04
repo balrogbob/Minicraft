@@ -19,7 +19,7 @@ import {
   PALM_FRONDS, PALM_CROWN, OYSTER_BED, LANTERN, BED, BED_FOOT,
   IRON_ORE, GOLD_ORE, SILVER_ORE, SULPHUR_ORE,
 } from './blocks.js';
-import { DEEP_MOSS, GLOW_FUNGUS, FUNGUS_STEM, FUNGUS_CAP, COBALT_ORE, HALL_BRICK, HALL_LAMP, HALL_SHRINE, HUSHSTONE } from './blocks.js';
+import { DEEP_MOSS, GLOW_FUNGUS, FUNGUS_STEM, FUNGUS_CAP, COBALT_ORE, HALL_BRICK, HALL_LAMP, HALL_SHRINE, HUSHSTONE, HUSH_BRICKS, ARCH_STONE, LANTERN_LOG, LANTERN_LEAVES, QUIETWATER, GLEAM_ORE } from './blocks.js';
 import { planVillage, stampVillage, villageCovers, fitSize, SIZE_ORDER, SIZE_CHANCE, VILLAGE_SIZES } from './villages.js';
 
 export const CHUNK = 16;
@@ -49,6 +49,7 @@ export const WORLD_SIZE = CHUNK * WORLD_CHUNKS; // 16384 x 16384 blocks
 export const HUSH_X = 2 * WORLD_SIZE, HUSH_SIZE = WORLD_SIZE / 8, HUSH_CX = HUSH_X / CHUNK, HUSH_CHUNKS = HUSH_SIZE / CHUNK;
 export const HUSH_KEY = HUSH_CX * WORLD_CHUNKS;
 export const inHush = (x) => x >= HUSH_X;
+export const HUSH_CELL = 56, HUSH_MIST = 24; // (R3) the size of the islands' grid; the top of the mist sea
 export const HUSH_LANDING = { x: HUSH_X + HUSH_SIZE / 2, y: 65, z: HUSH_SIZE / 2 }; // (where you arrive: see generateHush)
 const GREAT_SEA = 2000, ISLAND_AT = 0.16, ISLE_WARMTH = 0.05; // (next Ca) how far the great sea reaches in from its side of the world
 export const CHUNK_VOLUME = CHUNK * CHUNK * H;
@@ -698,27 +699,173 @@ export class Generator {
 
   // (R1) A chunk of the Hush: the Landing (a round island of hushstone, its top at height 64) where you arrive,
   // and now and then a small island floating at some height, over nothing at all. (R3 brings the real land.)
+  // (R3) The Hush: islands of hushstone over the mist sea. The realm is cut into cells HUSH_CELL blocks across; about
+  // half of them hold an island (see hushIsle), from a few blocks across to some big enough for a town, with tops
+  // from 36 to 103 and rounded undersides where gleam ore hides. Old bridges of arch stone link some neighbours. An
+  // island may hold a lantern grove, a still pool of quietwater, or (a big one) a roofless echo hall with a chest.
+  // The Landing is always where it is, flat and bare.
+  hushIsle(ix, iz) {
+    const key = ix * 8192 + iz;
+    const memo = (this.hushMemo ??= new Map());
+    if (memo.has(key)) return memo.get(key);
+    if (memo.size > 20000) memo.clear();
+    const seed = this.seed ^ 0x40517a, L = HUSH_LANDING, h = (k) => hash3(seed, ix, k, iz);
+    let isle = null;
+    if (ix === Math.floor(L.x / HUSH_CELL) && iz === Math.floor(L.z / HUSH_CELL)) {
+      isle = { x: L.x + 0.5, z: L.z + 0.5, r: 22, ty: L.y - 1, hill: 0, kind: 'landing', k1: 0, p1: 0, p2: 0, ix, iz };
+    } else if (h(1) < 0.55) {
+      const x = ix * HUSH_CELL + 8 + h(2) * (HUSH_CELL - 16), z = iz * HUSH_CELL + 8 + h(3) * (HUSH_CELL - 16);
+      const big = h(4), r = 4 + big * big * 24, k = h(6);
+      const inside = x > HUSH_X + 12 && x < HUSH_X + HUSH_SIZE - 12 && z > 12 && z < HUSH_SIZE - 12;
+      if (inside && Math.hypot(x - L.x, z - L.z) > 54) { // (none crowding the Landing)
+        const kind = r >= 15 && k < 0.25 ? 'hall' : r >= 8 && k < 0.6 ? 'grove' : r >= 6 && k < 0.8 ? 'pool' : 'plain';
+        isle = {
+          x, z, r, ty: 36 + Math.floor(h(5) * 68), hill: kind === 'hall' || kind === 'pool' ? 0 : Math.floor(h(7) * 4), kind,
+          k1: 2 + Math.floor(h(8) * 3), p1: h(9) * 6.283, p2: h(10) * 6.283, ix, iz,
+        };
+      }
+    }
+    memo.set(key, isle);
+    return isle;
+  }
+
+  // how far an island reaches out at an angle (its edge is wavy), and how high its ground is at a column
+  hushEdge(I, x, z) {
+    if (I.kind === 'landing') return I.r;
+    const a = Math.atan2(z - I.z, x - I.x);
+    return I.r * (0.84 + 0.1 * Math.sin(I.k1 * a + I.p1) + 0.07 * Math.sin((I.k1 + 2) * a + I.p2));
+  }
+  hushTop(I, x, z) {
+    const re = this.hushEdge(I, x, z), d = Math.hypot(x + 0.5 - I.x, z + 0.5 - I.z);
+    if (d > re) return -1;
+    return I.ty + Math.round(I.hill * (1 - (d / re) ** 2));
+  }
+
+  // the bridge from cell (ix, iz) to its neighbour east (dir 0) or south (dir 1), if there is one: { a, b }
+  hushBridge(ix, iz, dir) {
+    const seed = this.seed ^ 0x40517a;
+    if (hash3(seed, ix * 2 + dir, 21, iz) > 0.45) return null;
+    const a = this.hushIsle(ix, iz), b = this.hushIsle(ix + (dir ? 0 : 1), iz + (dir ? 1 : 0));
+    if (!a || !b || Math.abs(a.ty - b.ty) > 16) return null;
+    const d = Math.hypot(b.x - a.x, b.z - a.z), gap = d - a.r * 0.84 - b.r * 0.84;
+    return gap > 3 && gap < 72 ? { a, b, d } : null;
+  }
+
   generateHush(cx, cz) {
     const data = new Uint16Array(CHUNK_VOLUME), x0 = cx * CHUNK, z0 = cz * CHUNK, seed = this.seed ^ 0x40517a;
-    const L = HUSH_LANDING, top = L.y - 1;
-    const isle = (ox, oz, r, ty) => {
-      for (let lz = 0; lz < CHUNK; lz++) for (let lx = 0; lx < CHUNK; lx++) {
-        const d = Math.hypot(x0 + lx + 0.5 - ox, z0 + lz + 0.5 - oz);
-        if (d > r) continue;
-        const depth = Math.max(1, Math.round((1 - d / r) * r * 0.6 + hash3(seed, x0 + lx, 7, z0 + lz) * 2)); // (a rounded underside)
-        for (let y = Math.max(0, ty - depth); y <= ty; y++) data[cellIndex(lx, y, lz)] = HUSHSTONE;
+    const inChunk = (x, z) => x >= x0 && x < x0 + CHUNK && z >= z0 && z < z0 + CHUNK;
+    const get = (x, y, z) => (inChunk(x, z) && y >= 0 && y < H ? data[cellIndex(x - x0, y, z - z0)] : -1);
+    const set = (x, y, z, id) => { if (inChunk(x, z) && y >= 0 && y < H) data[cellIndex(x - x0, y, z - z0)] = id; };
+    const put = (x, y, z, id) => { if (get(x, y, z) === AIR) set(x, y, z, id); }; // (only into empty air)
+    // the islands that reach this chunk
+    const isles = [];
+    const R = 34;
+    for (let iz = Math.floor((z0 - R) / HUSH_CELL); iz <= Math.floor((z0 + CHUNK + R) / HUSH_CELL); iz++) {
+      for (let ix = Math.floor((x0 - R) / HUSH_CELL); ix <= Math.floor((x0 + CHUNK + R) / HUSH_CELL); ix++) {
+        const I = this.hushIsle(ix, iz);
+        if (I && I.x + I.r * 1.1 >= x0 && I.x - I.r * 1.1 < x0 + CHUNK && I.z + I.r * 1.1 >= z0 && I.z - I.r * 1.1 < z0 + CHUNK) isles.push(I);
       }
-    };
-    if (Math.abs(x0 + 8 - L.x) < 40 && Math.abs(z0 + 8 - L.z) < 40) isle(L.x, L.z, 22, top);
-    // a small island in about one chunk in five (the one whose spot it is draws all of it that falls in this chunk)
-    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
-      const ax = cx + dx, az = cz + dz;
-      if (hash3(seed, ax, 1, az) > 0.2) continue;
-      const ox = ax * CHUNK + 4 + hash3(seed, ax, 2, az) * 8, oz = az * CHUNK + 4 + hash3(seed, ax, 3, az) * 8;
-      if (Math.hypot(ox - L.x, oz - L.z) < 48) continue; // (none crowding the Landing)
-      isle(ox, oz, 3 + hash3(seed, ax, 4, az) * 6, 40 + Math.floor(hash3(seed, ax, 5, az) * 50));
+    }
+    // stone: a wavy-edged top, a rounded underside, gleam ore in the underside
+    for (const I of isles) {
+      for (let lz = 0; lz < CHUNK; lz++) for (let lx = 0; lx < CHUNK; lx++) {
+        const x = x0 + lx, z = z0 + lz, top = this.hushTop(I, x, z);
+        if (top < 0) continue;
+        const re = this.hushEdge(I, x, z), d = Math.hypot(x + 0.5 - I.x, z + 0.5 - I.z);
+        const depth = Math.max(1, Math.round((1 - d / re) * re * 0.75 + hash3(seed, x, 7, z) * 2));
+        for (let y = Math.max(0, I.ty - depth); y <= top; y++) {
+          data[cellIndex(lx, y, lz)] = y < I.ty - 2 && I.kind !== 'landing' && hash3(seed, x, y, z) < 0.03 ? GLEAM_ORE : HUSHSTONE;
+        }
+      }
+    }
+    // the old bridges: a deck of arch stone three wide, a keel under its middle, and here and there a stone gone
+    const BR = 160;
+    for (let iz = Math.floor((z0 - BR) / HUSH_CELL); iz <= Math.floor((z0 + CHUNK + BR) / HUSH_CELL); iz++) {
+      for (let ix = Math.floor((x0 - BR) / HUSH_CELL); ix <= Math.floor((x0 + CHUNK + BR) / HUSH_CELL); ix++) {
+        for (const dir of [0, 1]) {
+          const B = this.hushBridge(ix, iz, dir);
+          if (!B) continue;
+          const { a, b } = B;
+          if (Math.max(a.x, b.x) < x0 - 2 || Math.min(a.x, b.x) > x0 + CHUNK + 2 || Math.max(a.z, b.z) < z0 - 2 || Math.min(a.z, b.z) > z0 + CHUNK + 2) continue;
+          const ux = (b.x - a.x) / B.d, uz = (b.z - a.z) / B.d, px = -uz, pz = ux;
+          for (let s = 0; s <= B.d; s += 0.5) {
+            const t = s / B.d, cxw = a.x + ux * s, czw = a.z + uz * s;
+            const y = Math.round(a.ty + (b.ty - a.ty) * (t * t * (3 - 2 * t)));
+            if (hash3(seed, Math.floor(cxw), 23, Math.floor(czw)) < 0.035) continue; // (a stone gone)
+            for (let o = -1; o <= 1; o++) put(Math.floor(cxw + px * o), y, Math.floor(czw + pz * o), ARCH_STONE);
+            put(Math.floor(cxw), y - 1, Math.floor(czw), ARCH_STONE);
+          }
+        }
+      }
+    }
+    // what grows and stands on the islands
+    for (const I of isles) {
+      if (I.kind === 'grove') this.hushGrove(I, seed, put);
+      else if (I.kind === 'pool') this.hushPool(I, set, get);
+      else if (I.kind === 'hall') this.hushHall(I, seed, set, put);
     }
     return data;
+  }
+  // a grove of lanternwood: crooked trunks with round crowns of glowing leaves
+  hushGrove(I, seed, put) {
+    const n = 2 + Math.floor(I.r / 3.5);
+    for (let j = 0; j < n; j++) {
+      const a = hash3(seed, I.ix * 37 + j, 11, I.iz) * Math.PI * 2, dist = Math.sqrt(hash3(seed, I.ix * 37 + j, 12, I.iz)) * I.r * 0.62;
+      const tx = Math.floor(I.x + Math.cos(a) * dist), tz = Math.floor(I.z + Math.sin(a) * dist), base = this.hushTop(I, tx, tz);
+      if (base < 0) continue;
+      const tall = 4 + Math.floor(hash3(seed, tx, 13, tz) * 3), lean = hash3(seed, tx, 14, tz) < 0.5 ? 1 : -1, side = hash3(seed, tx, 15, tz) < 0.5;
+      let x = tx, z = tz;
+      for (let k = 1; k <= tall; k++) {
+        if (k === tall - 1) { if (side) x += lean; else z += lean; } // (a crook near the top)
+        put(x, base + k, z, LANTERN_LOG);
+      }
+      const top = base + tall;
+      for (let dy = -1; dy <= 2; dy++) for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) {
+        const d = Math.hypot(dx, dy * 1.3, dz);
+        if (d < 2.9 - (hash3(seed, x + dx, top + dy, z + dz) < 0.25 ? 0.7 : 0)) put(x + dx, top + dy, z + dz, LANTERN_LEAVES);
+      }
+    }
+  }
+  // a still pool in the middle of the island, two deep in its middle
+  hushPool(I, set, get) {
+    const pr = Math.max(2.2, I.r * 0.4);
+    for (let dz = -Math.ceil(pr); dz <= Math.ceil(pr); dz++) for (let dx = -Math.ceil(pr); dx <= Math.ceil(pr); dx++) {
+      const x = Math.floor(I.x) + dx, z = Math.floor(I.z) + dz, d = Math.hypot(dx, dz);
+      if (d >= pr || get(x, I.ty, z) !== HUSHSTONE) continue;
+      set(x, I.ty, z, QUIETWATER);
+      if (d < pr - 1.5 && get(x, I.ty - 1, z) === HUSHSTONE && get(x, I.ty - 2, z) === HUSHSTONE) set(x, I.ty - 1, z, QUIETWATER);
+    }
+  }
+  // an echo hall: a hushstone brick floor and broken walls (no roof), arch stone at the corners, and a chest at the
+  // back (see hushHallChest)
+  hushHall(I, seed, set, put) {
+    const cx = Math.floor(I.x), cz = Math.floor(I.z), y = I.ty;
+    for (let dz = -5; dz <= 5; dz++) for (let dx = -6; dx <= 6; dx++) {
+      const x = cx + dx, z = cz + dz;
+      set(x, y, z, HUSH_BRICKS);
+      for (let k = 1; k <= 5; k++) set(x, y + k, z, AIR);
+      const edge = Math.abs(dx) === 6 || Math.abs(dz) === 5, corner = Math.abs(dx) === 6 && Math.abs(dz) === 5;
+      if (corner) { for (let k = 1; k <= 5; k++) set(x, y + k, z, ARCH_STONE); continue; }
+      if (!edge || (dz === -5 && Math.abs(dx) <= 1)) continue; // (the doorway)
+      const h = 4 - Math.floor(hash3(seed, x, 31, z) * 4); // (broken down, in places to nothing)
+      for (let k = 1; k <= h; k++) set(x, y + k, z, HUSH_BRICKS);
+    }
+    for (const [dx, dz] of [[-3, -1], [3, -1], [-3, 2], [3, 2]]) { // a broken colonnade
+      const h = 1 + Math.floor(hash3(seed, cx + dx, 32, cz + dz) * 4);
+      for (let k = 1; k <= h; k++) put(cx + dx, y + k, cz + dz, ARCH_STONE);
+    }
+    const [hx, hy, hz] = this.hushHallChest(I);
+    set(hx, hy, hz, LOOT_CHEST);
+  }
+  hushHallChest(I) { return [Math.floor(I.x), I.ty + 1, Math.floor(I.z) + 3]; }
+  // the echo hall (an island holding one) at or next to a spot, if any
+  hushHallNear(x, z) {
+    const ix = Math.floor(x / HUSH_CELL), iz = Math.floor(z / HUSH_CELL);
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+      const I = this.hushIsle(ix + dx, iz + dz);
+      if (I?.kind === 'hall' && Math.abs(I.x - x) < 10 && Math.abs(I.z - z) < 10) return I;
+    }
+    return null;
   }
 
   // (next Cb) A chunk of the deep layer, from y = -128 (its local layer 0) to -1: bedrock at the bottom, deep stone

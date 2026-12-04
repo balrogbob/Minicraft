@@ -1587,6 +1587,7 @@ const METAL_COLORS = {
   [STAINLESS_INGOT]: [210, 218, 224], [STEEL_INGOT]: [146, 154, 166], [AL_BRONZE_INGOT]: [226, 186, 100],
   [NICKEL_INGOT]: [190, 200, 176], [CUPRONICKEL_INGOT]: [214, 170, 140], [URANIUM_INGOT]: [126, 214, 72],
   [INVAR_INGOT]: [168, 176, 170], [STARSTEEL_INGOT]: [150, 170, 230], [COBALT_INGOT]: [62, 104, 220],
+  [GLEAM_INGOT]: [240, 222, 160], // (R3)
 };
 const dim = (c, k) => c.map((v) => Math.round(v * k));
 for (const m of TOOL_MATERIALS) MAT[m.key] = [METAL_COLORS[m.ingot], dim(METAL_COLORS[m.ingot], 0.62)];
@@ -4170,3 +4171,77 @@ ITEM_PAINTERS[WHISTLE] = (ctx) => { // a carved wooden whistle on a string loop
 export const MOD_TILE_FIRST = 900;
 export function setTilePainter(tile, paint) { P[tile] = paint; }
 export function setItemPainter(id, paint) { ITEM_PAINTERS[id] = paint; }
+
+// ---------- (R3) the land of the Hush ----------
+import { GLEAM_INGOT, LANTERN_POD, QUIET_BUCKET } from './blocks.js';
+P[T.HUSH_BRICKS] = (t) => { // pale hushstone cut into long, neat bricks
+  bricks(t, [206, 202, 218], [150, 146, 166]);
+  t.speckle([222, 218, 234], 0.08, 0.04);
+};
+P[T.ARCH_STONE] = (t) => { // old worn arch stone: big pale blocks, warmer than hushstone, with a weathered seam
+  for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) {
+    const seam = y === 7 || (y < 7 ? x === 10 : x === 4);
+    t.set(x, y, seam ? [146, 136, 128] : t.vary((x * 5 + y * 3) % 13 === 0 ? [190, 180, 168] : [214, 204, 190], 0.05));
+  }
+};
+P[T.LANTERN_LOG] = (t) => { // dark twisted bark, with glowing amber seams running up it
+  for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) {
+    const seam = (x + Math.floor(y / 4)) % 6 === 0;
+    t.set(x, y, seam ? t.vary([250, 196, 96], 0.06) : t.vary(x % 3 === 0 ? [62, 48, 60] : [84, 66, 80], 0.07));
+  }
+};
+P[T.LANTERN_LOG_TOP] = (t) => {
+  for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) {
+    const d = Math.hypot(x - 7.5, y - 7.5), ring = Math.floor(d) % 3;
+    t.set(x, y, d > 6.6 ? t.vary([70, 54, 68], 0.06) : d < 1.5 ? [255, 214, 120] : t.vary(ring ? [214, 170, 110] : [176, 132, 84], 0.05));
+  }
+};
+P[T.LANTERN_PLANKS] = (t) => { // warm honey-gold boards that seem lit from inside
+  for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) {
+    const gap = y % 4 === 3, grain = (x * 3 + (y >> 2) * 5) % 7 === 0;
+    t.set(x, y, gap ? [150, 104, 62] : t.vary(grain ? [214, 160, 92] : [236, 188, 112], 0.04));
+  }
+};
+P[T.LANTERN_LEAVES] = (t) => { // deep plum leaves, with pale gold pods glowing among them
+  for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) {
+    const hole = (x * 7 + y * 11) % 9 === 0;
+    t.set(x, y, t.vary((x + y) % 3 ? [96, 62, 112] : [124, 82, 140], 0.1), hole ? 0 : 255);
+  }
+  for (const [cx, cy] of [[3, 4], [11, 3], [7, 9], [13, 12], [2, 13]]) {
+    t.set(cx, cy, [255, 226, 140]); t.set(cx + 1, cy, [250, 200, 110]); t.set(cx, cy + 1, [250, 200, 110]); t.set(cx + 1, cy + 1, [226, 170, 90]);
+  }
+};
+P[T.LANTERN_LAMP] = (t) => { // a glowing pod in a lanternwood frame
+  for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) {
+    const edge = x < 2 || y < 2 || x > 13 || y > 13, d = Math.hypot(x - 7.5, y - 7.5);
+    t.set(x, y, edge ? t.vary([150, 104, 62], 0.05) : t.vary(d < 2.5 ? [255, 246, 200] : d < 4.5 ? [255, 214, 120] : [240, 170, 80], 0.04));
+  }
+};
+P[T.QUIETWATER] = (t) => { // perfectly still and glassy: deep violet-blue, with a few soft highlights
+  for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) {
+    const hi = (x * 3 + y * 5) % 17 === 0;
+    t.set(x, y, hi ? [178, 176, 230] : t.vary([74, 78, 138], 0.04), 180);
+  }
+};
+P[T.GLEAM_ORE] = (t) => { // hushstone with pale gold flecks that catch the light
+  P[T.HUSHSTONE](t);
+  for (let n = 0; n < 6; n++) {
+    const cx = 2 + t.r() * 11, cy = 2 + t.r() * 11;
+    for (let k = 0; k < 4; k++) {
+      const x = Math.round(cx + (t.r() - 0.5) * 3), y = Math.round(cy + (t.r() - 0.5) * 3);
+      t.set(x, y + 1, [176, 150, 90]);
+      t.set(x, y, t.vary(k ? [244, 222, 150] : [255, 248, 210], 0.05));
+    }
+  }
+};
+ITEM_PAINTERS[GLEAM_INGOT] = ingotPainter([240, 222, 160]);
+ITEM_PAINTERS[LANTERN_POD] = (ctx) => { // a plump glowing seed pod on a short stalk
+  rect(ctx, 7, 2, 2, 3, [96, 62, 112]);
+  blob(ctx, 8, 9.5, 4.5, 5.5, [250, 206, 110], [214, 160, 80]);
+  rect(ctx, 6, 7, 2, 3, [255, 240, 190]);
+};
+ITEM_PAINTERS[QUIET_BUCKET] = (ctx) => { // a wooden bucket brimming with pale still water
+  rect(ctx, 3, 5, 10, 9, [130, 92, 54]); rect(ctx, 4, 6, 8, 7, [158, 114, 68]);
+  rect(ctx, 3, 8, 10, 1, [96, 96, 104]); rect(ctx, 3, 12, 10, 1, [96, 96, 104]);
+  rect(ctx, 4, 5, 8, 2, [190, 184, 232]); rect(ctx, 5, 5, 3, 1, [236, 232, 252]);
+};

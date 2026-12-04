@@ -1,5 +1,6 @@
 // Day/night cycle: sky and fog colour, sun, moon, stars and overall world brightness.
 import * as THREE from 'three';
+import { HUSH_MIST } from './terrain.js';
 
 export const DAY_LENGTH = 12 * 60; // seconds for a full day + night
 
@@ -96,6 +97,8 @@ function cloudFade() {
 }
 
 export const HUSH_BREATH = 1200; // (R1) seconds for one breath of the Hush's light, dim to bright and back
+// (R3) how bright the breath is (0 dim .. 1 bright) at a time on the world's clock (in seconds): the same for everyone
+export const hushBreath = (clock) => 0.5 - 0.5 * Math.cos(((clock % HUSH_BREATH) / HUSH_BREATH) * Math.PI * 2);
 
 export class Sky {
   constructor(scene) {
@@ -149,6 +152,24 @@ export class Sky {
     this.clouds.rotation.x = -Math.PI / 2;
     this.clouds.renderOrder = -1;
     scene.add(this.clouds);
+    // (R3) the Hush's mist sea: two pale, slowly drifting sheets under the islands (fogged, so they fade off far away)
+    this.mistSea = new THREE.Group();
+    const fade = document.createElement('canvas'); fade.width = fade.height = 128; // (soft round edges, so the sheet never ends in a line across the sky)
+    const fg = fade.getContext('2d'), grad = fg.createRadialGradient(64, 64, 20, 64, 64, 64);
+    grad.addColorStop(0, '#fff'); grad.addColorStop(0.55, '#fff'); grad.addColorStop(1, '#000');
+    fg.fillStyle = grad; fg.fillRect(0, 0, 128, 128);
+    const fadeTex = new THREE.CanvasTexture(fade);
+    for (const [y, o] of [[HUSH_MIST, 0.82], [HUSH_MIST - 4, 0.9]]) {
+      const tex = cloudTexture();
+      tex.repeat.set(3, 3);
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(1400, 1400), new THREE.MeshBasicMaterial({
+        color: 0xd8d0ee, map: tex, alphaMap: fadeTex, transparent: true, opacity: o, depthWrite: false, side: THREE.DoubleSide,
+      }));
+      m.rotation.x = -Math.PI / 2; m.position.y = y;
+      this.mistSea.add(m);
+    }
+    this.mistSea.visible = false;
+    scene.add(this.mistSea);
   }
 
   get isNight() { return this.time > 0.53 && this.time < 0.97; }
@@ -169,8 +190,10 @@ export class Sky {
     // (R1) the Hush: no sun and no night, only a still violet twilight that slowly brightens and dims (its "breath",
     // HUSH_BREATH seconds round)
     if (this.hush) {
-      this.breathT = ((this.breathT ?? 0) + dt) % HUSH_BREATH;
-      const b = 0.5 - 0.5 * Math.cos((this.breathT / HUSH_BREATH) * Math.PI * 2); // 0 dim .. 1 bright
+      // ((R3) on the world's clock when the game gives it, so everyone breathes together)
+      this.breathT = Number.isFinite(this.clock) ? this.clock % HUSH_BREATH : ((this.breathT ?? 0) + dt) % HUSH_BREATH;
+      const b = hushBreath(this.breathT); // 0 dim .. 1 bright
+      this.breath = b;
       light = 0.34 + 0.16 * b;
       sky = [0.2 + 0.08 * b, 0.17 + 0.07 * b, 0.3 + 0.1 * b];
     }
@@ -200,6 +223,20 @@ export class Sky {
         this.scene.background = this.scene.fog.color.clone();
         this.scene.fog.near *= 1 - m * 0.9; this.scene.fog.far *= 1 - m * 0.6;
       }
+      // (R3) in the Hush's mist sea (or just over it) the view closes in, pale and violet
+      const mk = this.hush ? Math.max(0, Math.min(1, (HUSH_MIST + 2 - camPos.y) / 6)) : 0;
+      if (mk > 0) {
+        const pale = new THREE.Color(0.8, 0.76, 0.9).multiplyScalar(Math.max(light, 0.4));
+        this.scene.fog.color.lerp(pale, mk);
+        this.scene.background = this.scene.fog.color.clone();
+        this.scene.fog.near *= 1 - mk * 0.95; this.scene.fog.far = Math.max(6, this.scene.fog.far * (1 - mk * 0.88));
+      }
+    }
+    this.inMist = this.hush && camPos.y < HUSH_MIST + 0.5;
+    this.mistSea.visible = !!this.hush && !underwater;
+    if (this.mistSea.visible) {
+      this.mistSea.position.set(camPos.x, 0, camPos.z);
+      for (const m of this.mistSea.children) m.material.map.offset.set((camPos.x + (this.breathT ?? 0) * 0.4) / 470, -camPos.z / 470);
     }
 
     // (Cb1) the deep layer: no sky down there, so the view fades to black (and unloaded chunks show black, not sky)

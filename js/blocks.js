@@ -292,7 +292,7 @@ ORES.forEach((o, i) => block(o.id, {
   name: o.name, tex: T.ORE0 + i, hardness: o.hardness, tool: 'pick', needsTool: true, tier: o.tier,
   drop: o.drop ? () => [[o.drop, 1 + (Math.random() < 0.4 ? 1 : 0)]] : o.id,
 }));
-export const isOre = (id) => (id >= IRON_ORE && id <= TUNGSTEN_ORE) || id === NICKEL_ORE || id === URANIUM_ORE || id === COBALT_ORE;
+export const isOre = (id) => (id >= IRON_ORE && id <= TUNGSTEN_ORE) || id === NICKEL_ORE || id === URANIUM_ORE || id === COBALT_ORE || id === GLEAM_ORE;
 // cold and dry places
 block(SNOW_GRASS, { name: 'Snowy Grass', sound: 'grass', top: T.SNOW, bottom: T.DIRT, side: T.SNOW_GRASS_SIDE, hardness: 0.9, tool: 'shovel', drop: DIRT });
 block(SNOW, { name: 'Snow', sound: 'sand', tex: T.SNOW, hardness: 0.5, tool: 'shovel' });
@@ -1013,10 +1013,21 @@ export const SHAPE_MATS = [
   { key: 'clay', name: 'Brick', full: CLAY_BRICKS, tex: T.CLAY_BRICKS, tool: 'pick', hardness: 2.5, needsTool: true },
   { key: 'sandstone', name: 'Sandstone', full: SANDSTONE, tex: { top: T.SANDSTONE_TOP, side: T.SANDSTONE_SIDE, bottom: T.SANDSTONE_TOP }, tool: 'pick', hardness: 2, needsTool: true },
 ];
-export const slabId = (mat, top = false) => SHAPED + mat * 6 + (top ? 1 : 0);
-export const stairId = (mat, facing = 0) => SHAPED + mat * 6 + 2 + facing;
+// (R3) materials past the first six take their shapes from a second range (see SHAPED2 below)
+export const SHAPED2 = 1760; // 1760..1771: + (material - 6) * 6 + the same
+const shapeBase = (mat) => (mat < 6 ? SHAPED + mat * 6 : SHAPED2 + (mat - 6) * 6);
+export const slabId = (mat, top = false) => shapeBase(mat) + (top ? 1 : 0);
+export const stairId = (mat, facing = 0) => shapeBase(mat) + 2 + facing;
 const STAIR_BOXES = [[0, 0, 0, 16, 8, 16], [0, 8, 0, 16, 16, 8]];
-SHAPE_MATS.forEach((m, mi) => {
+SHAPE_MATS.forEach((m, mi) => addShapes(m, mi));
+// a material's slabs and stairs (and later ones: added to SHAPE_MATS, with their recipes)
+export function addShapeMat(m) {
+  const mi = SHAPE_MATS.push(m) - 1;
+  addShapes(m, mi);
+  RECIPES.push({ out: [slabId(mi), 6], in: [[m.full, 3]], table: true }, { out: [stairId(mi), 4], in: [[m.full, 6]], table: true });
+  return mi;
+}
+function addShapes(m, mi) {
   const base = { sound: m.sound ?? 'stone', tool: m.tool, hardness: m.hardness, needsTool: !!m.needsTool, transparent: true };
   const slab = slabId(mi);
   for (const top of [false, true]) {
@@ -1033,7 +1044,7 @@ SHAPE_MATS.forEach((m, mi) => {
       variantOf: f ? stairId(mi) : 0, drop: stairId(mi),
     });
   }
-});
+}
 export const isSlab = (id) => !!BLOCKS[id]?.slab;
 
 // Fences and glass panes join up to their own kind and to solid blocks beside them (see world.js).
@@ -3919,6 +3930,50 @@ export const WAYSTONE_SHARD = 3417, PORTAL_KEY = 3418;
 Object.assign(T, { HUSHSTONE: 558 });
 export const HUSHSTONE = 1752;
 block(HUSHSTONE, { name: 'Hushstone', tex: T.HUSHSTONE, hardness: 2, tool: 'pick', sound: 'stone' });
+
+// ---------- (R3) the land of the Hush ----------
+// Hushstone bricks and the old arch stone of its bridges (with slabs, stairs and walls); lanternwood, whose leaves
+// glow and bear lantern pods; quietwater, a liquid that never flows; and gleam, the ore under the islands.
+Object.assign(T, {
+  HUSH_BRICKS: 559, ARCH_STONE: 560, LANTERN_LOG: 561, LANTERN_LOG_TOP: 562, LANTERN_PLANKS: 563, LANTERN_LEAVES: 564,
+  QUIETWATER: 565, GLEAM_ORE: 566, LANTERN_LAMP: 567,
+});
+export const HUSH_BRICKS = 1753, ARCH_STONE = 1754, LANTERN_LOG = 1755, LANTERN_PLANKS = 1756, LANTERN_LEAVES = 1757,
+  QUIETWATER = 1758, GLEAM_ORE = 1759, // 1760..1771: hushstone brick and arch stone slabs and stairs (SHAPED2)
+  HUSH_BRICK_WALL = 1772, ARCH_WALL = 1773, LANTERN_LAMP = 1774;
+export const GLEAM_INGOT = 3424, GLEAM_DUST = 3425, LANTERN_POD = 3426, QUIET_BUCKET = 3427;
+block(HUSH_BRICKS, { name: 'Hushstone Bricks', tex: T.HUSH_BRICKS, hardness: 2.25, tool: 'pick', sound: 'stone' });
+block(ARCH_STONE, { name: 'Arch Stone', tex: T.ARCH_STONE, hardness: 2.5, tool: 'pick', sound: 'stone' });
+block(LANTERN_LOG, { name: 'Lanternwood Log', sound: 'wood', side: T.LANTERN_LOG, top: T.LANTERN_LOG_TOP, bottom: T.LANTERN_LOG_TOP, hardness: 2.5, tool: 'axe', light: 4, tint: 5 });
+block(LANTERN_PLANKS, { name: 'Lanternwood Planks', sound: 'wood', tex: T.LANTERN_PLANKS, hardness: 2, tool: 'axe', light: 3, tint: 5 });
+block(LANTERN_LEAVES, {
+  name: 'Lanternwood Leaves', sound: 'leaves', tex: T.LANTERN_LEAVES, transparent: true, hardness: 0.3, light: 8, tint: 5,
+  drop: () => [[LANTERN_POD, Math.random() < 0.35 ? 1 : 0]],
+});
+block(LANTERN_LAMP, { name: 'Lanternwood Lamp', sound: 'wood', tex: T.LANTERN_LAMP, hardness: 1, tool: 'axe', light: 15, tint: 5 });
+block(QUIETWATER, { name: 'Quietwater', tex: T.QUIETWATER, transparent: true, liquid: true, hardness: Infinity, drop: 0, sound: 'water', light: 3, tint: 2 });
+ORES.push({ id: GLEAM_ORE, name: 'Gleam Ore', ingot: GLEAM_INGOT, tier: 6, hardness: 6, y: [0, 0], chance: 0, color: [236, 214, 140], tile: T.GLEAM_ORE, dust: GLEAM_DUST, hushOnly: true });
+block(GLEAM_ORE, { name: 'Gleam Ore', tex: T.GLEAM_ORE, hardness: 6, tool: 'pick', needsTool: true, tier: 6, light: 2, tint: 5 });
+ITEMS[GLEAM_INGOT] = { name: 'Gleam Ingot', ingot: true, about: 'from gleam ore, found under the islands of the Hush. Light, and faintly warm' };
+ITEMS[GLEAM_DUST] = { name: 'Gleam Dust', dust: ORES[ORES.length - 1] };
+ITEMS[dirtyDust(GLEAM_ORE)] = { name: 'Dirty Gleam Dust', about: 'wash it for clean dust, or smelt it as it is' };
+ITEMS[LANTERN_POD] = { name: 'Lantern Pod', food: 2, about: 'a seed pod from a lanternwood tree, glowing softly. Sweet, and a little warm' };
+ITEMS[QUIET_BUCKET] = { name: 'Bucket of Quietwater', stack: 1, about: 'poured out, it stays just where you put it: it never flows' };
+const HUSH_BRICK_MAT = addShapeMat({ key: 'hushbricks', name: 'Hushstone Brick', full: HUSH_BRICKS, tex: T.HUSH_BRICKS, tool: 'pick', hardness: 2.25 });
+const ARCH_MAT = addShapeMat({ key: 'arch', name: 'Arch Stone', full: ARCH_STONE, tex: T.ARCH_STONE, tool: 'pick', hardness: 2.5 });
+export const HUSH_SHAPES = [HUSH_BRICK_MAT, ARCH_MAT];
+for (const [id, name, full, tex] of [[HUSH_BRICK_WALL, 'Hushstone Brick', HUSH_BRICKS, T.HUSH_BRICKS], [ARCH_WALL, 'Arch Stone', ARCH_STONE, T.ARCH_STONE]]) {
+  block(id, {
+    name: `${name} Wall`, shape: 'wall', sound: 'stone', tool: 'pick', hardness: 2.5, transparent: true, wallTex: tex,
+    model: [[4, 0, 4, 12, 16, 12, tex], [0, 0, 5, 4, 14, 11, tex], [12, 0, 5, 16, 14, 11, tex]],
+  });
+  RECIPES.push({ out: [id, 6], in: [[full, 6]], table: true });
+}
+RECIPES.push(
+  { out: [HUSH_BRICKS, 4], in: [[HUSHSTONE, 4]] },
+  { out: [LANTERN_PLANKS, 4], in: [[LANTERN_LOG, 1]] },
+  { out: [LANTERN_LAMP, 2], in: [[LANTERN_PLANKS, 2], [LANTERN_POD, 3], [GLASS, 1]], table: true },
+);
 block(WAYGATE, { name: 'Waygate', side: T.GATE_SIDE, top: T.GATE_TOP, bottom: T.BRICKS, hardness: 4, tool: 'pick', needsTool: true, sound: 'stone' });
 ITEMS[WAYGATE] = { name: 'Waygate', about: 'a ring of carved stone. Attune it with a portal key and it links up with every other attuned waygate' };
 ITEMS[WAYSTONE_SHARD] = { name: 'Waystone Shard', about: 'a sliver of an old gate, still faintly warm. Bring three to a waygate' };
