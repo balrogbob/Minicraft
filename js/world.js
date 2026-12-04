@@ -6,7 +6,7 @@ import {
   PUMPKIN, isWheat, WATER_FLOW, WATER_FALL, WATER_WHEEL, isWaterId, isFlowing, waterLevel, LAVA, OBSIDIAN, COBBLE, FLOWERS, isFlower, isWetId,
   COLORS, STAINED_GLASS, STAINED_PANE,
 } from './blocks.js';
-import { PALM_SAPLING, PALM_FRONDS, PALM_CROWN, SAND, STONE, EXTRA_BLOCKS, plainBlock } from './blocks.js';
+import { PALM_SAPLING, PALM_FRONDS, PALM_CROWN, SAND, STONE, EXTRA_BLOCKS, plainBlock, QUIETWATER } from './blocks.js';
 
 // Water wheels let water run through their cell (and over them); see waterAt().
 const isWheel = (id) => id === WATER_WHEEL || id === WATER_WHEEL + 1;
@@ -213,7 +213,7 @@ export class World {
     return BLOCKS[c.data[cellIndex(x, y, z)]]?.solid ?? false;
   }
 
-  isWater(x, y, z) { return isWaterId(this.waterAt(x, y, z)); }
+  isWater(x, y, z) { const id = this.waterAt(x, y, z); return isWaterId(id) || id === QUIETWATER; } // ((R3) quietwater swims like water)
 
   // The water in a cell: the block itself, except that a water wheel's cell can hold flowing water too
   // (kept in wheelWater rather than in the block data).
@@ -1253,7 +1253,7 @@ export class World {
     let nx = 0, ny = 0, nz = 0, t = 0;
     while (t <= maxDist) {
       const id = this.get(x, y, z);
-      if (id !== AIR && (!BLOCKS[id].liquid || (liquids && (id === WATER || id === LAVA))) && (!solidOnly || BLOCKS[id].solid)) {
+      if (id !== AIR && (!BLOCKS[id].liquid || (liquids && (id === WATER || id === LAVA || id === QUIETWATER))) && (!solidOnly || BLOCKS[id].solid)) {
         // slabs, stairs, gates and trapdoors: the ray must hit one of their boxes, not just their cell
         // (and so must a torch, a ladder or a plant: see pickBoxes)
         const boxes = BLOCKS[id].liquid ? null : this.pickBoxes(x, y, z, id);

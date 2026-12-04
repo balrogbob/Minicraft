@@ -35,7 +35,11 @@ export class Sound {
       if (!AC) return;
       this.ctx = new AC();
       this.master = this.ctx.createGain();
-      this.master.connect(this.ctx.destination);
+      // ((R3) through a soft low-pass, which the Hush closes down: see setMuffle)
+      this.muffleFilter = this.ctx.createBiquadFilter();
+      this.muffleFilter.type = 'lowpass'; this.muffleFilter.frequency.value = 20000; this.muffleFilter.Q.value = 0.5;
+      this.master.connect(this.muffleFilter).connect(this.ctx.destination);
+      this.setMuffle(this.muffled ?? false);
       this.applyVolume();
       const len = this.ctx.sampleRate; // 1 s of white noise, reused by every effect
       this.noise = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
@@ -43,6 +47,12 @@ export class Sound {
       for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
     }
     if (this.ctx.state === 'suspended') this.ctx.resume();
+  }
+
+  // (R3) muffled: everything sounds as if heard through thick air (the Hush)
+  setMuffle(on) {
+    this.muffled = !!on;
+    if (this.muffleFilter) this.muffleFilter.frequency.setTargetAtTime(on ? 1100 : 20000, this.ctx.currentTime, 0.4);
   }
 
   applyVolume() {

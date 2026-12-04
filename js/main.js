@@ -47,7 +47,7 @@ import { Fireworks } from './fireworks.js';
 import { makePalette } from './voxels.js';
 import { createAtlas, createGlowMask, createIcons, createCrackCanvases, createWaterCanvas, createHudIcons, paintSeason, ATLAS_COLS } from './textures.js';
 import { World, CHUNK, WORLD_SIZE, chunkKey, DEEP_KEY, skyBrightness, lightBrightness, inHush, HUSH_X } from './world.js';
-import { HUSH_LANDING } from './terrain.js';
+import { HUSH_LANDING, HUSH_MIST } from './terrain.js';
 import { buildBuilding, houseStyle, tavernSignAt } from './buildings.js';
 import { growthPlots, K_NONE, K_EDGE } from './villages.js';
 import { localIndex, CHUNK_VOLUME, OLD_CHUNK_VOLUME, H, SEA_LEVEL, SNOW_LINE, WORLD_CHUNKS } from './terrain.js';
@@ -2724,6 +2724,7 @@ function tickLamps(dt) {
 // Sleep from evening until sunrise (and remember this bed as where you respawn).
 const canSleepNow = () => sky.time > 0.46 || weather.raining;
 function useBed(x, y, z) {
+  if (inHush(x)) { toast('There\'s no night in the Hush to sleep through, and no rest: a bed here does nothing', 3000); return; } // (R3)
   bedSpawn = { x, y, z };
   if (!canSleepNow()) { toast('Respawn point set. You can only sleep in the evening, at night or through a storm.', 2500); return; }
   const lurking = mobs.mobs.some((m) => m.spec.hostile && !m.dying &&
@@ -3629,6 +3630,7 @@ const TREASURE_LOOT = [
   [GOLD_INGOT, 6, 14, 1], [SILVER_INGOT, 3, 8, 0.6], [CRYSTAL_SHARD, 3, 8, 0.6], [STARSTEEL_INGOT, 1, 2, 0.25], [COMPASS, 1, 1, 0.3], [GUNPOWDER, 2, 6, 0.4],
 ];
 function placeLoot(x, y, z) {
+  if (inHush(x)) return HUSH_LOOT; // (R3) an echo hall's chest
   const cx = Math.floor(x / CHUNK), cz = Math.floor(z / CHUNK), g = world.generator;
   const tp = g.templeAt?.(cx, cz), il = g.islandAt?.(cx, cz);
   if (tp && tp.chest[0] === x && tp.chest[1] === y && tp.chest[2] === z) return TEMPLE_LOOT;
@@ -5186,7 +5188,7 @@ function placeInner() {
       (target.id === SUGAR_CANE || (ground && waterBeside(target.x, target.y, target.z)));
     if (!plantable) { eatCane(); return; }
   }
-  if (held?.id === BUCKET || held?.id === WATER_BUCKET) { useBucket(held.id); return; }
+  if (held?.id === BUCKET || held?.id === WATER_BUCKET || held?.id === BK.QUIET_BUCKET) { useBucket(held.id); return; }
   if (held?.id === LEAD_BUCKET || held?.id === LAVA_BUCKET) { useLeadBucket(held.id); return; }
   // grapes on a trellis plant a vine; a carrot or potato aimed at the top of soil is planted, not eaten
   if (held?.id === GRAPES && target?.id === TRELLIS) {
@@ -5443,10 +5445,10 @@ function kineticVariant(id) {
 function useBucket(id) {
   if (id === BUCKET) {
     const hit = world.raycast(player.eye, player.lookDir(), REACH, false, true);
-    if (!hit || hit.id !== WATER) { toast('Tap still water to fill the bucket'); return; }
+    if (!hit || (hit.id !== WATER && hit.id !== BK.QUIETWATER)) { toast('Tap still water to fill the bucket'); return; }
     world.setBlock(hit.x, hit.y, hit.z, AIR);
     inventory.consumeHeld();
-    if (inventory.add(WATER_BUCKET, 1)) toast('Inventory full: dropped at your feet');
+    if (inventory.add(hit.id === BK.QUIETWATER ? BK.QUIET_BUCKET : WATER_BUCKET, 1)) toast('Inventory full: dropped at your feet');
     sound.splash(false);
     return;
   }
@@ -5454,7 +5456,7 @@ function useBucket(id) {
   const x = target.x + target.nx, y = target.y + target.ny, z = target.z + target.nz;
   const there = world.get(x, y, z);
   if (!world.inBounds(x, y, z) || (there !== AIR && !isFlowing(there))) return;
-  world.setBlock(x, y, z, WATER);
+  world.setBlock(x, y, z, id === BK.QUIET_BUCKET ? BK.QUIETWATER : WATER);
   inventory.slots[inventory.selected] = { id: BUCKET, count: 1 };
   inventory.onChange();
   sound.splash(false);
@@ -8074,7 +8076,8 @@ function musicMood(dt) {
   const e = player.eye, x = Math.floor(e.x), y = Math.floor(e.y), z = Math.floor(e.z);
   const v = world.generator.nearestVillage(x, z, 1);
   const nearVillage = v && Math.hypot(v.x - e.x, v.z - e.z) < 56;
-  moodNow = player.eyeInWater ? 'water'
+  moodNow = inHush(e.x) ? 'night' // ((R3) slow and sparse)
+    : player.eyeInWater ? 'water'
     : !(world.skyAt(x, y, z) > 0) && y < SEA_LEVEL + 2 ? 'cave'
     : nearVillage && festivalToday() ? 'festival'
     : nearVillage && !sky.isNight ? 'village'
@@ -11650,7 +11653,7 @@ function stepGame(now, dt) {
     world.tickPlants(dt);
     world.tickLeaves(dt);
     tickLamps(dt);
-    tickExplore(dt); tickTreasure(dt); tickQuests(dt); tickGateArrive(dt); tickThresholds(dt); tickDodgeButton(dt); tickAmbush(dt); tickTeams(dt); tickLocks(dt); tickPiles(dt); tickStables(dt); tickStalactites(dt); tickSnow(dt); tickVillages(dt); tickStorm(dt); tickFires(dt); tickLandHazards(dt); modEmit('tick', dt); tickPuzzles(dt); tickHearths(dt);
+    tickExplore(dt); tickTreasure(dt); tickQuests(dt); tickGateArrive(dt); tickThresholds(dt); tickMist(dt); tickDodgeButton(dt); tickAmbush(dt); tickTeams(dt); tickLocks(dt); tickPiles(dt); tickStables(dt); tickStalactites(dt); tickSnow(dt); tickVillages(dt); tickStorm(dt); tickFires(dt); tickLandHazards(dt); modEmit('tick', dt); tickPuzzles(dt); tickHearths(dt);
     crows.update(dt, world, player.pos, {
       day: lightUniforms.uDay.value,
       eat: (x, y, z) => world.setBlock(x, y, z, WHEAT_3 - 2), // back to green shoots
@@ -11775,6 +11778,7 @@ function stepGame(now, dt) {
   const before = sky.time;
   if (world && worldReady) { tickBeams(paused ? 0 : dt); sky.mist = inHush(player.pos.x) ? 0 : mistNow(); }
   sky.voidK = world.minY < 0 ? Math.max(0, Math.min(1, (-2 - eye.y) / 10)) : 0; // (Cb1: black below the surface layer)
+  sky.clock = (day + sky.time) * DAY_LENGTH; // ((R3) the Hush breathes on the world's clock)
   sky.update(paused ? 0 : dt, eye, lightUniforms.uDay, player.eyeInWater);
   if (sky.time < before) { // the clock wrapped round to sunrise
     day++; caneToday = 0;
@@ -12720,7 +12724,7 @@ function tickThresholds(dt) {
       const d = dx * dx + dz * dz;
       if (d > R * R || (best && d >= best.d)) continue;
       const x = b.x + dx, z = b.z + dz, y = topSolid(x, z);
-      if (y < 0 || y > 120) continue;
+      if (y < 0 || y > 120 || !HUSH_GROUND.has(world.get(x, y, z))) continue; // ((R3) on stone, not in a tree)
       if ([HUSH_LANDING, LANDING_GATE].some((q) => Math.abs(x - q.x) <= 2 && Math.abs(z - q.z) <= 2)) continue; // (not in the Landing's way)
       if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([ox, oz]) => topSolid(x + ox, z + oz) !== y)) continue;
       best = { x, y: y + 1, z, d };
@@ -12760,3 +12764,38 @@ function landingGate() {
 $('btn-gate-other').addEventListener('click', openOtherDoor);
 Object.assign(window.minicraft, { openOtherDoor, crossThreshold, twinSpot, LANDING_GATE, tickThresholds, worldReturn, openGatePanel });
 Object.defineProperty(window.minicraft, 'twinBuild', { get: () => twinBuild, configurable: true });
+
+// ---------- (R3) the land of the Hush ----------
+// The mist sea under the islands: falling into it slows you, and falling right through it puts you back on the last
+// island you stood on (a few hearts down). Anything dropped in it is lost. Sounds are muffled in the Hush.
+const HUSH_GROUND = new Set([HUSHSTONE, BK.HUSH_BRICKS, BK.ARCH_STONE, BK.GLEAM_ORE]);
+const MIST_FALL = 5, MIST_FLOOR = 6, MIST_HURT = 6;
+let lastFirm = null, mistTimer = 0;
+function tickMist(dt) {
+  const hush = inHush(player.pos.x);
+  if (sound.muffled !== hush) sound.setMuffle(hush);
+  if (!hush) { lastFirm = null; return; }
+  const p = player.pos;
+  if (player.onGround && p.y > HUSH_MIST + 2 && !dead) lastFirm = { x: p.x, y: p.y, z: p.z };
+  if (p.y < HUSH_MIST && !player.flying && !dead) {
+    player.vel.y = Math.max(player.vel.y, -MIST_FALL); fallTop = null; // (it holds you up, a little)
+    if (p.y < MIST_FLOOR) mistGivesBack();
+  }
+  if ((mistTimer -= dt) > 0) return;
+  mistTimer = 0.5;
+  for (const it of [...loose.items]) if (inHush(it.pos.x) && it.pos.y < HUSH_MIST - 2) loose.remove(it); // (lost)
+}
+function mistGivesBack() {
+  const L = HUSH_LANDING, to = lastFirm ?? { x: L.x + 0.5, y: L.y + 0.02, z: L.z + 0.5 };
+  player.spawn(to.x, to.y + 0.02, to.z);
+  player.vel.set(0, 0, 0); fallTop = null;
+  if (ridingMob) dismount();
+  damage(Math.min(MIST_HURT, health - 1), 'mist');
+  toast('The mist gives you back', 2500);
+}
+const HUSH_LOOT = [
+  [BK.GLEAM_INGOT, 1, 3, 0.6], [BK.LANTERN_POD, 2, 6, 0.8], [BK.CRYSTAL_SHARD, 2, 5, 0.6], [BK.COIN, 4, 12, 0.7],
+  [BK.LANTERN_LAMP, 1, 2, 0.4], [BK.QUIET_BUCKET, 1, 1, 0.3], [BK.PORTAL_KEY, 1, 1, 0.08],
+];
+Object.assign(window.minicraft, { tickMist, mistGivesBack, HUSH_MIST, useBucket, HUSH_LOOT });
+Object.defineProperty(window.minicraft, 'lastFirm', { get: () => lastFirm, set: (v) => { lastFirm = v; }, configurable: true });
