@@ -64,7 +64,7 @@ export class Frames {
       for (const [k, item] of this.items) {
         if (this.panels.has(k)) continue;
         const [x, y, z] = k.split(',').map(Number);
-        if (!world.chunkAt(x, z, y)) continue;
+        if (!world.chunkAt(x, z, y) || this.waiting?.(x, y, z)) continue; // (R2: playing together, not while others' changes there are still to come)
         const id = world.get(x, y, z);
         if (!isFrame(id) && !isDisplay(id) && !isStand(id) && !isMonitor(id) && !isLectern(id) && !isMusicBox(id) && !isBannerBlock(id) && id !== WAYGATE) { this.items.delete(k); continue; }
         if (id === WAYGATE) { if (typeof item === 'string' && item[0] === 'W') this.panels.set(k, this.makeGate(x, y, z, item)); continue; }
@@ -115,7 +115,7 @@ export class Frames {
   }
 
   // (E4) A waygate: a ring of carved stone standing over its plinth, facing the way it was set, and (once it's
-  // attuned) a slow violet swirl filling it.
+  // attuned) a slow violet swirl filling it. (R2) A threshold's swirl is pale gold.
   makeGate(x, y, z, item) {
     const g = new THREE.Group(), mats = [], geos = [];
     const mat = (c) => { const m = new THREE.MeshBasicMaterial({ color: c, vertexColors: true }); m.userData.base = new THREE.Color(c); mats.push(m); return m; };
@@ -128,9 +128,9 @@ export class Frames {
     const rm = new THREE.Mesh(ring, stone); rm.position.y = 2.02; g.add(rm);
     for (const sx of [-0.78, 0.78]) { const geo = shadedBox(0.3, 0.32, 0.36); geos.push(geo); const b = new THREE.Mesh(geo, stone); b.position.set(sx, 1.16, 0); g.add(b); }
     let disc = null;
-    if (item[2] === '1') {
+    if (item[2] !== '0') {
       const geo = new THREE.CircleGeometry(0.86, 32); geos.push(geo);
-      const dm = new THREE.MeshBasicMaterial({ color: 0x9a70ff, transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending });
+      const dm = new THREE.MeshBasicMaterial({ color: item[2] === '1' ? 0x9a70ff : 0xf0d48a, transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending });
       disc = new THREE.Mesh(geo, dm); disc.position.y = 2.02; g.add(disc);
     }
     const [fx, fz] = FACING_DIRS[+item[1] || 0];

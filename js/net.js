@@ -177,10 +177,12 @@ export class Net {
   // me: { pos, yaw, pitch, held, swimming, speed, onGround, gliding }; lightAt(pos) -> { sun, torch, ambient }
   update(dt, me, lightAt) {
     const k = 1 - Math.exp(-12 * dt);
+    // (R2) players in the other realm (the world, or the Hush) aren't seen: realmOf(x) says which a spot is in
+    const here = this.realmOf && me ? this.realmOf(me.pos.x) : null;
     for (const r of this.remotes.values()) {
       if (!r.pos) continue;
       r.pos.lerp(r.target, k);
-      r.avatar.root.visible = true;
+      r.avatar.root.visible = here === null || this.realmOf(r.target.x) === here;
       r.avatar.setHeld(r.held);
       r.avatar.update(dt, { pos: r.pos, yaw: r.yaw, pitch: r.pitch, speed: r.sp, swimming: r.sw, onGround: r.g, gliding: r.gl, light: lightAt(r.pos) });
     }

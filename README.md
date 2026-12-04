@@ -477,11 +477,12 @@ Behind the waygates lies **the Hush**, a realm of its own: pale **hushstone** is
 still violet twilight. There's no sun and no night there, only a slow breath of brighter and dimmer light (about 20
 minutes round). There's no weather, and none of the world's creatures turn up there.
 
-- You arrive on **the Landing**, a round island of hushstone. Coming back, you're set down where you left the world.
+- Step through a **threshold** (see [Thresholds](#thresholds)) and you come out at its twin in the Hush.
+- **The Landing** is a round island of hushstone with a threshold of its own, which takes you back the way you came.
 - The Hush is somewhere else entirely, so what you build there stays there, and it's saved like the rest of the
   world. It doesn't show on your world map.
-- **For now** the way there is in creative mode: **Go to the Hush** in the menu (and **Back to the world**). The way
-  through the waygates, and the rest of the realm, are coming: see [REALM-PLAN.md](REALM-PLAN.md).
+- In creative mode the menu also has **Go to the Hush** (to the Landing) and **Back to the world**.
+- The rest of the realm (its land, its creatures and the Vigil) is coming: see [REALM-PLAN.md](REALM-PLAN.md).
 
 ### Trees
 
@@ -2332,10 +2333,32 @@ gate is just dead stone.
 - Attuned gates show on the world map as violet rings with their names.
 - New achievements: **The Old Ways** and **Stepping Through**.
 
+### Thresholds
+
+The old stories were right: a portal key opens other doors too.
+
+- Tap an attuned gate (in the world) and choose **Open the other door**. It takes a second portal key. The ring's
+  light turns pale gold, and the gate is now a **threshold**. It still works as a waygate.
+- A threshold's list starts with **The Hush**. Step through and you come out at the threshold's **twin** in the
+  Hush, at the same x and z divided by 8. So the Hush is a rough map of the world, eight times smaller.
+- The twin is built the first time anyone goes through, on the nearest bit of island with room for it (or on a
+  little platform of hushstone if there's no island near). It takes the name of the threshold it's twinned with.
+- In the Hush, a threshold's list starts with **The world**. A twin takes you back to the threshold nearest the
+  part of the world below it.
+- The Landing has a threshold of its own. It takes you back the way you came: to the threshold you came through,
+  or your bed, or where the world began.
+- Gates in the Hush link up with each other, and gates in the world with each other, but not across: only
+  thresholds cross over.
+- Breaking a threshold gives back the gate and both keys. A twin, or the Landing's threshold, gives no keys (the
+  Landing's comes back by itself).
+
 ### Playing together
 
 Gates are shared: everyone sees everyone's gates and can step through to any of them. Each player follows The Old
 Ways for themselves, though. You can't work a gate, even someone else's, until you've done it.
+
+Thresholds and their twins are shared too. While you're in the Hush and a friend is in the world (or the other way
+round), you can't see each other. What you build in the Hush is shared like anything else.
 
 ## Spears, crossbows, dodging and parrying
 
@@ -2687,6 +2710,9 @@ guide to how everything works.
 
 ## Version history
 
+- **Thresholds (R2)**: a second portal key turns an attuned waygate into a threshold, with a pale gold ring. Step
+  through to its twin in the Hush, at an eighth of its x and z, and back. The Landing has a threshold too. Players in
+  the other realm aren't seen. See [Thresholds](#thresholds).
 - **The Hush (R1)**: the realm behind the waygates now exists, out past the edge of the world: hushstone islands
   under a still twilight sky. For now it's reached from the menu in creative mode. See [The Hush](#the-hush).
 - **Mods**: a simple mod API. A mod is one JavaScript file that adds blocks, items, recipes and chat commands, and
