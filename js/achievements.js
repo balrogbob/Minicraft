@@ -69,6 +69,7 @@ export const ACHIEVEMENTS = [
   { id: 'cavern', icon: '🍄', name: 'Under the Fungus', about: 'Walk on the glowmoss of a great cavern.' },
   { id: 'warden', icon: '🗝', name: 'Hall Keeper', about: 'Defeat the Hollow Warden of a lost hall.' },
   { id: 'finale', icon: '✦', name: 'Starlight', about: 'Defeat the Gloam at the Starfall, and light the fallen star again.' },
+  { id: 'vigil', icon: '✧', name: 'The Vigil Kept', about: 'Light the five shard spires of the Hush, and beat the Unlit at the Landing.' },
   { id: 'author', icon: '✒', name: 'Penned It', about: 'Write a book and sign it.' },
   { id: 'oldways', icon: '◎', name: 'The Old Ways', about: 'Bring three waystone shards back to a waygate.' },
   { id: 'waygate', icon: '🌀', name: 'Stepping Through', about: 'Travel by waygate.' },

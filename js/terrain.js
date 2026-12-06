@@ -19,7 +19,7 @@ import {
   PALM_FRONDS, PALM_CROWN, OYSTER_BED, LANTERN, BED, BED_FOOT,
   IRON_ORE, GOLD_ORE, SILVER_ORE, SULPHUR_ORE,
 } from './blocks.js';
-import { DEEP_MOSS, GLOW_FUNGUS, FUNGUS_STEM, FUNGUS_CAP, COBALT_ORE, HALL_BRICK, HALL_LAMP, HALL_SHRINE, HUSHSTONE, HUSH_BRICKS, ARCH_STONE, LANTERN_LOG, LANTERN_LEAVES, QUIETWATER, GLEAM_ORE } from './blocks.js';
+import { DEEP_MOSS, GLOW_FUNGUS, FUNGUS_STEM, FUNGUS_CAP, COBALT_ORE, HALL_BRICK, HALL_LAMP, HALL_SHRINE, HUSHSTONE, HUSH_BRICKS, ARCH_STONE, LANTERN_LOG, LANTERN_LEAVES, QUIETWATER, GLEAM_ORE, SHARD_STONE, SPIRE_CROWN, SHARD_LAMP } from './blocks.js';
 import { planVillage, stampVillage, villageCovers, fitSize, SIZE_ORDER, SIZE_CHANCE, VILLAGE_SIZES } from './villages.js';
 
 export const CHUNK = 16;
@@ -711,8 +711,14 @@ export class Generator {
     if (memo.size > 20000) memo.clear();
     const seed = this.seed ^ 0x40517a, L = HUSH_LANDING, h = (k) => hash3(seed, ix, k, iz);
     let isle = null;
+    const spire = this.hushSpireCells().findIndex((c) => c.ix === ix && c.iz === iz);
     if (ix === Math.floor(L.x / HUSH_CELL) && iz === Math.floor(L.z / HUSH_CELL)) {
       isle = { x: L.x + 0.5, z: L.z + 0.5, r: 22, ty: L.y - 1, hill: 0, kind: 'landing', k1: 0, p1: 0, p2: 0, ix, iz };
+    } else if (spire >= 0) { // ((R5) a shard spire's island: always there, round and flat)
+      isle = {
+        x: ix * HUSH_CELL + 20 + h(2) * (HUSH_CELL - 40), z: iz * HUSH_CELL + 20 + h(3) * (HUSH_CELL - 40), r: 13, ty: 44 + Math.floor(h(5) * 36), hill: 0,
+        kind: 'spire', spire, k1: 3, p1: h(9) * 6.283, p2: h(10) * 6.283, ix, iz,
+      };
     } else if (h(1) < 0.55) {
       const x = ix * HUSH_CELL + 8 + h(2) * (HUSH_CELL - 16), z = iz * HUSH_CELL + 8 + h(3) * (HUSH_CELL - 16);
       const big = h(4), r = 4 + big * big * 24, k = h(6);
@@ -803,8 +809,46 @@ export class Generator {
       if (I.kind === 'grove') this.hushGrove(I, seed, put);
       else if (I.kind === 'pool') this.hushPool(I, set, get);
       else if (I.kind === 'hall') this.hushHall(I, seed, set, put);
+      else if (I.kind === 'spire') this.hushSpire(I, set);
     }
     return data;
+  }
+  // (R5) the five shard spires stand round the Landing, one in each fifth of the circle, 150 to 330 blocks out
+  hushSpireCells() {
+    if (this.spireCells) return this.spireCells;
+    const seed = this.seed ^ 0x5b17e5, L = HUSH_LANDING, turn = hash3(seed, 1, 2, 3) * Math.PI * 2, out = [];
+    for (let k = 0; k < 5; k++) {
+      const a = turn + (k * Math.PI * 2) / 5 + (hash3(seed, k, 4, 0) - 0.5) * 0.6, d = 150 + hash3(seed, k, 5, 0) * 180;
+      out.push({ ix: Math.floor((L.x + Math.cos(a) * d) / HUSH_CELL), iz: Math.floor((L.z + Math.sin(a) * d) / HUSH_CELL) });
+    }
+    return (this.spireCells = out);
+  }
+  // spire k: where its crown is, and the lamps at the tips of its five shards ({ x, z, crown: [x, y, z], lamps, isle })
+  hushSpire(k, set) {
+    const I = typeof k === 'number' ? this.hushIsle(this.hushSpireCells()[k].ix, this.hushSpireCells()[k].iz) : k;
+    const cx = Math.floor(I.x), cz = Math.floor(I.z), y = I.ty, seed = this.seed ^ 0x5b17e5;
+    const shards = [];
+    for (let j = 0; j < 5; j++) {
+      const a = I.p1 + (j * Math.PI * 2) / 5, tall = 9 + Math.floor(hash3(seed, I.ix * 5 + j, 41, I.iz) * 5), cells = [];
+      for (let n = 1; n <= tall; n++) {
+        const r = 6.5 - n * 0.32;
+        cells.push([Math.round(cx + Math.cos(a) * r), y + n, Math.round(cz + Math.sin(a) * r)]);
+        if (n <= 3) cells.push([Math.round(cx + Math.cos(a) * (r + 1)), y + n, Math.round(cz + Math.sin(a) * (r + 1))]); // (thicker at the foot)
+      }
+      const top = cells.filter((c) => c[1] === y + tall)[0];
+      shards.push({ cells, lamp: [top[0], top[1] + 1, top[2]] });
+    }
+    const out = { k: I.spire, x: cx, z: cz, crown: [cx, y + 2, cz], lamps: shards.map((s) => s.lamp), isle: I };
+    if (!set) return out;
+    // a round dais of hushstone bricks, a crystal plinth, and the dark crown on it; the shards round it, leaning in
+    for (let dz = -4; dz <= 4; dz++) for (let dx = -4; dx <= 4; dx++) {
+      const d = Math.hypot(dx, dz);
+      if (d < 4.2) set(cx + dx, y, cz + dz, d > 3.2 ? ARCH_STONE : HUSH_BRICKS);
+    }
+    set(cx, y + 1, cz, SHARD_STONE);
+    set(cx, y + 2, cz, SPIRE_CROWN);
+    for (const s of shards) { for (const [x, yy, z] of s.cells) set(x, yy, z, SHARD_STONE); set(...s.lamp, SHARD_LAMP); }
+    return out;
   }
   // a grove of lanternwood: crooked trunks with round crowns of glowing leaves
   hushGrove(I, seed, put) {

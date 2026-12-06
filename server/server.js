@@ -535,6 +535,11 @@ function handle(id, me, m) {
       others(id, { t: 'finale', id, name: me.name, x: Math.round(m.x), y: Math.round(m.y), z: Math.round(m.z), lv: Math.min(8, Math.max(0, m.lv | 0)) });
       break;
     }
+    case 'vigil': { // (R5) the Unlit is beaten at the Landing: everyone there shares the win
+      if (!me.hello) return;
+      others(id, { t: 'vigil', id, name: me.name, lv: Math.min(8, Math.max(0, m.lv | 0)) });
+      break;
+    }
     // v41: players fighting each other, only while the host has PvP on. A hit goes to the one struck, from
     // someone close enough to have reached them; they take it, and say so if it beat them.
     case 'pvp': {

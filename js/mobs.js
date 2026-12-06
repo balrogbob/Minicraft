@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import { CRYSTAL_SHARD, SERPENT_SCALE, PEARL } from './blocks.js';
 import { GLOW_FUNGUS, WARDEN_HEART, COBALT_INGOT, DEEP_MOSS } from './blocks.js';
-import { MISTCLOTH, LANTERN_POD } from './blocks.js';
+import { MISTCLOTH, LANTERN_POD, GLASS_JAR, STAR_MOTE, GLEAM_INGOT } from './blocks.js';
 import { AIR, WATER, LEAVES, isLeaves, LOG, GRASS, SAND, DIRT, WOOL, BUCKET, MILK_BUCKET, SLIME_BUCKET, FEATHER, COAL, COBBLE, ARROW, HIDE, SNOW_GRASS, SNOW, KING_CROWN, GOLD_INGOT, MOSSY_BRICKS, RAW_FISH, BAKED_FISH, WHEAT, SALMON, BAKED_SALMON, ICEFISH, BAKED_ICEFISH,
   SUN_SCARAB, FROST_HEART, EMBER_CORE, SUN_MASK, FROST_CIRCLET, EMBER_CROWN, SILVER_INGOT, OBSIDIAN, STRING, BLOCKS, LAVA, SEEDS, BERRIES, EGG, TRUFFLE, SADDLE, APPLE, CARROT, SUGAR, STONE, GRAVEL, GLOW_SHELL, SADDLEBAGS, HORSE_ARMOUR, RAW_PORK, RAW_CHICKEN } from './blocks.js';
 import { SEA_LEVEL, H, HUSH_MIST } from './terrain.js';
@@ -304,7 +304,7 @@ const SPECIES = {
 
   gloomling: {
     w: 0.6, h: 1.1, speed: 1.2, chaseSpeed: 3.4, fleeSpeed: 3.4, sink: 0.7, stride: 12, legSwing: 0.8,
-    avoidWater: true, hostile: true, hp: 10, damage: 3, reach: 1.4, attackEvery: 0.8, weight: 50,
+    avoidWater: true, hostile: true, shadow: true, hp: 10, damage: 3, reach: 1.4, attackEvery: 0.8, weight: 50,
     cause: 'A gloomling got you.',
     drops: () => (Math.random() < 0.5 ? [[COAL, 1]] : []),
     build(b, root) {
@@ -674,7 +674,7 @@ const SPECIES = {
   // and a ring of pale eyes turning slowly round its head. It fights in three moods (see the Starfall in main.js).
   gloam: {
     w: 1.6, h: 4.2, speed: 0.9, chaseSpeed: 2.6, fleeSpeed: 2.6, sink: 2, stride: 2.6, legSwing: 0.35,
-    avoidWater: false, hostile: true, boss: true, noBurn: true, finale: true, hp: 420, damage: 8, reach: 3.0, attackEvery: 1.5, weight: 0, heavy: true,
+    avoidWater: false, hostile: true, boss: true, noBurn: true, finale: true, shadow: true, hp: 420, damage: 8, reach: 3.0, attackEvery: 1.5, weight: 0, heavy: true,
     name: 'The Gloam', cause: 'The Gloam swallowed your light.',
     drops: () => [[GOLD_INGOT, 6], [CRYSTAL_SHARD, 8]],
     build(b, root) {
@@ -1238,7 +1238,7 @@ const SPECIES = {
   // An echo is a pale copy of you that walks where you walked a few seconds ago, and swings where you swung. Stand
   // where you were and it catches you; step aside and it passes harmlessly. They come out in the dim half.
   echo: {
-    w: 0.6, h: 1.8, speed: 0, chaseSpeed: 0, fleeSpeed: 0, sink: 1, stride: 8, legSwing: 0.6, hostile: true, hush: true, echo: true, noBurn: true,
+    w: 0.6, h: 1.8, speed: 0, chaseSpeed: 0, fleeSpeed: 0, sink: 1, stride: 8, legSwing: 0.6, hostile: true, hush: true, echo: true, noBurn: true, shadow: true,
     hp: 10, damage: 4, reach: 1.3, attackEvery: 0.8, weight: 0, cap: 3, name: 'Echo', cause: 'An echo of you caught you where you\'d been.',
     drops: () => [],
     build(b, root) {
@@ -1285,6 +1285,61 @@ const SPECIES = {
       parts.tail = tail;
       return parts;
     },
+  },
+  // (R5) A star mote: a speck of the star's light, drifting over the islands in the dim half. It shies away from you;
+  // catch it in a glass jar.
+  starmote: {
+    w: 0.35, h: 0.35, speed: 0.9, fleeSpeed: 2.4, sink: 0, stride: 20, legSwing: 0, flies: true, hush: true, mote: true,
+    group: [1, 1], cap: 3, grazes: false, name: 'Star Mote',
+    build(b, root) {
+      const parts = { legs: [] };
+      const t = parts.torso = b.pivot(root, [0, 0.17, 0]);
+      b.box(t, [0.16, 0.16, 0.16], 0xffffff, [0, 0, 0], true);
+      for (const s of [[0.34, 0.04, 0.04], [0.04, 0.34, 0.04], [0.04, 0.04, 0.34]]) b.box(t, s, 0xd8e0ff, [0, 0, 0], true); // (its rays)
+      parts.head = b.pivot(t, [0, 0, 0]);
+      return parts;
+    },
+  },
+  // (R5) The Unlit: the shadow the star's light left behind. A hollow figure, dark where everything else is bright, edged
+  // with a thin pale light. It splits off shades of itself, pulls the light out of lamps near it to heal, and at the
+  // last calls the mist up over the Landing (see the Vigil in main.js).
+  unlit: {
+    w: 1.2, h: 3.4, speed: 1.2, chaseSpeed: 3.1, fleeSpeed: 3, sink: 2, stride: 2.6, legSwing: 0.35,
+    avoidWater: false, hostile: true, boss: true, noBurn: true, vigil: true, shadow: true, hush: true, hp: 520, damage: 9, reach: 2.6, attackEvery: 1.4, weight: 0, heavy: true,
+    name: 'The Unlit', cause: 'The Unlit put out your light.',
+    drops: () => [[GLEAM_INGOT, 8], [STAR_MOTE, 2]],
+    build(b, root) {
+      const dark = 0x030206, edge = 0xe8ecff, eye = 0xffffff;
+      const parts = { legs: [], arms: [] };
+      const torso = parts.torso = b.pivot(root, [0, 1.6, 0]);
+      b.box(torso, [1.0, 1.3, 0.5], dark, [0, 0.65, 0]);
+      for (const sx of [-1, 1]) b.box(torso, [0.04, 1.3, 0.52], edge, [sx * 0.52, 0.65, 0], true); // (its pale outline)
+      b.box(torso, [1.04, 0.04, 0.52], edge, [0, 1.3, 0], true);
+      const head = parts.head = b.pivot(torso, [0, 1.32, 0]);
+      b.box(head, [0.56, 0.62, 0.5], dark, [0, 0.31, 0]);
+      b.box(head, [0.6, 0.04, 0.52], edge, [0, 0.64, 0], true);
+      for (const sx of [-1, 1]) b.box(head, [0.14, 0.04, 0.02], eye, [sx * 0.13, 0.34, 0.26], true);
+      for (const sx of [-1, 1]) {
+        const arm = b.pivot(torso, [sx * 0.66, 1.2, 0]);
+        b.box(arm, [0.24, 1.6, 0.24], dark, [0, -0.8, 0]);
+        b.box(arm, [0.26, 0.04, 0.26], edge, [0, -1.6, 0], true);
+        parts.arms.push(arm);
+        const leg = b.pivot(root, [sx * 0.28, 1.6, 0]);
+        b.box(leg, [0.32, 1.6, 0.32], dark, [0, -0.8, 0]);
+        b.box(leg, [0.04, 1.6, 0.34], edge, [sx * 0.17, -0.8, 0], true);
+        parts.legs.push(leg);
+      }
+      return parts;
+    },
+  },
+  // its shades: small dark copies of it that run at you
+  unlitshade: {
+    w: 0.6, h: 1.6, speed: 1.4, chaseSpeed: 3.8, fleeSpeed: 3.8, sink: 0.7, stride: 10, legSwing: 0.7,
+    avoidWater: false, hostile: true, hush: true, shadow: true, vigil: true, hp: 16, damage: 4, reach: 1.4, attackEvery: 0.9, weight: 0, cap: 6,
+    name: 'Shade of the Unlit', cause: 'A shade of the Unlit caught you.',
+    drops: () => [],
+    build(b, root) { return SPECIES.unlit.build(b, root); },
+    scale: 0.47,
   },
   // The Quiet One stands, tall and still, at the edge of an island. It never speaks: it holds out pictures of what it
   // will give, and what it wants for it.
@@ -1486,6 +1541,7 @@ class Mob {
       this.leap = Math.min(2.6, Math.max(1, opts.leap ?? rand(1.1, 2)));
     }
     if (this.spec.lays) this.layFor = rand(this.spec.lays[1] * 0.3, this.spec.lays[2]);
+    if (this.spec.scale) this.root.scale.setScalar(this.spec.scale); // ((R5) a shade is the Unlit, small)
     this.baseScale = this.root.scale.x;
     this.geometries = b.geometries;
   }
@@ -1961,6 +2017,10 @@ export class MobManager {
         m.leaveIn = 300;
         this.onQuietSpawn?.(m);
       }
+    } else if (r < 0.4 && ctx.dim && this.count('starmote') < SPECIES.starmote.cap) {
+      const [x, z] = at(10, 32), s = ok(x, z) && this.surface(x, z);
+      const y = s ? s.y + 2 + Math.floor(rand(0, 3)) : Math.floor(P.y + rand(-2, 5));
+      if (ok(x, z) && y > HUSH_MIST + 3 && y < H - 3 && open(x, y, z, 0)) this.spawn('starmote', x + 0.5, y, z + 0.5);
     }
     const diff = ctx.difficulty;
     if (!ctx.dim || !diff || diff.sight <= 0 || this.creatures >= diff.cap) return;
@@ -1968,17 +2028,24 @@ export class MobManager {
     if (r2 < 0.12 && this.count('echo') < Math.min(SPECIES.echo.cap, Math.ceil(diff.cap / 4))) {
       // where you were, a moment ago: it'll walk your path from there
       const p = this.pastAt(ECHO_DELAY + 0.5);
-      if (p && Math.hypot(p.x - P.x, p.z - P.z) > 1.5 && ok(Math.floor(p.x), Math.floor(p.z))) {
-        const m = this.spawn('echo', p.x, p.y, p.z);
-        m.yaw = m.heading = p.yaw + Math.PI; m.delay = ECHO_DELAY + 0.5; m.root.scale.setScalar(0.01);
-        this.sound?.mob('echo', 0.6);
+      if (p && Math.hypot(p.x - P.x, p.z - P.z) > 1.5 && ok(Math.floor(p.x), Math.floor(p.z)) && !w.wardAt?.(p.x, p.z)) {
+        this.spawnEcho(p, ECHO_DELAY + 0.5);
       }
     } else if (r2 < 0.2 && this.count('hushwing') < SPECIES.hushwing.cap) {
       const [x, z] = at(20, 36), y = Math.floor(P.y + rand(6, 10));
-      if (ok(x, z) && y < H - 3 && open(x, y, z, 1)) this.spawn('hushwing', x + 0.5, y, z + 0.5);
+      if (ok(x, z) && y < H - 3 && open(x, y, z, 1) && !w.wardAt?.(x, z)) this.spawn('hushwing', x + 0.5, y, z + 0.5);
     }
   }
 
+  // An echo, coming up where you were `ago` seconds back (it'll walk your path from there)
+  spawnEcho(p = this.pastAt(ECHO_DELAY + 0.5), ago = ECHO_DELAY + 0.5) {
+    if (!p) return null;
+    const m = this.spawn('echo', p.x, p.y, p.z);
+    if (!m) return null;
+    m.yaw = m.heading = p.yaw + Math.PI; m.delay = ago; m.root.scale.setScalar(0.01);
+    this.sound?.mob('echo', 0.6);
+    return m;
+  }
   // An echo walks your path from a few seconds ago (catching up a little at a time if it was spawned further back), and
   // swings wherever you swung. Stand where you were when it swings, or where it walks, and it hits you.
   thinkEcho(m, dt, player, ctx) {
@@ -2089,6 +2156,7 @@ export class MobManager {
     const x = Math.floor(player.pos.x + Math.cos(a) * d), z = Math.floor(player.pos.z + Math.sin(a) * d);
     // (next Cb) down in the deep layer: somewhere in its dark caves, around your height
     const py = Math.floor(player.pos.y);
+    if (w.wardAt?.(x + 0.5, z + 0.5, py)) return; // ((R5) never near a Dawnstone)
     if (py < 0 && w.minY < 0) {
       if (!w.chunkAt(x, z, py) || (this.owns && !this.owns(x, z, py))) return;
       let y = null;
@@ -2194,6 +2262,7 @@ export class MobManager {
         this.mobs.splice(i, 1);
         continue;
       }
+      if (m.spec.mote && !ctx.dim && !m.dying && !m.puppet) m.dying = 0.4; // ((R5) star motes fade as the light comes back)
       if (m.dying) {
         // defeated: shrink away
         m.dying -= dt;
@@ -2206,7 +2275,9 @@ export class MobManager {
       if (m.spec.hostile) {
         // caught in daylight: dissolve back into shadow ((R4) the Hush's creatures fade as its light breathes in)
         const head = Math.min(H - 1, Math.floor(m.pos.y + m.spec.h * 0.8));
-        if (m.spec.hush ? !ctx.dim : !m.spec.noBurn && !m.noBurn && ctx.daylight > 0.55 && w.skyAt(Math.floor(m.pos.x), head, Math.floor(m.pos.z)) >= 12) m.burn += dt;
+        // ((R5) and near a lit spire or a Dawnstone they fade too, all but the Vigil's own)
+        if (!m.spec.boss && !m.spec.vigil && !m.vigil && (m.wardT = (m.wardT ?? Math.random()) - dt) <= 0) { m.wardT = 1; m.warded = !!w.wardAt?.(m.pos.x, m.pos.z, m.pos.y); }
+        if (m.warded || (m.spec.hush ? !ctx.dim && !m.spec.boss && !m.vigil : !m.spec.noBurn && !m.noBurn && ctx.daylight > 0.55 && w.skyAt(Math.floor(m.pos.x), head, Math.floor(m.pos.z)) >= 12)) m.burn += dt;
         else m.burn = Math.max(0, m.burn - dt);
         if (m.burn > 1.5) { this.sound?.poof(); m.dispose(this.scene); this.mobs.splice(i, 1); continue; }
         if (m.spec.echo) this.thinkEcho(m, dt, player, ctx);
@@ -3019,6 +3090,13 @@ export class MobManager {
       if (m.clothFor > this.clock) return { give, take, said: 'The moth flutters away: it has no mistcloth to spare yet' };
       m.clothFor = (this.clock ?? 0) + 45;
       give.push([MISTCLOTH, 1]);
+      return { give, take, said: '' };
+    }
+    // (R5) a star mote is caught in a glass jar
+    if (m.kind === 'starmote') {
+      if (held !== GLASS_JAR) return { give, take, said: 'It slips through your fingers like light. A glass jar might hold it' };
+      take.push([GLASS_JAR, 1]); give.push([STAR_MOTE, 1]);
+      m.dying = 0.4;
       return { give, take, said: '' };
     }
     if (m.kind === 'driftback') {

@@ -81,6 +81,7 @@ class Chunk {
     this.water = null;
     this.growing = new Set(); // local indices of plants that can still grow
     this.machines = new Set(); // local indices of water wheels, shafts, gears and crushers
+    this.wards = new Set(); // (R5) local indices of blocks that keep the creatures of the dark off (a lit spire, a Dawnstone)
     this.hives = new Set(); // local indices of bee hives
     this.logic = new Set(); // local indices of wires and logic blocks (see logic.js)
   }
@@ -282,6 +283,7 @@ export class World {
     const def = BLOCKS[id];
     const isMachine = (d) => !!(d?.kinetic || d?.machine || d?.hopper || d?.sensor || d?.painting || d?.ejector || d?.farm || d?.electric || d?.spawner || d?.screen);
     if (isMachine(def)) c.machines.add(li); else c.machines.delete(li);
+    if (def?.ward) c.wards.add(li); else c.wards.delete(li);
     if (isMachine(BLOCKS[old]) || isMachine(def)) this.machinesChanged = true;
     if (BLOCKS[old]?.electric || def?.electric) this.electricChanged = true;
     if (def?.hive >= 0) c.hives.add(li); else c.hives.delete(li);
@@ -906,6 +908,22 @@ export class World {
     this.spread('light', lightQ);
   }
 
+  // (R5) Is (x, z) within reach of a ward (a lit spire's crown, a Dawnstone) in a loaded chunk? (The furthest any
+  // ward reaches is 64 blocks.)
+  wardAt(x, z, y = 64) {
+    const R = 64, deep = y < 0;
+    for (let cz = Math.floor((z - R) / CHUNK); cz <= Math.floor((z + R) / CHUNK); cz++) for (let cx = Math.floor((x - R) / CHUNK); cx <= Math.floor((x + R) / CHUNK); cx++) {
+      if (cx < 0 || cz < 0 || cz >= WORLD_CHUNKS) continue;
+      const c = this.byKey(chunkKey(cx, cz) + (deep ? DEEP_KEY : 0));
+      if (!c?.wards.size) continue;
+      for (const li of c.wards) {
+        const bx = cx * CHUNK + (li & 15), bz = cz * CHUNK + ((li >> 4) & 15), r = BLOCKS[c.data[li]]?.ward ?? 0;
+        if ((bx + 0.5 - x) ** 2 + (bz + 0.5 - z) ** 2 < r * r) return true;
+      }
+    }
+    return false;
+  }
+
   // ---------- streaming ----------
 
   // y0: (next Cb) DEEP_Y for a chunk of the deep layer
@@ -921,6 +939,7 @@ export class World {
       const def = BLOCKS[id];
       if (def?.hive >= 0) c.hives.add(li);
       if (def?.logic) c.logic.add(li);
+      if (def?.ward) c.wards.add(li);
       if (def?.grows && this.canGrow(c, x0 + (li & 15), (li >> 8) + y0, z0 + ((li >> 4) & 15))) c.growing.add(li);
       else if (def?.kinetic || def?.machine || def?.hopper || def?.sensor || def?.painting || def?.ejector || def?.farm || def?.electric || def?.spawner || def?.screen) { c.machines.add(li); this.machinesChanged = true; }
       else if (isFlowing(id)) this.flow.push([x0 + (li & 15), (li >> 8) + y0, z0 + ((li >> 4) & 15)]); // water left running

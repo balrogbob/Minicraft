@@ -401,7 +401,7 @@ const net = new Net({ scene, atlas, icons: icons.canvases, ITEMS, on: {
   drop: (m) => netDrop(m), got: (u) => netGot(u), gone: (u) => netGone(u), beds: (n, of, go) => netBeds(n, of, go),
   join: (name) => addChat(null, `${name} joined`), leave: (name) => addChat(null, `${name} left`), status: (st, why) => mpStatus(st, why),
   pvp: (on, by) => { addChat(null, on ? `${by ?? 'The host'} turned PvP on: players can hurt each other` : `${by ?? 'The host'} turned PvP off`); renderMp(); },
-  hit: (m, r) => netHit(m, r), finale: (m) => netFinale(m), hazard: (m) => netHazard(m),
+  hit: (m, r) => netHit(m, r), finale: (m) => netFinale(m), hazard: (m) => netHazard(m), vigil: (m) => netVigil(m),
 } });
 let viewMode = 0; // 0 first person, 1 behind you, 2 facing you
 const VIEW_NAMES = ['First person', 'Third person (behind)', 'Third person (front)'];
@@ -1009,6 +1009,7 @@ async function startWorld(save, opts = {}) {
   }
   loadCompanion(save?.companion);
   loadFinale(save?.finale);
+  loadVigil(save?.vigil); // (R5)
   loadSettlement(save?.settlement);
   risen = {};
   for (const [k, r] of Object.entries(save?.risen ?? {})) if (/^-?\d+,-?\d+,-?\d+$/.test(k) && r && Number.isFinite(r.day) && Number.isFinite(r.level)) risen[k] = { day: r.day, level: Math.min(8, Math.max(0, r.level | 0)) };
@@ -1133,7 +1134,7 @@ function saveGame() {
     places, treasures, quests, questsDone, tale, oldWays, talesDone, visited, rumours, beacons: [...beaconSpots], catGiftDay, villageGrowth: [...villageGrowth], bellDay, fires: [...fires], hearths: [...hearths], openGates: [...openGates], mangers: [...mangers], piles: piles.map((p) => ({ cells: p.cells, hole: p.hole, left: p.left, total: p.total })), soil: [...(world.soil ?? [])].slice(-4000),
     time: sky.time,
     creative,
-    stakes, graves, ...(worldOver ? { over: true } : {}), companion: saveCompanion(), homes, finale, settlement, risen,
+    stakes, graves, ...(worldOver ? { over: true } : {}), companion: saveCompanion(), homes, finale, settlement, risen, ...(vigil ? { vigil } : {}),
     flying: player.flying,
     achievements: [...achieved], lands: [...landsSeen], guided,
     guidebook: { done: [...guideDone], claimed: [...guideClaimed] },
@@ -2507,7 +2508,8 @@ function hitMob() {
     lastSwing = now; parryAt = now;
     swingArm();
     const held = inventory.held(), m = targetMob.mob;
-    const dmg = ((WEAPON_DAMAGE[inventory.heldId()] ?? ITEMS[inventory.heldId()]?.tool?.damage ?? 2) + (hasEnch(held, 'keen') ? 3 : 0)) * (1 + skillPerk('melee', 'meleeDmg'));
+    const dmg = ((WEAPON_DAMAGE[inventory.heldId()] ?? ITEMS[inventory.heldId()]?.tool?.damage ?? 2) + (hasEnch(held, 'keen') ? 3 : 0)) * (1 + skillPerk('melee', 'meleeDmg'))
+      * (m.spec.shadow ? ITEMS[inventory.heldId()]?.bane ?? 1 : 1); // ((R5) the Hushblade bites shadows twice as hard)
     if (hasEnch(held, 'flame') && !m.spec.burns) m.burning = 4;
     const wasDying = !!m.dying;
     giveDrops(mobs.hurt(m, dmg, player.pos));
@@ -3711,6 +3713,7 @@ mobs.onDefeat = (m) => {
   achieve(m.spec.boss ? 'boss' : 'fight');
   if (m.kind === 'hollowwarden') achieve('warden'); // (next Cb2)
   if (m.spec.finale) { winFinale(m); return; }
+  if (m.kind === 'unlit') { winVigil(m); return; } // (R5)
   if (!m.spec.boss || !m.shrine) return;
   const [x, y, z] = m.shrine.split(',').map(Number);
   const shrine = m.shrineId ?? BOSS_SHRINE, spent = m.spentId ?? SPENT_SHRINE;
@@ -5084,6 +5087,7 @@ function placeInner() {
     if (tid === ANVIL) { useAnvil(); return; }
     if (tid === GRAVE) { openGrave(tx, ty, tz); return; }
     if (tid >= STAR_ALTAR && tid <= STAR_ALTAR + 2) { useStarAltar(tx, ty, tz, tid, held); return; }
+    if (tid >= BK.SPIRE_CROWN && tid <= BK.SPIRE_CROWN + 2) { useSpireCrown(tx, ty, tz, tid, held); return; } // (R5)
     if (tid === FOUNDING_STONE) { if (settlement && settlement.x === tx && settlement.y === ty && settlement.z === tz) openSettlement(); else toast('A founding stone: someone else\'s settlement', 2000); return; }
     if (BLOCKS[tid].station === 'cauldron' && held?.id === WATER_BUCKET) {
       world.setBlock(tx, ty, tz, CAULDRON + 3);
@@ -8795,6 +8799,7 @@ function renderQuestLog() {
   }
   finaleCard(el);
   oldWaysCard(el);
+  vigilCard(el);
   if (!quests.length && !tale && !(oldWays && oldWays.step < 4) && !(finale && finale.step < 5)) el.innerHTML = `<p class="qs-none">No quests yet. Every village has two jobs going, new every ${QUEST_DAYS} days: ask any of its villagers (they're at the bottom of the trade panel).</p>`;
   for (const q of quests) {
     const c = document.createElement('div');
@@ -11666,7 +11671,7 @@ function stepGame(now, dt) {
     world.tickPlants(dt);
     world.tickLeaves(dt);
     tickLamps(dt);
-    tickExplore(dt); tickTreasure(dt); tickQuests(dt); tickGateArrive(dt); tickThresholds(dt); tickMist(dt); tickHushLife(dt); tickDodgeButton(dt); tickAmbush(dt); tickTeams(dt); tickLocks(dt); tickPiles(dt); tickStables(dt); tickStalactites(dt); tickSnow(dt); tickVillages(dt); tickStorm(dt); tickFires(dt); tickLandHazards(dt); modEmit('tick', dt); tickPuzzles(dt); tickHearths(dt);
+    tickExplore(dt); tickTreasure(dt); tickQuests(dt); tickGateArrive(dt); tickThresholds(dt); tickMist(dt); tickHushLife(dt); tickVigil(dt); tickDodgeButton(dt); tickAmbush(dt); tickTeams(dt); tickLocks(dt); tickPiles(dt); tickStables(dt); tickStalactites(dt); tickSnow(dt); tickVillages(dt); tickStorm(dt); tickFires(dt); tickLandHazards(dt); modEmit('tick', dt); tickPuzzles(dt); tickHearths(dt);
     crows.update(dt, world, player.pos, {
       day: lightUniforms.uDay.value,
       eat: (x, y, z) => world.setBlock(x, y, z, WHEAT_3 - 2), // back to green shoots
@@ -11948,6 +11953,7 @@ function tickMorning() {
   modEmit('morning', day); // (E8)
   companionMorning();
   settlementMorning();
+  vigilMorning(); // (R5)
   if (finale?.step === 5 && !finale.dim && day >= (finale.won ?? day) + RISE_DAYS) {
     finale.dim = true;
     toast('Far off at the Starfall, the star flickers and dims: the Gloam has gathered itself again.', 5000);
@@ -12863,3 +12869,253 @@ function tickHushLife() {
 }
 Object.assign(window.minicraft, { useHushLantern, QUIET_TRADES, mobs, swingArm });
 Object.defineProperty(window.minicraft, 'lanternDay', { get: () => lanternDay, set: (v) => { lanternDay = v; }, configurable: true });
+
+// ---------- (R5) the Vigil ----------
+// Reach the Landing and the faint star overhead sets you a task (it's in your quest log, J): five shard spires stand
+// round the Landing, one at a time on your list. Set a star mote in a spire's crown in the dim half and hold the spire
+// for a minute against echoes and hushwings; then it's lit for good, its lamps burn, and no creature of the dark comes
+// near it. With all five lit the star flares, and the Unlit comes down to the Landing in the dim half: it splits off
+// shades of itself, drinks the light from lamps near it to heal, and at the last calls the mist up around you. Beat it
+// for the Dawnstone and the Hushblade. A year on it comes again, stronger. Steps: 0 the Landing, 1 the spires, 2 the
+// Unlit, 3 done. Playing together, the spires are shared (they're blocks), and so is the fight.
+let vigil = null; // { step, lit: [5 × bool], level, won, dim }
+const VIGIL_STEPS = ['Reach the Landing', 'Light the five shard spires', 'Face the Unlit at the Landing, in the dim half', 'The Vigil is kept'];
+const KINDLE_TIME = 60, KINDLE_REACH = 28;
+let kindle = null; // the spire being held here: { k, x, y, z, left, wave }
+let vigilTimer = 0;
+const hushDim = () => (sky.breath ?? 1) < 0.5;
+const spireAt = (k) => world.generator.hushSpire(k);
+const unlitMob = () => mobs.mobs.find((m) => m.kind === 'unlit' && !m.dying && !m.puppet);
+const unlitAnywhere = () => mobs.mobs.some((m) => m.kind === 'unlit' && !m.dying);
+const spiresLit = () => (vigil?.lit ?? []).filter(Boolean).length;
+function setQuiet(x, y, z, id) { net.capture++; try { world.setBlock(x, y, z, id); } finally { net.capture--; } }
+function nearLandingAnyone(r) {
+  const L = HUSH_LANDING;
+  if (!dead && inHush(player.pos.x) && Math.hypot(player.pos.x - L.x, player.pos.z - L.z) < r) return true;
+  if (mpOn()) for (const o of net.remotes.values()) if (o.pos && Math.hypot(o.target.x - L.x, o.target.z - L.z) < r) return true;
+  return false;
+}
+function useSpireCrown(x, y, z, tid, held) {
+  const k = [0, 1, 2, 3, 4].find((i) => { const c = spireAt(i).crown; return c[0] === x && c[1] === y && c[2] === z; });
+  if (tid === BK.SPIRE_CROWN + 2) { toast('The spire burns, steady and bright. Nothing of the dark comes near it.', 2400); return; }
+  if (tid === BK.SPIRE_CROWN + 1) { toast(kindle ? `Hold the spire! ${Math.ceil(kindle.left)} seconds to go` : 'A star mote kindles in the crown. Someone is holding this spire.', 2200); return; }
+  if (held?.id !== BK.STAR_MOTE) { toast('A crown of crystal round a dark hollow, the size of a star mote. Set one in it in the dim half.', 2800); return; }
+  if (!hushDim()) { toast('The crown won\'t take the mote while the Hush is bright: wait for the dim half.', 2600); return; }
+  if (k === undefined || kindle) return;
+  inventory.consumeHeld();
+  setQuiet(x, y, z, BK.SPIRE_CROWN + 1);
+  kindle = { k, x, y, z, left: KINDLE_TIME, wave: 2 };
+  sound.ding(0.5);
+  toast('The mote kindles in the crown, and the dark notices. Hold the spire for a minute!', 4000);
+}
+// Holding a spire: waves of echoes and hushwings (none in a peaceful world), and if you go too far off (or fall), the
+// mote gutters out and drops back out of the crown.
+function tickKindle(dt) {
+  const K = kindle;
+  if (!K) return;
+  const there = world.chunkAt(K.x, K.z) && world.get(K.x, K.y, K.z) === BK.SPIRE_CROWN + 1;
+  if (dead || !there || Math.hypot(player.pos.x - K.x - 0.5, player.pos.z - K.z - 0.5) > KINDLE_REACH) {
+    kindle = null;
+    if (there) { setQuiet(K.x, K.y, K.z, BK.SPIRE_CROWN); loose.spawn({ id: BK.STAR_MOTE, count: 1 }, { x: K.x + 0.5, y: K.y + 1.2, z: K.z + 0.5 }, { x: 0, y: 2, z: 0 }, 0.5); }
+    toast('The mote gutters out and falls from the crown: the spire wasn\'t held.', 3500);
+    return;
+  }
+  const was = Math.ceil(K.left);
+  K.left -= dt;
+  if (was !== Math.ceil(K.left) && [30, 10].includes(Math.ceil(K.left))) toast(`Hold on: ${Math.ceil(K.left)} seconds`, 1500);
+  if ((K.wave -= dt) <= 0 && K.left > 4) {
+    K.wave = 12;
+    if (settings.difficulty !== 'peaceful') {
+      const n = 2 + Math.floor((KINDLE_TIME - K.left) / 20);
+      for (let i = 0; i < n; i++) { const e = mobs.spawnEcho(mobs.pastAt(2 + i * 1.5), 2 + i * 1.5); if (e) { e.vigil = true; e.angry = 1e6; } }
+      if (K.left < 45) {
+        const a = Math.random() * Math.PI * 2, w = mobs.spawn('hushwing', K.x + 0.5 + Math.cos(a) * 18, K.y + 9, K.z + 0.5 + Math.sin(a) * 18);
+        if (w) { w.vigil = true; w.angry = 1e6; }
+      }
+    }
+  }
+  if (K.left > 0) return;
+  kindle = null;
+  lightSpire(K.k);
+}
+function lightSpire(k) {
+  const s = spireAt(k);
+  setQuiet(...s.crown, BK.SPIRE_CROWN + 2);
+  for (const l of s.lamps) setQuiet(...l, BK.SHARD_LAMP + 1);
+  vigil ??= { step: 1, lit: [false, false, false, false, false], level: 0 };
+  vigil.lit[k] = true;
+  for (const m of mobs.mobs) if (m.spec.hostile && !m.spec.boss && !m.dying && !m.puppet && Math.hypot(m.pos.x - s.x, m.pos.z - s.z) < BK.SPIRE_WARD) m.dying = 0.4;
+  sound.levelUp?.() ?? sound.ding(1);
+  toast(`The spire is lit! Its light spreads over the islands round it (${spiresLit()} of 5).`, 4000);
+  modEmit('spireLit', k);
+  checkVigil();
+  saveGame();
+}
+// what's lit and what isn't, from the crowns themselves (playing together, someone else may have lit one)
+function checkVigil() {
+  if (!vigil) return;
+  for (let k = 0; k < 5; k++) {
+    const s = spireAt(k), [x, y, z] = s.crown;
+    if (!world.chunkAt(x, z)) continue;
+    const id = world.get(x, y, z);
+    if (id === BK.SPIRE_CROWN + 2) {
+      vigil.lit[k] = true;
+      for (const l of s.lamps) if (world.get(...l) === BK.SHARD_LAMP) setQuiet(...l, BK.SHARD_LAMP + 1);
+    } else if (id === BK.SPIRE_CROWN + 1 && kindle?.k !== k && !nearAnyoneElse(x, z, KINDLE_REACH)) {
+      // a mote left kindling with nobody holding the spire (a game closed mid-hold): it falls back out
+      setQuiet(x, y, z, BK.SPIRE_CROWN);
+      loose.spawn({ id: BK.STAR_MOTE, count: 1 }, { x: x + 0.5, y: y + 1.2, z: z + 0.5 }, { x: 0, y: 2, z: 0 }, 0.5);
+    }
+  }
+  if (vigil.step === 1 && spiresLit() === 5) {
+    vigil.step = 2;
+    sound.boom(0.4);
+    toast('With the fifth spire lit, the faint star overhead flares. Something that was hiding from its light stirs... Go to the Landing in the dim half.', 7000);
+  }
+}
+function nearAnyoneElse(x, z, r) {
+  if (mpOn()) for (const o of net.remotes.values()) if (o.pos && Math.hypot(o.target.x - x, o.target.z - z) < r) return true;
+  return false;
+}
+function tickVigil(dt) {
+  tickKindle(dt);
+  const u = unlitMob();
+  if (u) tickUnlit(u, dt);
+  // the Unlit's mist, and the star: everyone's game works these out for itself
+  const any = mobs.mobs.find((m) => m.kind === 'unlit' && !m.dying);
+  sky.veil = any && (any.hp / (any.hpMax ?? any.spec.hp)) < 0.3 && nearLandingAnyone(48) ? 1 : 0;
+  sky.starFlare = !vigil ? 0 : vigil.step === 3 ? (vigil.dim ? 0.4 : 1) : vigil.step === 2 ? 1 : spiresLit() * 0.12;
+  if ((vigilTimer -= dt) > 0 || !worldReady) return;
+  vigilTimer = 1;
+  if (!inHush(player.pos.x) || dead) return;
+  const L = HUSH_LANDING;
+  if (!vigil && Math.hypot(player.pos.x - L.x, player.pos.z - L.z) < 40) {
+    vigil = { step: 1, lit: [false, false, false, false, false], level: 0 };
+    sound.ding(0.4);
+    toast('Overhead, a great faint star. As you look up, a hush falls deeper still: five spires wait to be lit round the Landing. (It\'s in your quest log, J)', 7000);
+  }
+  if (!vigil) return;
+  checkVigil();
+  // the Unlit comes down to the Landing, in the dim half (and again, a year on)
+  if ((vigil.step === 2 || (vigil.step === 3 && vigil.dim)) && hushDim() && !unlitAnywhere() && Math.hypot(player.pos.x - L.x, player.pos.z - L.z) < 24) summonUnlit();
+}
+function summonUnlit() {
+  const L = HUSH_LANDING;
+  const m = mobs.spawn('unlit', L.x + 0.5, L.y, L.z + 10.5);
+  if (!m) return null;
+  m.angry = 1e6;
+  Object.assign(m, { split: 6, drain: 10 });
+  riseLevel(m, vigil?.step === 3 ? vigil.level ?? 1 : 0, 'The Unlit');
+  sound.boom(0.6);
+  toast(`The star's light gutters, and a hole in it comes down to the Landing: ${m.bossName ?? 'the Unlit'}!`, 4500);
+  return m;
+}
+// The fight: it splits off shades of itself throughout; from 60% it drinks the light out of lamps near it to heal;
+// below 30% it calls the mist up over the Landing (see tickVigil).
+function tickUnlit(u, dt) {
+  const L = HUSH_LANDING;
+  if (!nearLandingAnyone(56)) {
+    u.dying = 0.01;
+    if (inHush(player.pos.x) && Math.hypot(player.pos.x - L.x, player.pos.z - L.z) < 200) toast('The Unlit draws back into the dark. It will come again, in the dim half.', 3000);
+    return;
+  }
+  u.angry = 1e6;
+  u.split ??= 6; u.drain ??= 10;
+  if (Math.hypot(u.pos.x - L.x, u.pos.z - L.z) > 26) u.pos.set(L.x + 0.5, L.y, L.z + 6.5); // (kept to the Landing)
+  const frac = u.hp / (u.hpMax ?? u.spec.hp);
+  if ((u.split -= dt) <= 0) {
+    u.split = frac < 0.3 ? 7 : 10;
+    const near = mobs.mobs.filter((m) => m.kind === 'unlitshade' && !m.dying && m.pos.distanceTo(u.pos) < 30).length;
+    for (let i = near; i < Math.min(6, near + 2); i++) {
+      const a = Math.random() * Math.PI * 2;
+      const s = mobs.spawn('unlitshade', u.pos.x + Math.cos(a) * 2.5, u.pos.y + 0.2, u.pos.z + Math.sin(a) * 2.5);
+      if (s) { s.angry = 1e6; s.vigil = true; }
+    }
+    sound.poof();
+  }
+  if (frac < 0.6 && (u.drain -= dt) <= 0) {
+    u.drain = 8;
+    // the lamps near it go out, one by one, and it mends
+    const x0 = Math.floor(u.pos.x), y0 = Math.floor(u.pos.y), z0 = Math.floor(u.pos.z);
+    let drunk = 0;
+    for (let dy = -3; dy <= 5 && drunk < 3; dy++) for (let dz = -10; dz <= 10 && drunk < 3; dz++) for (let dx = -10; dx <= 10 && drunk < 3; dx++) {
+      const id = world.get(x0 + dx, y0 + dy, z0 + dz), d = BLOCKS[id];
+      if (!d?.light || d.light < 8 || d.hardness === Infinity || d.liquid) continue;
+      setQuiet(x0 + dx, y0 + dy, z0 + dz, AIR);
+      drunk++;
+    }
+    if (drunk) {
+      u.hp = Math.min(u.hpMax ?? u.spec.hp, u.hp + drunk * 0.05 * (u.hpMax ?? u.spec.hp));
+      sound.whoosh?.() ?? sound.pop();
+      toast(drunk > 1 ? `The Unlit drinks the light out of ${drunk} lamps near it, and mends` : 'The Unlit drinks the light out of a lamp near it, and mends', 2200);
+    }
+  }
+}
+// The Unlit beaten (in this game): everyone else at the Landing shares the win.
+function winVigil(m) {
+  if (mpOn()) net.send({ t: 'vigil', lv: m.level ?? 0 });
+  vigilWon(m.level ?? 0);
+}
+function netVigil(m) {
+  if (activeSlot !== MP_SLOT || !worldReady) return;
+  for (const k of mobs.mobs) if ((k.kind === 'unlit' || k.kind === 'unlitshade') && !k.dying) k.dying = 0.4;
+  const L = HUSH_LANDING;
+  if (dead || !inHush(player.pos.x) || Math.hypot(player.pos.x - L.x, player.pos.z - L.z) > 64) return; // (only those who were there)
+  toast(`${m.name ?? 'A friend'} strikes the last blow!`, 2500);
+  vigilWon(Math.min(8, Math.max(0, m.lv | 0)));
+}
+function vigilWon(level = 0) {
+  for (const k of mobs.mobs) if (k.kind === 'unlitshade' && !k.dying && !k.puppet) k.dying = 0.4;
+  if (vigil?.step === 3) { // (beaten again, a year on or with friends: the spoils, not the ending)
+    vigil.level = Math.min(8, Math.max(vigil.level ?? 1, level) + 1); vigil.won = day; vigil.dim = false;
+    giveDrops([[COIN, 100], [BK.STAR_MOTE, 2], ...risenSpoils(Math.max(1, level))]);
+    sound.levelUp?.() ?? sound.ding(1);
+    toast('The star burns full again. The Unlit will come back, a year from now, and stronger.', 4000);
+    saveGame();
+    return;
+  }
+  vigil = { lit: [true, true, true, true, true], ...(vigil ?? {}), step: 3, level: 1, won: day, dim: false };
+  giveDrops([[BK.DAWNSTONE, 1], [BK.HUSHBLADE, 1], [COIN, 100]]);
+  const L = HUSH_LANDING;
+  for (let i = 0; i < 5; i++) setTimeout(() => fireworks.launch(L.x + (Math.random() - 0.5) * 12, L.y + 1, L.z + (Math.random() - 0.5) * 12), i * 450);
+  sound.levelUp?.() ?? sound.ding(1);
+  achieve('vigil');
+  toast('The Unlit comes apart into the light. The Vigil is kept! Take the Dawnstone home: no creature of the dark comes near it.', 6000);
+  saveGame();
+}
+function loadVigil(v) {
+  vigil = null; kindle = null;
+  if (!v || !Number.isFinite(v.step)) return;
+  vigil = {
+    step: Math.max(0, Math.min(3, v.step | 0)), lit: [0, 1, 2, 3, 4].map((k) => !!v.lit?.[k]), level: Math.min(8, Math.max(0, v.level | 0)),
+    won: Number.isFinite(v.won) ? v.won : day, dim: !!v.dim,
+  };
+  if (vigil.step === 3) vigil.level ||= 1;
+}
+function vigilMorning() {
+  if (vigil?.step === 3 && !vigil.dim && day >= (vigil.won ?? day) + RISE_DAYS) {
+    vigil.dim = true;
+    if (inHush(player.pos.x)) toast('Overhead, the star dims: the Unlit has gathered itself again. It waits for the dim half, at the Landing.', 5000);
+  }
+}
+function vigilCard(el) {
+  if (!vigil || (vigil.step === 3 && !vigil.dim)) return;
+  const st = vigil.step;
+  const c = document.createElement('div');
+  c.className = 'qs-card';
+  c.innerHTML = '<div class="qs-head"><span class="qicon">✧</span><b></b></div><div class="qs-from"></div><div class="qs-prog"></div><div class="qs-way"></div>';
+  c.querySelector('b').textContent = st === 3 ? 'The Vigil: the Unlit returns' : `The Vigil (step ${st + 1} of 3)`;
+  c.querySelector('.qs-from').textContent = 'The faint star over the Hush · reward: the Dawnstone and the Hushblade';
+  c.querySelector('.qs-prog').textContent = st === 1 ? `${VIGIL_STEPS[1]}: ${spiresLit()} of 5 lit` : VIGIL_STEPS[Math.min(st, 2)];
+  let to = null;
+  if (st === 1) { const k = vigil.lit.findIndex((l) => !l); if (k >= 0) { const s = spireAt(k); to = { x: s.x, z: s.z, what: 'The next spire' }; } }
+  else to = { x: HUSH_LANDING.x, z: HUSH_LANDING.z, what: 'The Landing' };
+  if (to) {
+    if (!inHush(player.pos.x)) c.querySelector('.qs-way').textContent = `${to.what} is in the Hush`;
+    else { const d = Math.hypot(to.x - player.pos.x, to.z - player.pos.z); c.querySelector('.qs-way').textContent = d < 16 ? `${to.what}: it's right here` : `${to.what}: ${Math.round(d)} blocks ${wayTo(player.pos.x, player.pos.z, to.x, to.z)}`; }
+  }
+  el.appendChild(c);
+}
+window.minicraft.vigil = { // (R5) for tests
+  get vigil() { return vigil; }, set vigil(v) { loadVigil(v); }, get kindle() { return kindle; }, spireAt, useSpireCrown, lightSpire, summonUnlit, unlitMob, tickVigil, vigilWon, vigilMorning, checkVigil, KINDLE_TIME,
+};

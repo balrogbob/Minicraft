@@ -4027,6 +4027,35 @@ RECIPES.push(
   { out: [HUSH_LANTERN, 1], in: [[GLEAM_INGOT, 4], [STAR_MOTE, 1], [LANTERN_POD, 1]], table: true },
 );
 
+// ---------- (R5) the Vigil: shard spires, star jars, the Dawnstone and the Hushblade ----------
+// Five shard spires stand on islands of the Hush: pale crystal pillars round a dark crown. Set a star mote in a
+// crown in the dim half, hold the spire for a minute, and it's lit for good: its crown and the lamps at the tips of
+// its shards burn, and no creature of the dark comes near (a block's `ward` is how far it keeps them off). Catch star
+// motes in a glass jar. With all five lit, the Unlit comes down to the Landing; beat it for the Dawnstone (a ward of
+// your own, for a home) and the Hushblade.
+Object.assign(T, { SHARD_STONE: 569, SPIRE_CROWN_SIDE: 570, SPIRE_CROWN_DARK: 571, SPIRE_CROWN_KINDLING: 572, SPIRE_CROWN_LIT: 573, SHARD_LAMP_DARK: 574, SHARD_LAMP_LIT: 575, DAWNSTONE: 576 });
+export const SHARD_STONE = 1776, SPIRE_CROWN = 1777, // + 1: a mote set in it, being held; + 2: lit
+  SHARD_LAMP = 1780, // + 1: lit
+  DAWNSTONE = 1782;
+export const GLASS_JAR = 3441, HUSHBLADE = 3442;
+export const SPIRE_WARD = 64, DAWN_WARD = 24; // how far a lit spire, and a Dawnstone, keep the creatures of the dark off
+block(SHARD_STONE, { name: 'Shard Stone', tex: T.SHARD_STONE, hardness: Infinity, blastproof: true, drop: 0, sound: 'glass', light: 3, tint: 2 });
+['DARK', 'KINDLING', 'LIT'].forEach((k, i) => block(SPIRE_CROWN + i, {
+  name: i === 2 ? 'Lit Spire Crown' : 'Spire Crown', top: T[`SPIRE_CROWN_${k}`], bottom: T.SHARD_STONE, side: T.SPIRE_CROWN_SIDE,
+  hardness: Infinity, blastproof: true, drop: 0, sound: 'glass', light: [2, 9, 15][i], tint: 2, variantOf: i ? SPIRE_CROWN : 0,
+  ...(i === 2 ? { ward: SPIRE_WARD } : {}),
+}));
+[0, 1].forEach((i) => block(SHARD_LAMP + i, {
+  name: 'Shard Lamp', tex: T[i ? 'SHARD_LAMP_LIT' : 'SHARD_LAMP_DARK'], hardness: Infinity, blastproof: true, drop: 0, sound: 'glass',
+  light: i ? 15 : 1, tint: 2, variantOf: i ? SHARD_LAMP : 0,
+}));
+block(DAWNSTONE, { name: 'Dawnstone', tex: T.DAWNSTONE, hardness: 3, tool: 'pick', sound: 'glass', light: 14, ward: DAWN_WARD });
+ITEMS[DAWNSTONE] = { name: 'Dawnstone', about: `a piece of the star's light, made stone. Set it down and no creature of the dark comes within ${DAWN_WARD} blocks` };
+ITEMS[GLASS_JAR] = { name: 'Glass Jar', about: 'tap a star mote with it, in the Hush, to catch it' };
+ITEMS[HUSHBLADE] = { name: 'Hushblade', mat: 'hushblade', wearMax: 3000, repair: GLEAM_INGOT, reach: 1, quick: true, bane: 2,
+  tool: { type: 'sword', speed: 1, tier: 0, damage: 15 }, about: 'a gleam blade with the star\'s light in its edge: it hits echoes and shadows twice as hard' };
+RECIPES.push({ out: [GLASS_JAR, 3], in: [[GLASS, 3]] });
+
 // ---------- (E5) combat depth ----------
 // A spear jabs further than a sword reaches, and can be thrown (hold to draw back, let go to throw); a thrown
 // spear sticks where it lands, to be picked up again. A crossbow is wound once (it takes an arrow then) and stays
