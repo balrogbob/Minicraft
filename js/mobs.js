@@ -1218,12 +1218,12 @@ const SPECIES = {
     w: 1.6, h: 1.1, speed: 0.5, fleeSpeed: 1.2, sink: 0, stride: 3, legSwing: 0, flies: true, floats: true, hush: true,
     group: [1, 2], cap: 3, grazes: false, seat: 1.15, name: 'Driftback',
     build(b, root) {
-      const bell = 0xa8b8f0, rim = 0xd8e0ff, glow = 0xf0e0a0, frond = 0x8a98d8;
+      const bell = 0x7a88c0, rim = 0xa8b4e0, glow = 0xf0e0a0, frond = 0x8a98d8;
       const parts = { legs: [], fronds: [] };
       const torso = parts.torso = b.pivot(root, [0, 0.35, 0]);
-      b.box(torso, [1.5, 0.55, 1.5], bell, [0, 0.4, 0]);
-      b.box(torso, [1.1, 0.25, 1.1], bell, [0, 0.78, 0]);
-      b.box(torso, [1.62, 0.12, 1.62], rim, [0, 0.12, 0]);
+      b.box(torso, [1.5, 0.55, 1.5], bell, [0, 0.4, 0], true); // (it glows softly all over)
+      b.box(torso, [1.1, 0.25, 1.1], bell, [0, 0.78, 0], true);
+      b.box(torso, [1.62, 0.12, 1.62], rim, [0, 0.12, 0], true);
       b.box(torso, [0.5, 0.3, 0.5], glow, [0, 0.42, 0], true); // the light in its middle
       for (const [x, z] of [[-0.55, -0.55], [0.55, -0.55], [-0.55, 0.55], [0.55, 0.55], [0, 0.6], [0, -0.6]]) {
         const f = b.pivot(torso, [x, 0.06, z]);
@@ -1242,19 +1242,19 @@ const SPECIES = {
     hp: 10, damage: 4, reach: 1.3, attackEvery: 0.8, weight: 0, cap: 3, name: 'Echo', cause: 'An echo of you caught you where you\'d been.',
     drops: () => [],
     build(b, root) {
-      const pale = 0xdcd8f0, dim = 0xa8a0cc, eye = 0xf8f4ff;
+      const pale = 0xa8a4c4, dim = 0x7e78a2, eye = 0xf8f4ff; // (it glows faintly: a pale shape in the dim)
       const parts = { legs: [], arms: [] };
       const torso = parts.torso = b.pivot(root, [0, 0.9, 0]);
-      b.box(torso, [0.5, 0.75, 0.28], pale, [0, 0.37, 0]);
+      b.box(torso, [0.5, 0.75, 0.28], pale, [0, 0.37, 0], true);
       const head = parts.head = b.pivot(torso, [0, 0.75, 0]);
-      b.box(head, [0.42, 0.42, 0.42], pale, [0, 0.21, 0]);
+      b.box(head, [0.42, 0.42, 0.42], pale, [0, 0.21, 0], true);
       for (const sx of [-1, 1]) b.box(head, [0.08, 0.05, 0.02], eye, [sx * 0.1, 0.22, 0.22], true);
       for (const sx of [-1, 1]) {
         const arm = b.pivot(torso, [sx * 0.33, 0.7, 0]);
-        b.box(arm, [0.16, 0.7, 0.16], dim, [0, -0.33, 0]);
+        b.box(arm, [0.16, 0.7, 0.16], dim, [0, -0.33, 0], true);
         parts.arms.push(arm);
         const leg = b.pivot(root, [sx * 0.12, 0.9, 0]);
-        b.box(leg, [0.2, 0.9, 0.22], dim, [0, -0.45, 0]);
+        b.box(leg, [0.2, 0.9, 0.22], dim, [0, -0.45, 0], true);
         parts.legs.push(leg);
       }
       return parts;

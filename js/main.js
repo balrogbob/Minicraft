@@ -4122,6 +4122,7 @@ function dismount() {
   if (!ridingMob) return;
   const m = ridingMob;
   m.ridden = false;
+  if (m.spec.floats) m.flyTo = m.pos.y; // ((R4) a driftback waits in the air where you left it)
   player.spawn(m.pos.x + 1.1, m.pos.y + 0.3, m.pos.z);
   ridingMob = null;
   // get off a horse near a stable and it goes in and waits there
