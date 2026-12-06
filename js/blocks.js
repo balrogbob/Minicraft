@@ -264,6 +264,7 @@ function block(id, o) {
     hung: o.hung ?? null, // v46: 'wall': falls off when the block behind it goes; 'floor': ...the block under it
     tilt: o.tilt ?? 0, // v46: how far a camera looks down (0..2)
     wildPlant: !!o.wildPlant, onWater: !!o.onWater, // (gaps A) wild plants of the new lands; a plant that floats on water
+    ward: o.ward ?? 0, // (R5) how far it keeps the creatures of the dark off (a lit spire's crown, a Dawnstone)
   };
 }
 

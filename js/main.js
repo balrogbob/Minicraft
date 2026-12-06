@@ -8800,7 +8800,7 @@ function renderQuestLog() {
   finaleCard(el);
   oldWaysCard(el);
   vigilCard(el);
-  if (!quests.length && !tale && !(oldWays && oldWays.step < 4) && !(finale && finale.step < 5)) el.innerHTML = `<p class="qs-none">No quests yet. Every village has two jobs going, new every ${QUEST_DAYS} days: ask any of its villagers (they're at the bottom of the trade panel).</p>`;
+  if (!quests.length && !el.children.length) el.innerHTML = `<p class="qs-none">No quests yet. Every village has two jobs going, new every ${QUEST_DAYS} days: ask any of its villagers (they're at the bottom of the trade panel).</p>`;
   for (const q of quests) {
     const c = document.createElement('div');
     c.className = 'qs-card';
@@ -12997,7 +12997,7 @@ function tickVigil(dt) {
   if (!vigil) return;
   checkVigil();
   // the Unlit comes down to the Landing, in the dim half (and again, a year on)
-  if ((vigil.step === 2 || (vigil.step === 3 && vigil.dim)) && hushDim() && !unlitAnywhere() && Math.hypot(player.pos.x - L.x, player.pos.z - L.z) < 24) summonUnlit();
+  if ((vigil.step === 2 || (vigil.step === 3 && vigil.dim)) && hushDim() && !unlitAnywhere() && Math.hypot(player.pos.x - L.x, player.pos.z - L.z) < 24 && ownsSpot(L.x, L.z)) summonUnlit(); // (playing together, only the game that runs the Landing calls it down)
 }
 function summonUnlit() {
   const L = HUSH_LANDING;
