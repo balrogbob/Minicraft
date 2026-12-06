@@ -2549,6 +2549,7 @@ function hitMob() {
     if (inventory.add(id, n) > 0) toast('Inventory full: dropped at your feet');
     else { toast(`+${n} ${itemName(id)}`, 1200); sound.pop(); }
   }
+  if (r.give.some(([id]) => id === BK.STAR_MOTE) && r.take.some(([id]) => id === BK.GLASS_JAR)) achieve('starjar'); // (R6)
   if (r.said) toast(r.said);
 }
 
@@ -6961,6 +6962,8 @@ function tickProgress(dt) {
     achieve('thedeep');
     if (player.onGround && world.get(Math.floor(player.pos.x), Math.floor(player.pos.y - 0.1), Math.floor(player.pos.z)) === BK.DEEP_MOSS) achieve('cavern');
   }
+  if (inHush(player.pos.x)) achieve('hush'); // (R6)
+  if (has(BK.GLEAM_INGOT)) achieve('gleam');
   if (player.pos.y > SNOW_LINE) achieve('peak'); // (v43: where the snow starts, in either kind of world)
   if (startPos && Math.hypot(player.pos.x - startPos.x, player.pos.z - startPos.z) > 1000) achieve('far');
   if (day >= 7) achieve('week');
@@ -8346,12 +8349,12 @@ $('guidebook').addEventListener('click', (e) => { if (e.target.id === 'guidebook
 const worldMap = new WorldMap($('worldmap'), $('bigmap'), minimap, {
   marks: () => waypoints,
   banners: () => namedBanners(),
-  places: () => [...places, ...treasures.filter((t) => !t.found).map((t) => ({ kind: 'treasure', x: t.x, z: t.z, name: 'X' })),
+  places: () => worldMap.hush ? hushPlaces() : [...places, ...treasures.filter((t) => !t.found).map((t) => ({ kind: 'treasure', x: t.x, z: t.z, name: 'X' })),
     ...quests.map(questTarget).filter(Boolean).map(([x, z, name]) => ({ kind: 'quest', x, z, name })),
     ...(tale ? [taleStep(tale)[1]].map(([x, z, name]) => ({ kind: 'quest', x, z, name })) : []),
     ...(oldWays && oldWays.step < 3 && oldWaysStep(oldWays)[1] ? [oldWaysStep(oldWays)[1]].map(([x, z, name]) => ({ kind: 'quest', x, z, name })) : [])],
-  gates: () => gateList().filter((g) => !inHush(g.x)),
-  home: () => bedSpawn ?? (world.spawnCache ??= world.generator.findSpawn()),
+  gates: () => gateList().filter((g) => inHush(g.x) === !!worldMap.hush),
+  home: () => worldMap.hush ? HUSH_LANDING : bedSpawn ?? (world.spawnCache ??= world.generator.findSpawn()),
   toggleMark(x, z, near) {
     if (near) { waypoints = waypoints.filter((w) => w !== near); toast(`Removed ${near.name}`, 1200); sound.click(); return; }
     if (waypoints.length >= 12) { toast('You can have 12 waypoints at most: tap one to remove it'); return; }
@@ -8367,10 +8370,18 @@ const worldMap = new WorldMap($('worldmap'), $('bigmap'), minimap, {
 });
 function openMap() {
   if (!world || !worldReady) return;
-  if (inHush(player.pos.x)) { toast('Your map is of the world: it doesn\'t reach the Hush', 2200); return; } // (R1)
   paused = true; controls.reset(); document.exitPointerLock?.();
   worldMap.record(world);
   worldMap.show(true, world, player);
+}
+// (R6) on the map of the Hush: the five shard spires (pale once lit), wherever you've been
+function hushPlaces() {
+  const out = [];
+  for (let k = 0; k < 5; k++) {
+    const s = spireAt(k), lit = !!vigil?.lit[k];
+    out.push({ kind: lit ? 'spirelit' : 'spire', x: s.x, z: s.z, name: lit ? 'Lit spire' : 'Shard spire' });
+  }
+  return out;
 }
 function closeMap() {
   worldMap.show(false);
@@ -12689,6 +12700,7 @@ function openOtherDoor() {
   inventory.remove(PORTAL_KEY, 1);
   frames.set(g.x, g.y, g.z, `W${v[1]}2|${gateName(v)}`);
   sound.ding(0.5);
+  achieve('threshold'); // (R6)
   toast('The second key turns, and the ring\'s light pales to gold. Through it, something very quiet is waiting.', 4000);
   $('gates-head').textContent = 'Threshold';
   renderGatePanel();
@@ -12944,6 +12956,7 @@ function lightSpire(k) {
   for (const l of s.lamps) setQuiet(...l, BK.SHARD_LAMP + 1);
   vigil ??= { step: 1, lit: [false, false, false, false, false], level: 0 };
   vigil.lit[k] = true;
+  achieve('spire'); // (R6)
   for (const m of mobs.mobs) if (m.spec.hostile && !m.spec.boss && !m.dying && !m.puppet && Math.hypot(m.pos.x - s.x, m.pos.z - s.z) < BK.SPIRE_WARD) m.dying = 0.4;
   sound.levelUp?.() ?? sound.ding(1);
   toast(`The spire is lit! Its light spreads over the islands round it (${spiresLit()} of 5).`, 4000);

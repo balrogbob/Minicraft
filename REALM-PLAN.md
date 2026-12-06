@@ -184,6 +184,16 @@ This ties the Hush back into the existing story without changing how the Fallen 
 > - The Unlit's mist rises for everyone at the Landing, and only the game that runs the Landing calls it down.
 > - Its year return follows the Gloam's.
 >
+> **As built in R6.** The plan is done:
+> - **The Hush map** is the world map, drawn for the realm you're in. Islands you've seen come from their blocks while
+>   loaded and from the generator after that. The Landing is home, and the five spires are always marked.
+> - **The guidebook** has a chapter of 8 goals for the Hush, after "The Fallen Star".
+> - **Achievements**: five new ones (86 in all).
+> - **Performance**: measured with a view distance of 4 and of 8.
+>   - Going either way takes 1.2 to 1.5 seconds, most of it the fade, against a target of 3.
+>   - The other realm's chunks are all let go, so only one realm is ever loaded.
+>   - Nothing needed changing.
+>
 > The rest of this section is the original design, kept for reference.
 
 ### The realm as a third layer
