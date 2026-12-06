@@ -217,7 +217,7 @@ export class Player {
     this.vel.z = fz * this.glideSpeed + rz * side + this.kz;
     // sink: slower while fast and level, faster in a dive; climbing (while there's speed to spend) sinks least
     const sink = GLIDE_SINK + GLIDE_DIVE_SINK * dive - Math.min(1.2, climb * this.glideSpeed * 0.2);
-    const target = -Math.max(0.4, sink) + this.updraft;
+    const target = -Math.max(0.4, sink * (this.glideSink ?? 1)) + this.updraft; // ((R4) a mist glider sinks more slowly)
     this.vel.y += GRAVITY * dt; // (the wing holds you up: gravity was already taken off this step)
     this.vel.y += (target - this.vel.y) * (1 - Math.exp(-2.5 * dt));
   }

@@ -111,7 +111,8 @@ const SAVE_KEY = 'minicraft-save-v2';
 const LEGACY_SAVE_KEY = 'minicraft-save-v1';
 const SETTINGS_KEY = 'minicraft-settings-v1';
 const BASE_REACH = 5.5;
-let REACH = BASE_REACH; // (v49: Building's Long Arms adds to it)
+let REACH = BASE_REACH; // (v49: Building's Long Arms adds to it; (R4) and a gleam tool in your hand)
+let skillReach = 0;
 let skills = loadSkills(null), skillQuiet = false, skillHunger = 0; // (v49: see the skills section)
 const $ = (id) => document.getElementById(id);
 
@@ -404,7 +405,7 @@ const net = new Net({ scene, atlas, icons: icons.canvases, ITEMS, on: {
 } });
 let viewMode = 0; // 0 first person, 1 behind you, 2 facing you
 const VIEW_NAMES = ['First person', 'Third person (behind)', 'Third person (front)'];
-function swingArm() { viewmodel.swing(); avatar.swing(); if (net.live) { const now = performance.now(); if (now - (swingArm.sent ?? 0) > 250) { swingArm.sent = now; net.send({ t: 'swing' }); } } }
+function swingArm() { swungSince = true; viewmodel.swing(); avatar.swing(); if (net.live) { const now = performance.now(); if (now - (swingArm.sent ?? 0) > 250) { swingArm.sent = now; net.send({ t: 'swing' }); } } }
 // how bright it is where you stand (for your arm, what you hold, and your character)
 function lightHere() {
   const x = Math.floor(player.pos.x), y = Math.min(H - 1, Math.floor(player.pos.y + 1.2)), z = Math.floor(player.pos.z);
@@ -485,6 +486,7 @@ mobs.onHurtPlayer = (amount, cause, from, kind, m, how = {}) => {
   const knock = how.charge ? 13 : 7;
   player.kx = (dx / len) * knock; player.kz = (dz / len) * knock;
   if (player.onGround) player.vel.y = how.charge ? 6.5 : 4.5;
+  if (how.sweep) { player.kx = how.sweep.x * 15; player.kz = how.sweep.z * 15; player.vel.y = Math.max(player.vel.y, 5.5); player.gliding = false; } // ((R4) a hushwing sweeps you off your feet)
   if (shieldBlocks(from, amount)) return;
   if (SPECIES[kind]?.deep && inventory.count(BK.DEEPWARD_CHARM) > 0) amount *= 0.5; // (next Cb2: the Deepward Charm)
   damage(armoured(amount), cause);
@@ -890,6 +892,7 @@ async function startWorld(save, opts = {}) {
   poisoned = Number.isFinite(save?.poisoned) ? Math.max(0, save.poisoned) : 0;
   bedSpawn = save?.bed && Number.isFinite(save.bed.x) ? save.bed : null;
   hushReturn = save?.hushReturn && Number.isFinite(save.hushReturn.x) ? save.hushReturn : null; // (R1)
+  lanternDay = Number.isFinite(save?.lanternDay) ? save.lanternDay : -1; // (R4)
   lamps.clear();
   for (const [key, secs] of save?.lamps ?? []) if (typeof key === 'string' && Number.isFinite(secs)) lamps.set(key, secs);
   stations.load(save?.stations);
@@ -1104,6 +1107,7 @@ function saveGame() {
     poisoned,
     bed: bedSpawn,
     ...(hushReturn ? { hushReturn } : {}), // (R1)
+    ...(lanternDay >= 0 ? { lanternDay } : {}), // (R4)
     lamps: [...lamps],
     stations: stations.serialize(),
     signs: signs.serialize(),
@@ -1228,6 +1232,7 @@ function throwHeld(all) {
   let it;
   try { it = loose.spawn({ ...s, count: n }, from, { x: dir.x * 5.5 + player.vel.x * 0.5, y: dir.y * 5.5 + 2, z: dir.z * 5.5 + player.vel.z * 0.5 }, 1.5); } finally { net.capture--; }
   if (it && s.id === STICK) it.thrown = true; // a tame wolf will fetch it
+  if (it && s.id === BK.LANTERN_POD && !all) it.podLight = true; // ((R4) where it lands, it lights up: see tickPods)
   takeFromHeld(n);
   sound.click?.() ?? sound.pop();
   return true;
@@ -1299,7 +1304,7 @@ function updateHunger(dt) {
     (effects.fed > 0 ? 0.5 : 1) * (ailments.heat >= 1 ? 2 : 1) * (1 - skillHunger); // (v49: you tire less as your skills grow)
   hunger = Math.max(0, hunger - rate * dt);
   // starving: you can only stagger along until you eat something; the cold slows you too
-  player.speedMul = (hunger <= 0 ? 0.45 : 1) * (ailments.chill >= 1 ? 0.7 : 1) * (effects.swift > 0 ? 1.3 : 1) * (performance.now() < miredUntil ? 0.55 : 1);
+  player.speedMul = (hunger <= 0 ? 0.45 : 1) * (ailments.chill >= 1 ? 0.7 : 1) * (effects.swift > 0 ? 1.3 : 1) * (performance.now() < miredUntil ? 0.55 : 1) * (1 + BK.GLEAM_STEP * armour.filter(BK.isGleamArmour).length);
   if (hunger <= 0 && !starvingWarned) { starvingWarned = true; toast('You\'re starving! Eat something to get your strength back.', 4000); }
   if (hunger > 2) starvingWarned = false;
   renderHunger();
@@ -2498,7 +2503,7 @@ function hitMob() {
   if (targetMob.mob.spec.hostile) {
     // fight a night creature: damage depends on what's in your hand
     const now = performance.now();
-    if (now - lastSwing < (isSword(inventory.heldId()) ? 300 : 450) * (1 - skillPerk('melee', 'swing'))) return; // swords swing quicker
+    if (now - lastSwing < (isSword(inventory.heldId()) ? (ITEMS[inventory.heldId()]?.quick ? 230 : 300) : 450) * (1 - skillPerk('melee', 'swing'))) return; // swords swing quicker ((R4) a gleam sword quicker still)
     lastSwing = now; parryAt = now;
     swingArm();
     const held = inventory.held(), m = targetMob.mob;
@@ -3342,7 +3347,8 @@ function tickMending(dt) {
 // and lava (and up a chimney over a lit fireplace), gently over sand warmed by the sun.
 let gliderWas = false;
 function tickGlider(dt) {
-  player.glider = armour[1] === GLIDER && !riding && !ridingMob && !boarded && !zipping && !seated;
+  player.glider = (armour[1] === GLIDER || armour[1] === BK.MIST_GLIDER) && !riding && !ridingMob && !boarded && !zipping && !seated;
+  player.glideSink = armour[1] === BK.MIST_GLIDER ? 0.5 : 1; // ((R4) mistcloth wings sink half as fast)
   if (player.gliding !== gliderWas) { sound.place('wool'); gliderWas = player.gliding; if (player.gliding) achieve('glider'); }
   let lift = 0;
   if (player.gliding) {
@@ -4109,12 +4115,14 @@ function mountMob(m) {
   player.vel.set(0, 0, 0);
   sound.mob(m.kind, 0.8);
   if (m.spec.horse) { achieve('horse'); toast(`Steer with the joystick (or WASD), jump to leap. Tap to get off. ${horseStats(m)}`, 3000); }
+  else if (m.kind === 'driftback') toast('It drifts the way you face: look up to rise, down to sink. Tap to get off (mind where you are!)', 3500);
   else toast('Steer with the joystick (or WASD). Tap to get off.', 2500);
 }
 function dismount() {
   if (!ridingMob) return;
   const m = ridingMob;
   m.ridden = false;
+  if (m.spec.floats) m.flyTo = m.pos.y; // ((R4) a driftback waits in the air where you left it)
   player.spawn(m.pos.x + 1.1, m.pos.y + 0.3, m.pos.z);
   ridingMob = null;
   // get off a horse near a stable and it goes in and waits there
@@ -4280,11 +4288,14 @@ function villageHint() {
 const POINT_NAMES = { N: 'north', NE: 'north-east', E: 'east', SE: 'south-east', S: 'south', SW: 'south-west', W: 'west', NW: 'north-west' };
 let tradingWith = null;
 function openTrade(m) {
-  if (!m.trades) (m.spec.villager ? mobs.onVillagerSpawn : mobs.onTraderSpawn)(m);
+  if (!m.trades) (m.spec.villager ? mobs.onVillagerSpawn : m.spec.quiet ? mobs.onQuietSpawn : mobs.onTraderSpawn)(m);
   if (m.spec.villager) {
     $('trade-title').textContent = m.role === 'guard' ? `Guard of ${m.home?.name ?? 'the village'}` : `${PROFESSION_NAMES[m.profession] ?? 'Villager'} of ${m.home?.name ?? m.isleName ?? 'the village'}`;
     $('trade-hint').textContent = m.role === 'guard' ? '"Want to learn to hold a blade, or a bow? I\'ll teach you, for a few coins."'
       : m.profession === 'harbourmaster' ? '"Pearls, scales, anything the sea gives up: I\'ll buy it. And if you\'re sailing on, you\'ll want a chart."' : tradeGreeting(m.home);
+  } else if (m.spec.quiet) {
+    $('trade-title').textContent = 'The Quiet One';
+    $('trade-hint').textContent = 'It says nothing. It only holds out pictures: what it wants, and what it will give for it.';
   } else {
     $('trade-title').textContent = 'Wandering Trader';
     $('trade-hint').textContent = `"Rare things from far away! I'll take what you have plenty of.${villageHint()}" The trader moves on after a while.`;
@@ -4310,7 +4321,7 @@ function renderTrades() {
     else if (special) row.title = `Only for ${special === 'Hero' ? 'heroes' : 'friends'} of ${tradingWith.home.name}`;
     const have = inventory.count(gid) >= gn;
     row.innerHTML = `<span class="ing${have ? '' : ' missing'}" title="${itemName(gid)}"><img src="${icons[gid]}" alt="">${gn}</span>` +
-      `<span class="arrow">→</span><img class="outimg" src="${icons[oid]}" alt=""><span class="name">${on > 1 ? on + ' × ' : ''}${itemName(oid)}${teaches ? ` <small class="teach">📖 teaches ${SKILL[teaches].name.toLowerCase()}</small>` : special ? ` <small>★ ${special}</small>` : ''}</span>`;
+      `<span class="arrow">→</span><img class="outimg" src="${icons[oid]}" alt="" title="${itemName(oid)}"><span class="name">${on > 1 ? on + ' × ' : ''}${tradingWith.spec.quiet ? '' : itemName(oid)}${teaches ? ` <small class="teach">📖 teaches ${SKILL[teaches].name.toLowerCase()}</small>` : special ? ` <small>★ ${special}</small>` : ''}</span>`;
     const btn = document.createElement('button');
     btn.className = 'btn';
     btn.textContent = 'Trade';
@@ -5188,6 +5199,7 @@ function placeInner() {
       (target.id === SUGAR_CANE || (ground && waterBeside(target.x, target.y, target.z)));
     if (!plantable) { eatCane(); return; }
   }
+  if (held?.id === BK.HUSH_LANTERN) { useHushLantern(); return; }
   if (held?.id === BUCKET || held?.id === WATER_BUCKET || held?.id === BK.QUIET_BUCKET) { useBucket(held.id); return; }
   if (held?.id === LEAD_BUCKET || held?.id === LAVA_BUCKET) { useLeadBucket(held.id); return; }
   // grapes on a trellis plant a vine; a carrot or potato aimed at the top of soil is planted, not eaten
@@ -8136,7 +8148,8 @@ function claimGoal(g) {
 const TEND_REACH = 24; // blocks: stations and machines this near you work with your skill (and train it)
 function skillPerk(id, key) { return perk(id, key, skills[id]?.level ?? 1); }
 function skillsChanged() {
-  REACH = BASE_REACH + skillPerk('building', 'reach');
+  skillReach = skillPerk('building', 'reach');
+  REACH = BASE_REACH + skillReach;
   skillHunger = hungerSaving(Object.fromEntries(SKILLS.map((k) => [k.id, skills[k.id].level])));
   if (!$('skills').classList.contains('hidden')) renderSkills();
 }
@@ -11653,7 +11666,7 @@ function stepGame(now, dt) {
     world.tickPlants(dt);
     world.tickLeaves(dt);
     tickLamps(dt);
-    tickExplore(dt); tickTreasure(dt); tickQuests(dt); tickGateArrive(dt); tickThresholds(dt); tickMist(dt); tickDodgeButton(dt); tickAmbush(dt); tickTeams(dt); tickLocks(dt); tickPiles(dt); tickStables(dt); tickStalactites(dt); tickSnow(dt); tickVillages(dt); tickStorm(dt); tickFires(dt); tickLandHazards(dt); modEmit('tick', dt); tickPuzzles(dt); tickHearths(dt);
+    tickExplore(dt); tickTreasure(dt); tickQuests(dt); tickGateArrive(dt); tickThresholds(dt); tickMist(dt); tickHushLife(dt); tickDodgeButton(dt); tickAmbush(dt); tickTeams(dt); tickLocks(dt); tickPiles(dt); tickStables(dt); tickStalactites(dt); tickSnow(dt); tickVillages(dt); tickStorm(dt); tickFires(dt); tickLandHazards(dt); modEmit('tick', dt); tickPuzzles(dt); tickHearths(dt);
     crows.update(dt, world, player.pos, {
       day: lightUniforms.uDay.value,
       eat: (x, y, z) => world.setBlock(x, y, z, WHEAT_3 - 2), // back to green shoots
@@ -11722,8 +11735,12 @@ function stepGame(now, dt) {
     updateFishing(dt);
     bees.update(dt, world, player, { day: lightUniforms.uDay.value, flicker: lightUniforms.uFlicker.value, ambient: lightUniforms.uAmbient.value }, sky.light);
     mobs.sneaking = controls.down && player.onGround; // (deer let you creep up on them)
+    const hushHere = inHush(player.pos.x);
+    if (hushHere) { mobs.record(player, swungSince); mobs.lure = !dead && LURES.has(inventory.heldId()); } // ((R4) for the echoes and moths)
+    swungSince = false;
     mobs.update(dt, player, { day: lightUniforms.uDay.value, flicker: lightUniforms.uFlicker.value, ambient: lightUniforms.uAmbient.value },
-      { difficulty: difficulty(), daylight: sky.light, storm: !!weather.storm, playerDead: dead, day, hush: inHush(player.pos.x), ride: ridingMob && { moveX: controls.moveX, moveZ: controls.moveZ, yaw: player.yaw, jump: controls.jump } });
+      { difficulty: difficulty(), daylight: sky.light, storm: !!weather.storm, playerDead: dead, day, hush: hushHere, dim: hushHere && (sky.breath ?? 1) < 0.5,
+        ride: ridingMob && { moveX: controls.moveX, moveZ: controls.moveZ, yaw: player.yaw, pitch: player.pitch, jump: controls.jump } });
     if (ridingMob) followMount();
   }
   // write edited chunks to storage shortly (1.5 s) after the player stops changing them
@@ -11793,6 +11810,7 @@ function stepGame(now, dt) {
   waterTex.offset.y = (waterTex.offset.y + dt * 0.025) % 1;
 
   const look = player.lookDir();
+  REACH = BASE_REACH + skillReach + (ITEMS[inventory.heldId()]?.reach ?? 0); // ((R4) gleam tools reach a block further)
   target = paused ? null : world.raycast(eye, look, REACH);
   targetMob = paused ? null : mobs.raycast(eye, look, REACH + (isSpear(inventory.heldId()) ? SPEAR_REACH : 0)); // (E5: a spear reaches further)
   if (targetMob && targetMob.t > REACH && !targetMob.mob.spec.hostile) targetMob = null; // (at night creatures only)
@@ -12799,3 +12817,49 @@ const HUSH_LOOT = [
 ];
 Object.assign(window.minicraft, { tickMist, mistGivesBack, HUSH_MIST, useBucket, HUSH_LOOT });
 Object.defineProperty(window.minicraft, 'lastFirm', { get: () => lastFirm, set: (v) => { lastFirm = v; }, configurable: true });
+
+// ---------- (R4) life in the Hush ----------
+// The creatures themselves are in mobs.js (see trySpawnHush): this is the gear, the Quiet One's trades, thrown pods
+// and the Hush Lantern.
+let swungSince = false; // (you swung since the last frame: the echoes copy it)
+let lanternDay = -1; // the day the Hush Lantern last took you home
+const LURES = new Set([BK.LANTERN_POD, BK.LANTERN_LAMP, BK.HUSH_LANTERN, BK.POD_LIGHT, BK.STAR_MOTE]); // (lantern light, which draws the moths)
+// What the Quiet One gives, and what it wants for it: the world's goods for the Hush's
+const QUIET_TRADES = [
+  [[IRON_INGOT, 6], [BK.GLEAM_INGOT, 2]], [[BREAD, 6], [BK.GLEAM_INGOT, 1]], [[COAL, 24], [BK.GLEAM_INGOT, 1]], [[COIN, 12], [BK.GLEAM_INGOT, 2]],
+  [[GOLD_INGOT, 4], [BK.STAR_MOTE, 1]], [[BK.APPLE, 8], [BK.STAR_MOTE, 1]], [[PEARL, 1], [BK.STAR_MOTE, 2]], [[BK.TORCH, 16], [BK.STAR_MOTE, 1]],
+  [[WOOL, 8], [BK.MISTCLOTH, 2]], [[LEATHER, 4], [BK.MISTCLOTH, 2]], [[WHEAT, 16], [BK.LANTERN_POD, 6]], [[LOG, 16], [BK.LANTERN_PLANKS, 16]],
+];
+mobs.onQuietSpawn = (m) => {
+  const pool = [...QUIET_TRADES];
+  m.trades = [];
+  for (let i = 0; i < 4 && pool.length; i++) m.trades.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
+  if (!m.trades.some(([, [id]]) => id === BK.STAR_MOTE)) m.trades[3] = QUIET_TRADES[4 + Math.floor(Math.random() * 4)]; // (always a star mote among them)
+};
+// The Hush Lantern: from the Hush, home to your bed (or where the world began), once a day.
+function useHushLantern() {
+  if (!inHush(player.pos.x)) { toast('Its light only means something in the Hush', 2000); return Promise.resolve(false); }
+  if (lanternDay === day) { toast('The lantern\'s light is spent for today: it burns again tomorrow', 2500); return Promise.resolve(false); }
+  lanternDay = day;
+  const s = bedSpawn && !inHush(bedSpawn.x) ? null : world.generator.findSpawn();
+  const to = s ? { x: s.x + 0.5, y: s.h + 1, z: s.z + 0.5 } : { x: bedSpawn.x + 0.5, y: bedSpawn.y + 1, z: bedSpawn.z + 0.5 };
+  hushReturn = null;
+  return realmStep(to.x, to.y, to.z, NaN, () => toast('The lantern\'s light carries you home', 2500)).then(() => true);
+}
+function tickHushLife() {
+  // a mist cloak lets you drift down slowly (sneak to drop)
+  if (armour[1] === BK.MIST_CLOAK && !player.onGround && !player.flying && !player.inWater && !controls.down && !ridingMob && player.vel.y < -3.5) { player.vel.y = -3.5; fallTop = null; }
+  // a thrown lantern pod, come to rest on something, becomes a pod light
+  for (const it of loose.items) {
+    if (!it.podLight || !it.ground) continue;
+    const x = Math.floor(it.pos.x), y = Math.floor(it.pos.y + 0.05), z = Math.floor(it.pos.z);
+    it.podLight = false;
+    if (world.get(x, y, z) !== AIR || !world.isSolid(x, y - 1, z)) continue;
+    world.setBlock(x, y, z, BK.POD_LIGHT);
+    loose.remove(it);
+    sound.place('leaves');
+    break;
+  }
+}
+Object.assign(window.minicraft, { useHushLantern, QUIET_TRADES, mobs, swingArm });
+Object.defineProperty(window.minicraft, 'lanternDay', { get: () => lanternDay, set: (v) => { lanternDay = v; }, configurable: true });

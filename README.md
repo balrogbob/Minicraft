@@ -482,7 +482,7 @@ minutes round). There's no weather, and none of the world's creatures turn up th
 - The Hush is somewhere else entirely, so what you build there stays there, and it's saved like the rest of the
   world. It doesn't show on your world map.
 - In creative mode the menu also has **Go to the Hush** (to the Landing) and **Back to the world**.
-- The rest of the realm (its creatures and the Vigil) is coming: see [REALM-PLAN.md](REALM-PLAN.md).
+- The rest of the realm (the Vigil) is coming: see [REALM-PLAN.md](REALM-PLAN.md).
 
 #### The land of the Hush
 
@@ -502,6 +502,35 @@ minutes round). There's no weather, and none of the world's creatures turn up th
   mist gives you back where you last stood, a few hearts down. What falls into it is lost.
 - The Hush's light breathes on the world's own clock, so everyone playing together sees the same breath. Sound is
   muffled there, and there's no night, so a bed does nothing.
+
+#### Life in the Hush
+
+None of the world's creatures turn up in the Hush, and none of the Hush's turn up in the world.
+
+- **Mist moths** flutter over the islands and come to anyone carrying lantern light (a lantern pod, a lamp, a Hush
+  Lantern or a star mote). Tap one for a shred of **mistcloth**; it needs a while to grow more.
+- **Driftbacks** are great slow jellies floating between the islands. Offer one a lantern pod and it lets you ride:
+  it drifts the way you face (look up to rise, down to sink), and it won't go down into the mist. When you get off it
+  waits in the air where you left it, so get off over solid ground.
+- In the dim half of the breath come the hunters (not when it's peaceful), and they fade as the light breathes in:
+  - **Echoes** are pale copies of you. Each walks the path you took a few seconds ago, and swings wherever you swung.
+    Move on and its swing finds nothing; stand where you were and it catches you.
+  - **Hushwings** circle high overhead, then swoop. One that hits you sweeps you off your feet, and over an edge
+    that's a long way down. They sometimes drop mistcloth.
+- **The Quiet One** stands, tall and still, at the edge of an island now and then. It never speaks: its trades are
+  pictures (hover for names). It gives gleam, star motes, mistcloth and lantern things for the world's goods, and
+  always has a **star mote** among its offers.
+
+**Gear from the Hush:**
+
+- **Gleam tools** are quicker than cobalt (but not starsteel) and reach a block further. The **gleam sword** swings
+  quicker than any other sword. **Gleam armour** is so light that each piece you wear quickens your step.
+- A **mist glider** (a glider and 4 mistcloth) sinks half as fast, so you glide much further.
+- A **mist cloak** (6 mistcloth and 2 string), worn in place of a chestplate, lets you drift down slowly, and falls
+  never hurt you. Sneak to drop quickly.
+- A thrown **lantern pod** lands as a little glowing **pod light** (break it to get the pod back).
+- A **Hush Lantern** (4 gleam ingots, a star mote and a lantern pod) takes you home from the Hush to your bed (or
+  where the world began), once a day.
 
 ### Trees
 
@@ -2729,6 +2758,10 @@ guide to how everything works.
 
 ## Version history
 
+- **Life in the Hush (R4)**: the Hush's own creatures: mist moths (mistcloth, drawn to lantern light), driftbacks
+  to ride, echoes that walk your path a few seconds behind you, hushwings that sweep you off edges, and the Quiet One,
+  who trades in pictures. Gleam tools and armour, the mist glider and mist cloak, star motes, throwable lantern pods
+  and the Hush Lantern.
 - **The land of the Hush (R3)**: the Hush gets its land: islands of every size at many heights, old arch bridges,
   lantern groves, still pools of quietwater (which never flows), echo halls with chests, and gleam ore. Hushstone
   bricks and arch stone with slabs, stairs and walls, lanternwood, lantern pods and lamps. The mist sea slows your

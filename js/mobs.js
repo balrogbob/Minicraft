@@ -8,15 +8,17 @@
 import * as THREE from 'three';
 import { CRYSTAL_SHARD, SERPENT_SCALE, PEARL } from './blocks.js';
 import { GLOW_FUNGUS, WARDEN_HEART, COBALT_INGOT, DEEP_MOSS } from './blocks.js';
+import { MISTCLOTH, LANTERN_POD } from './blocks.js';
 import { AIR, WATER, LEAVES, isLeaves, LOG, GRASS, SAND, DIRT, WOOL, BUCKET, MILK_BUCKET, SLIME_BUCKET, FEATHER, COAL, COBBLE, ARROW, HIDE, SNOW_GRASS, SNOW, KING_CROWN, GOLD_INGOT, MOSSY_BRICKS, RAW_FISH, BAKED_FISH, WHEAT, SALMON, BAKED_SALMON, ICEFISH, BAKED_ICEFISH,
   SUN_SCARAB, FROST_HEART, EMBER_CORE, SUN_MASK, FROST_CIRCLET, EMBER_CROWN, SILVER_INGOT, OBSIDIAN, STRING, BLOCKS, LAVA, SEEDS, BERRIES, EGG, TRUFFLE, SADDLE, APPLE, CARROT, SUGAR, STONE, GRAVEL, GLOW_SHELL, SADDLEBAGS, HORSE_ARMOUR, RAW_PORK, RAW_CHICKEN } from './blocks.js';
-import { SEA_LEVEL, H } from './terrain.js';
+import { SEA_LEVEL, H, HUSH_MIST } from './terrain.js';
 import { MUD, CATTAIL, FLINT, TERRA_COL, DRY_GRASS, RED_SAND } from './blocks.js';
 import { LEATHER, IRON_INGOT } from './blocks.js';
 import { skyBrightness, lightBrightness } from './world.js';
 import { THORN_SPEED, THORN_GRAVITY } from './arrows.js';
 
 const GRAVITY = 28;
+const ECHO_DELAY = 3, ECHO_KEEP = 10; // (R4) how far behind you an echo walks, and how long your trail is kept (seconds)
 const MAX_MOBS = 26;
 const SPAWN_MIN_DIST = 24;
 const SHORN_SECONDS = 150; // how long an alpaca's coat takes to grow back
@@ -1186,6 +1188,128 @@ const SPECIES = {
       return parts;
     },
   },
+  // ---------- (R4) the Hush's creatures (spawned there only: see trySpawnHush) ----------
+  // A mist moth flutters over the islands and the mist, drawn to anyone carrying lantern light. Tap one for a
+  // shred of mistcloth (it needs a while to grow more).
+  mistmoth: {
+    w: 0.7, h: 0.4, speed: 1.1, fleeSpeed: 3.2, sink: 0, stride: 20, legSwing: 0, flies: true, hush: true,
+    group: [1, 3], cap: 6, grazes: false, name: 'Mist Moth',
+    build(b, root) {
+      const body = 0xd8d0ee, wing = 0xeeeaff, vein = 0xb4a8e0, eye = 0x8a7ad8;
+      const parts = { legs: [], wings: [] };
+      parts.torso = b.pivot(root, [0, 0, 0]);
+      b.box(root, [0.12, 0.12, 0.36], body, [0, 0.2, 0]);
+      const head = parts.head = b.pivot(root, [0, 0.22, 0.18]);
+      b.box(head, [0.12, 0.1, 0.08], body, [0, 0, 0.03]);
+      for (const sx of [-1, 1]) {
+        b.box(head, [0.03, 0.03, 0.02], eye, [sx * 0.04, 0.02, 0.07], true);
+        b.box(head, [0.015, 0.015, 0.16], vein, [sx * 0.04, 0.07, 0.12]);
+        const w = b.pivot(root, [sx * 0.06, 0.24, 0]);
+        b.box(w, [0.42, 0.015, 0.4], wing, [sx * 0.22, 0, 0], true);
+        b.box(w, [0.3, 0.02, 0.04], vein, [sx * 0.2, 0, 0.06]);
+        parts.wings.push(w);
+      }
+      return parts;
+    },
+  },
+  // A driftback is a great slow jelly that floats between the islands. Offer it a lantern pod and it lets you ride:
+  // it drifts the way you face (look up to rise, down to sink), and waits in the air when you get off.
+  driftback: {
+    w: 1.6, h: 1.1, speed: 0.5, fleeSpeed: 1.2, sink: 0, stride: 3, legSwing: 0, flies: true, floats: true, hush: true,
+    group: [1, 2], cap: 3, grazes: false, seat: 1.15, name: 'Driftback',
+    build(b, root) {
+      const bell = 0x7a88c0, rim = 0xa8b4e0, glow = 0xf0e0a0, frond = 0x8a98d8;
+      const parts = { legs: [], fronds: [] };
+      const torso = parts.torso = b.pivot(root, [0, 0.35, 0]);
+      b.box(torso, [1.5, 0.55, 1.5], bell, [0, 0.4, 0], true); // (it glows softly all over)
+      b.box(torso, [1.1, 0.25, 1.1], bell, [0, 0.78, 0], true);
+      b.box(torso, [1.62, 0.12, 1.62], rim, [0, 0.12, 0], true);
+      b.box(torso, [0.5, 0.3, 0.5], glow, [0, 0.42, 0], true); // the light in its middle
+      for (const [x, z] of [[-0.55, -0.55], [0.55, -0.55], [-0.55, 0.55], [0.55, 0.55], [0, 0.6], [0, -0.6]]) {
+        const f = b.pivot(torso, [x, 0.06, z]);
+        b.box(f, [0.08, 0.7, 0.08], frond, [0, -0.35, 0]);
+        parts.fronds.push(f);
+      }
+      parts.head = b.pivot(torso, [0, 0.4, 0.7]);
+      for (const sx of [-1, 1]) b.box(parts.head, [0.08, 0.08, 0.04], 0x3a3a6a, [sx * 0.25, 0, 0.06]);
+      return parts;
+    },
+  },
+  // An echo is a pale copy of you that walks where you walked a few seconds ago, and swings where you swung. Stand
+  // where you were and it catches you; step aside and it passes harmlessly. They come out in the dim half.
+  echo: {
+    w: 0.6, h: 1.8, speed: 0, chaseSpeed: 0, fleeSpeed: 0, sink: 1, stride: 8, legSwing: 0.6, hostile: true, hush: true, echo: true, noBurn: true,
+    hp: 10, damage: 4, reach: 1.3, attackEvery: 0.8, weight: 0, cap: 3, name: 'Echo', cause: 'An echo of you caught you where you\'d been.',
+    drops: () => [],
+    build(b, root) {
+      const pale = 0xa8a4c4, dim = 0x7e78a2, eye = 0xf8f4ff; // (it glows faintly: a pale shape in the dim)
+      const parts = { legs: [], arms: [] };
+      const torso = parts.torso = b.pivot(root, [0, 0.9, 0]);
+      b.box(torso, [0.5, 0.75, 0.28], pale, [0, 0.37, 0], true);
+      const head = parts.head = b.pivot(torso, [0, 0.75, 0]);
+      b.box(head, [0.42, 0.42, 0.42], pale, [0, 0.21, 0], true);
+      for (const sx of [-1, 1]) b.box(head, [0.08, 0.05, 0.02], eye, [sx * 0.1, 0.22, 0.22], true);
+      for (const sx of [-1, 1]) {
+        const arm = b.pivot(torso, [sx * 0.33, 0.7, 0]);
+        b.box(arm, [0.16, 0.7, 0.16], dim, [0, -0.33, 0], true);
+        parts.arms.push(arm);
+        const leg = b.pivot(root, [sx * 0.12, 0.9, 0]);
+        b.box(leg, [0.2, 0.9, 0.22], dim, [0, -0.45, 0], true);
+        parts.legs.push(leg);
+      }
+      return parts;
+    },
+  },
+  // A hushwing is a wide, pale ray that glides over the gaps in the dim half. It circles above you, then swoops: what
+  // it hits, it sweeps off its feet, and over an edge that's a long way down.
+  hushwing: {
+    w: 1.8, h: 0.4, speed: 2.5, chaseSpeed: 9, fleeSpeed: 6, sink: 0, stride: 3, legSwing: 0, flies: true, hostile: true, hush: true, noBurn: true,
+    hp: 12, damage: 3, reach: 1.5, attackEvery: 1, weight: 0, cap: 2, name: 'Hushwing', cause: 'A hushwing swept you away.',
+    drops: () => (Math.random() < 0.5 ? [[MISTCLOTH, 1]] : []),
+    build(b, root) {
+      const top = 0x6a6290, under = 0xc8c0e8, eye = 0xf0d48a;
+      const parts = { legs: [], wings: [] };
+      parts.torso = b.pivot(root, [0, 0.2, 0]);
+      b.box(parts.torso, [0.5, 0.2, 1.0], top, [0, 0, 0]);
+      b.box(parts.torso, [0.48, 0.04, 0.98], under, [0, -0.11, 0]);
+      parts.head = b.pivot(parts.torso, [0, 0, 0.5]);
+      for (const sx of [-1, 1]) b.box(parts.head, [0.06, 0.06, 0.04], eye, [sx * 0.14, 0.06, 0.02], true);
+      for (const sx of [-1, 1]) {
+        const w = b.pivot(parts.torso, [sx * 0.25, 0, 0]);
+        b.box(w, [0.7, 0.06, 0.8], top, [sx * 0.35, 0, 0]);
+        b.box(w, [0.35, 0.05, 0.4], top, [sx * 0.78, 0, -0.1]);
+        parts.wings.push(w);
+      }
+      const tail = b.pivot(parts.torso, [0, 0, -0.5]);
+      b.box(tail, [0.06, 0.06, 0.9], top, [0, 0, -0.45]);
+      parts.tail = tail;
+      return parts;
+    },
+  },
+  // The Quiet One stands, tall and still, at the edge of an island. It never speaks: it holds out pictures of what it
+  // will give, and what it wants for it.
+  quietone: {
+    w: 0.6, h: 2.6, speed: 0, fleeSpeed: 0, sink: 1, stride: 2, legSwing: 0, trader: true, quiet: true, hush: true,
+    avoidWater: true, grazes: false, name: 'The Quiet One',
+    build(b, root) {
+      const robe = 0x3a3458, hem = 0xd8d0ee, face = 0x1a1828, eye = 0xf0d48a;
+      const parts = { legs: [], arms: [] };
+      const torso = parts.torso = b.pivot(root, [0, 0, 0]);
+      b.box(torso, [0.62, 1.9, 0.44], robe, [0, 0.95, 0]); // a long robe to the ground
+      b.box(torso, [0.64, 0.1, 0.46], hem, [0, 0.05, 0]);
+      const head = parts.head = b.pivot(torso, [0, 1.9, 0]);
+      b.box(head, [0.46, 0.62, 0.46], robe, [0, 0.31, 0]); // a tall hood
+      b.box(head, [0.32, 0.4, 0.04], face, [0, 0.26, 0.22]);
+      for (const sx of [-1, 1]) b.box(head, [0.06, 0.04, 0.02], eye, [sx * 0.08, 0.32, 0.25], true);
+      for (const sx of [-1, 1]) {
+        const arm = b.pivot(torso, [sx * 0.37, 1.8, 0]);
+        b.box(arm, [0.14, 1.1, 0.16], robe, [0, -0.55, 0]);
+        parts.arms.push(arm);
+      }
+      parts.legs = [b.pivot(root, [-0.1, 0, 0]), b.pivot(root, [0.1, 0, 0])];
+      return parts;
+    },
+  },
 };
 
 // Breeding: what each animal can be fed to look for a mate. Two of a kind that have both been fed find each
@@ -1291,7 +1415,7 @@ export function villageFolk(v, grown) {
   v.folk = folk; v.folkFor = sig;
   return folk;
 }
-const HOSTILE_KINDS = MOB_KINDS.filter((k) => SPECIES[k].hostile && !SPECIES[k].boss && !SPECIES[k].deep);
+const HOSTILE_KINDS = MOB_KINDS.filter((k) => SPECIES[k].hostile && !SPECIES[k].boss && !SPECIES[k].deep && !SPECIES[k].hush);
 // (next Cb2) what comes out in the deep: its own creatures, and the gloomlings and spiders that creep down there too
 const DEEP_KINDS = [...MOB_KINDS.filter((k) => SPECIES[k].hostile && !SPECIES[k].boss && SPECIES[k].deep), 'gloomling', 'spider'];
 const SURFACE_KINDS = HOSTILE_KINDS.filter((k) => !SPECIES[k].caveOnly);
@@ -1789,6 +1913,133 @@ export class MobManager {
   }
 
   // Put a specific animal at (x, y, z), feet at y. Handy for testing from the console.
+  // ---------- (R4) the Hush ----------
+
+  // Where you've been, for the echoes: main.js calls this every frame you're in the Hush, with whether you swung.
+  record(player, swung) {
+    const t = this.clock ?? 0, tr = (this.trail ??= []);
+    const last = tr[tr.length - 1];
+    if (last && t - last.t < 0.1) { if (swung) last.swing = true; return; }
+    tr.push({ t, x: player.pos.x, y: player.pos.y, z: player.pos.z, yaw: player.yaw, swing: !!swung });
+    while (tr.length && t - tr[0].t > ECHO_KEEP) tr.shift();
+  }
+  // Where you were `ago` seconds back (between the two samples either side), or null if that's before the trail.
+  pastAt(ago) {
+    const tr = this.trail ?? [], t = (this.clock ?? 0) - ago;
+    if (!tr.length || tr[0].t > t) return null;
+    for (let i = tr.length - 1; i >= 0; i--) {
+      if (tr[i].t > t) continue;
+      const a = tr[i], b = tr[i + 1] ?? a, k = b.t > a.t ? (t - a.t) / (b.t - a.t) : 0;
+      return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, z: a.z + (b.z - a.z) * k, yaw: a.yaw };
+    }
+    return null;
+  }
+
+  // The Hush's own creatures: mist moths about the islands, driftbacks in the open air between them, now and then
+  // the Quiet One at an island's edge; and in the dim half (ctx.dim), echoes and hushwings, unless it's peaceful.
+  trySpawnHush(player, ctx) {
+    const w = this.world, P = player.pos;
+    const at = (lo, hi) => { const a = rand(0, Math.PI * 2), d = rand(lo, hi); return [Math.floor(P.x + Math.cos(a) * d), Math.floor(P.z + Math.sin(a) * d)]; };
+    const ok = (x, z) => w.chunkAt(x, z) && (!this.owns || this.owns(x, z));
+    const open = (x, y, z, r = 1) => { for (let dy = -r; dy <= r + 1; dy++) for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) if (w.get(x + dx, y + dy, z + dz) !== AIR) return false; return true; };
+    const r = Math.random();
+    if (r < 0.25 && this.count('mistmoth') < SPECIES.mistmoth.cap) {
+      const [x, z] = at(12, 40), s = ok(x, z) && this.surface(x, z);
+      const y = s ? s.y + 3 : Math.floor(P.y + rand(-4, 6));
+      if (ok(x, z) && y > HUSH_MIST + 3 && y < H - 3 && open(x, y, z, 0)) {
+        for (let i = 0, n = Math.round(rand(1, 3)); i < n; i++) this.spawn('mistmoth', x + 0.5 + rand(-1, 1), y + rand(0, 1), z + 0.5 + rand(-1, 1));
+      }
+    } else if (r < 0.32 && this.count('driftback') < SPECIES.driftback.cap) {
+      const [x, z] = at(16, 44), y = Math.floor(Math.max(HUSH_MIST + 6, P.y + rand(-3, 5)));
+      if (ok(x, z) && y < H - 4 && open(x, y, z, 1)) { const m = this.spawn('driftback', x + 0.5, y, z + 0.5); m.flyTo = y; }
+    } else if (r < 0.334 && !this.mobs.some((m) => m.kind === 'quietone')) {
+      // at the edge of an island: a top block with the drop beside it
+      const [x, z] = at(14, 36), s = ok(x, z) && this.surface(x, z);
+      const edge = s && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dz]) => !this.surface(x + dx * 2, z + dz * 2));
+      if (edge && this.hasRoom('quietone', x + 0.5, s.y + 1, z + 0.5)) {
+        const m = this.spawn('quietone', x + 0.5, s.y + 1, z + 0.5);
+        m.leaveIn = 300;
+        this.onQuietSpawn?.(m);
+      }
+    }
+    const diff = ctx.difficulty;
+    if (!ctx.dim || !diff || diff.sight <= 0 || this.creatures >= diff.cap) return;
+    const r2 = Math.random();
+    if (r2 < 0.12 && this.count('echo') < Math.min(SPECIES.echo.cap, Math.ceil(diff.cap / 4))) {
+      // where you were, a moment ago: it'll walk your path from there
+      const p = this.pastAt(ECHO_DELAY + 0.5);
+      if (p && Math.hypot(p.x - P.x, p.z - P.z) > 1.5 && ok(Math.floor(p.x), Math.floor(p.z))) {
+        const m = this.spawn('echo', p.x, p.y, p.z);
+        m.yaw = m.heading = p.yaw + Math.PI; m.delay = ECHO_DELAY + 0.5; m.root.scale.setScalar(0.01);
+        this.sound?.mob('echo', 0.6);
+      }
+    } else if (r2 < 0.2 && this.count('hushwing') < SPECIES.hushwing.cap) {
+      const [x, z] = at(20, 36), y = Math.floor(P.y + rand(6, 10));
+      if (ok(x, z) && y < H - 3 && open(x, y, z, 1)) this.spawn('hushwing', x + 0.5, y, z + 0.5);
+    }
+  }
+
+  // An echo walks your path from a few seconds ago (catching up a little at a time if it was spawned further back), and
+  // swings wherever you swung. Stand where you were when it swings, or where it walks, and it hits you.
+  thinkEcho(m, dt, player, ctx) {
+    const diff = ctx.difficulty ?? DIFFICULTY.worrying;
+    m.attackCD = Math.max(0, m.attackCD - dt);
+    m.swingT = Math.max(0, m.swingT - dt);
+    m.delay = Math.max(ECHO_DELAY, (m.delay ?? ECHO_DELAY) - dt * 0.15);
+    m.root.scale.setScalar(Math.min(1, m.root.scale.x + dt * 2) * (1 - m.burn * 0.4));
+    m.hunting = true; m.state = 'chase';
+    const p = this.pastAt(m.delay);
+    const d = Math.hypot(player.pos.x - m.pos.x, player.pos.z - m.pos.z), dy = Math.abs(player.pos.y - m.pos.y);
+    if (!p || d > 48 || ctx.playerDead) { m.moving = false; if (d > 48) m.burn = 2; return; }
+    const moved = Math.hypot(p.x - m.pos.x, p.z - m.pos.z);
+    m.moving = moved > 0.01 * Math.max(1, dt * 60);
+    m.pos.set(p.x, p.y, p.z); m.vel.set(0, 0, 0);
+    m.heading = m.yaw = p.yaw;
+    // did you swing at this point on your path?
+    const now = (this.clock ?? 0) - m.delay;
+    for (const q of this.trail) if (q.swing && q.t > (m.lastT ?? now) && q.t <= now) { m.swingT = 0.3; m.swung = true; }
+    m.lastT = now;
+    const hit = (k) => { m.attackCD = m.spec.attackEvery; this.onHurtPlayer?.(m.spec.damage * k * diff.dmg, m.spec.cause, m.pos.clone(), m.kind, m, {}); };
+    if (m.swung) {
+      m.swung = false;
+      // its swing reaches out in front of it, the way you were facing
+      const fx = m.pos.x - Math.sin(m.yaw) * 0.9, fz = m.pos.z - Math.cos(m.yaw) * 0.9;
+      if (Math.hypot(player.pos.x - fx, player.pos.z - fz) < m.spec.reach && dy < 1.6) hit(1);
+    } else if (d < 0.7 && dy < 1.4 && m.attackCD <= 0) hit(0.5); // (and walking into you hurts a little)
+  }
+
+  // A hushwing circles high over you, then swoops; whatever it hits, it sweeps off its feet. Then it climbs away.
+  thinkHushwing(m, dt, player, ctx) {
+    const diff = ctx.difficulty ?? DIFFICULTY.worrying;
+    m.speedMul = diff.speed;
+    m.attackCD = Math.max(0, m.attackCD - dt);
+    const ex = player.pos.x - m.pos.x, ez = player.pos.z - m.pos.z, d = Math.hypot(ex, ez);
+    if (ctx.playerDead || d > 60) { m.hunting = false; m.state = 'walk'; m.flyTo = null; return; }
+    m.hunting = true;
+    m.timer -= dt;
+    if (m.state === 'swoop') {
+      // straight at you
+      m.heading = Math.atan2(ex, ez);
+      m.flyTo = player.pos.y + 0.9;
+      const dy = player.pos.y + 0.9 - (m.pos.y + 0.2);
+      if (d < m.spec.reach && Math.abs(dy) < 1.3) {
+        const l = d || 1;
+        this.onHurtPlayer?.(m.spec.damage * diff.dmg, m.spec.cause, m.pos.clone(), m.kind, m, { sweep: { x: ex / l, z: ez / l } });
+        m.state = 'climb'; m.timer = 2.5;
+      } else if (m.timer <= 0) { m.state = 'climb'; m.timer = 2; }
+    } else if (m.state === 'climb') {
+      m.flyTo = player.pos.y + 9;
+      if (m.timer <= 0) { m.state = 'circle'; m.timer = rand(3, 6); }
+    } else {
+      // round and round, high over you
+      m.state = 'circle';
+      m.flyTo = player.pos.y + 7;
+      m.heading = Math.atan2(ex, ez) + (d > 9 ? 0.6 : Math.PI / 2);
+      if (m.timer <= 0 && d < 24) { m.state = 'swoop'; m.timer = 3; this.sound?.mob('hushwing', 0.8); }
+    }
+  }
+  speedOfHush(m) { return m.state === 'swoop' ? m.spec.chaseSpeed * (m.speedMul ?? 1) : m.state === 'climb' ? m.spec.speed * 2 : null; }
+
   spawn(kind, x, y, z, opts) {
     const m = new Mob(kind, x, y, z, opts);
     m.uid = `${this.uidTag}${++this.uidN}`;
@@ -1900,6 +2151,8 @@ export class MobManager {
     if (!w) return;
     this.spawnTimer -= dt;
     if (ctx.hush) this.spawnTimer = this.traderTimer = this.villageTimer = this.hostileTimer = 1; // ((R1) nothing of the world's turns up in the Hush)
+    if (ctx.hush && (this.hushTimer = (this.hushTimer ?? 0) - dt) <= 0) { this.hushTimer = 0.5; this.trySpawnHush(player, ctx); } // ((R4) only its own)
+    this.clock = (this.clock ?? 0) + dt;
     if (this.spawnTimer <= 0) {
       this.spawnTimer = 0.4;
       this.trySpawn(player);
@@ -1951,12 +2204,14 @@ export class MobManager {
         continue;
       }
       if (m.spec.hostile) {
-        // caught in daylight: dissolve back into shadow
+        // caught in daylight: dissolve back into shadow ((R4) the Hush's creatures fade as its light breathes in)
         const head = Math.min(H - 1, Math.floor(m.pos.y + m.spec.h * 0.8));
-        if (!m.spec.noBurn && !m.noBurn && ctx.daylight > 0.55 && w.skyAt(Math.floor(m.pos.x), head, Math.floor(m.pos.z)) >= 12) m.burn += dt;
+        if (m.spec.hush ? !ctx.dim : !m.spec.noBurn && !m.noBurn && ctx.daylight > 0.55 && w.skyAt(Math.floor(m.pos.x), head, Math.floor(m.pos.z)) >= 12) m.burn += dt;
         else m.burn = Math.max(0, m.burn - dt);
         if (m.burn > 1.5) { this.sound?.poof(); m.dispose(this.scene); this.mobs.splice(i, 1); continue; }
-        this.thinkHostile(m, dt, player, ctx);
+        if (m.spec.echo) this.thinkEcho(m, dt, player, ctx);
+        else if (m.kind === 'hushwing') this.thinkHushwing(m, dt, player, ctx);
+        else this.thinkHostile(m, dt, player, ctx);
       } else if (m.ridden) {
         // ridden: goes where the rider steers
         m.state = ctx.ride && Math.abs(ctx.ride.moveZ) + Math.abs(ctx.ride.moveX) > 0.2 ? 'ride' : 'idle';
@@ -1968,6 +2223,12 @@ export class MobManager {
           if (m.rested > 0 && Math.hypot(vx, vz) > 0.2) m.rested = Math.max(0, m.rested - dt);
           m.rideSpeed = Math.min(1, Math.hypot(vx, vz)) * (m.gait ?? 7) * rested;
           m.wantJump = !!ctx.ride.jump;
+          // (R4) a driftback drifts the way you face: look up to rise, down to sink (never into the mist)
+          if (m.spec.floats) {
+            const go = Math.min(1, Math.hypot(vx, vz));
+            m.flyTo = Math.max(HUSH_MIST + 2.5, Math.min(H - 4, m.pos.y + Math.sin(ctx.ride.pitch ?? 0) * 3 * go + (ctx.ride.jump ? 1.5 : 0)));
+            m.rideSpeed = go * 5;
+          }
         }
       } else if (m.tame) {
         this.thinkPet(m, dt, player);
@@ -1980,7 +2241,7 @@ export class MobManager {
         if (m.love > 0) this.seekMate(m);
       }
       if (!m.spec.hostile) this.tickBreeding(m, dt);
-      this.move(m, dt);
+      if (!m.spec.echo) this.move(m, dt); // (an echo goes exactly where you went: see thinkEcho)
       if (m.spec.hostile) this.worldHarm(m, dt);
       this.animate(m, dt);
       if (m.burn > 0) m.root.scale.setScalar((1 - m.burn * 0.4) * m.baseScale);
@@ -2006,6 +2267,18 @@ export class MobManager {
   think(m, dt, player) {
     const spec = m.spec;
     m.timer -= dt;
+    if (spec.floats) m.flyTo ??= m.pos.y; // ((R4) a driftback holds its height)
+    // (R4) a mist moth comes to anyone carrying lantern light (this.lure, set by main.js), and flutters round them
+    if (m.kind === 'mistmoth' && this.lure && m.state !== 'flee') {
+      const dx = player.pos.x - m.pos.x, dz = player.pos.z - m.pos.z, d = Math.hypot(dx, dz);
+      if (d < 20) {
+        m.heading = d > 2.5 ? Math.atan2(dx, dz) : m.heading + dt * 2.5;
+        m.state = 'walk'; m.brisk = d > 2.5; m.timer = 0.5;
+        m.flyTo = player.pos.y + 1.6 + Math.sin(m.phase * 0.2) * 0.4;
+        return;
+      }
+    }
+    if (m.kind === 'mistmoth') m.flyTo = null;
     // (E6) driven along by a herding wolf: it trots the way it's pushed
     if (m.drive) {
       if (performance.now() < m.drive.until) { m.state = 'walk'; m.heading = Math.atan2(m.drive.x - m.pos.x, m.drive.z - m.pos.z); m.brisk = true; m.timer = 0.6; return; }
@@ -2248,6 +2521,7 @@ export class MobManager {
   }
 
   speedOf(m) {
+    if (m.kind === 'hushwing') { const v = this.speedOfHush(m); if (v !== null) return v; }
     if (m.state === 'charge') return m.spec.charges?.speed ?? 0;
     if (m.state === 'circle') return m.spec.chaseSpeed * 0.6 * (m.speedMul ?? 1);
     if (m.state === 'ride') return m.rideSpeed ?? 0;
@@ -2739,6 +3013,20 @@ export class MobManager {
     if (m.role === 'guard') return { give, take, said: pick(this.villagerNight() ? ['"Stay near the lamps after dark."', '"Keep close. Things come out of the dark."', `"I'll keep watch. Sleep well."`] : [`"All quiet in ${m.home?.name ?? 'the village'}."`, '"Move along, friend."', '"I keep watch from the towers and the gates."']) };
     if (m.role === 'child') return { give, take, said: pick(['"When I grow up I\'m going to be ' + (/^[aeiou]/.test(m.home?.folk?.[m.folk]?.job ?? 'f') ? 'an ' : 'a ') + (JOB_NAMES[m.home?.folk?.[m.folk]?.job] ?? 'Farmer').toLowerCase() + '!"', '"Tag! You\'re it!"', '"Have you seen a dragon? I have. Nearly."']) };
     if (m.spec.trader) return { give, take, said: '', trade: true };
+    // (R4) a mist moth gives a shred of mistcloth (and needs a while to grow more); a driftback takes a lantern pod
+    if (m.kind === 'mistmoth') {
+      m.state = 'flee'; m.timer = rand(1.5, 2.5); m.heading = Math.atan2(m.pos.x - from.x, m.pos.z - from.z);
+      if (m.clothFor > this.clock) return { give, take, said: 'The moth flutters away: it has no mistcloth to spare yet' };
+      m.clothFor = (this.clock ?? 0) + 45;
+      give.push([MISTCLOTH, 1]);
+      return { give, take, said: '' };
+    }
+    if (m.kind === 'driftback') {
+      if (held !== LANTERN_POD) return { give, take, said: 'The driftback bobs closer, curious. It might carry you, for a lantern pod' };
+      take.push([LANTERN_POD, 1]);
+      this.sound?.mob(m.kind, 0.6);
+      return { give, take, said: '', ride: true };
+    }
     if (m.kind === 'beetle') {
       if (m.shed) return { give, take, said: 'The beetle has nothing more to give' };
       m.shed = true; m.state = 'flee'; m.timer = rand(1.5, 2.5);

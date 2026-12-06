@@ -168,6 +168,12 @@ This ties the Hush back into the existing story without changing how the Fallen 
 > on, with 6 damage (never fatal). Lantern leaves drop pods and never decay. Gleam is tier 6 and smelts, but **gleam
 > gear and throwable pods move to R4**, alongside the rest of the Hush's gear.
 >
+> **As built in R4.** The creatures follow "Creatures". Mist moths give mistcloth when tapped (on a cooldown)
+> rather than on a kill. Echoes replay the player's own trail (kept 10 seconds, walked 3 seconds behind) and hurt by
+> swinging where you swung or by walking into you. A hushwing's hit sweeps you 15 blocks a second sideways. Star motes
+> come only from the Quiet One for now: **catching them with a jar moves to R5**, with the spires. Gleam tools reach
+> a block further; gleam armour adds 4% speed a piece. The mist cloak is worn in the chestplate slot.
+>
 > The rest of this section is the original design, kept for reference.
 
 ### The realm as a third layer
