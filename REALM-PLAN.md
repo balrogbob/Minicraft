@@ -162,6 +162,12 @@ This ties the Hush back into the existing story without changing how the Fallen 
 > - Playing together, players in the other realm aren't drawn, and a gate's frame waits for others' changes to its
 >   chunk before it's tidied away. Hosts and edits need nothing more, since the Hush is just far away.
 >
+> **As built in R3.** The land follows "The realm" closely. Islands sit one to a 56-block cell (just over half the
+> cells have one), with the Landing alone in its own; bridges join neighbouring cells. Quietwater is its own still
+> liquid, never flowing; falling into the mist slows you to a drift and returns you to the last firm ground you stood
+> on, with 6 damage (never fatal). Lantern leaves drop pods and never decay. Gleam is tier 6 and smelts, but **gleam
+> gear and throwable pods move to R4**, alongside the rest of the Hush's gear.
+>
 > The rest of this section is the original design, kept for reference.
 
 ### The realm as a third layer
