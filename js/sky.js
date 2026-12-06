@@ -130,6 +130,13 @@ export class Sky {
     };
     this.sun = disc(sunTex, 22);
     this.moon = disc(moonTex, 16);
+    // (R5) the Hush's own star: big and faint overhead, until the five spires are lit and it flares (starFlare 0..1)
+    this.hushStar = disc(discTexture((g) => {
+      g.fillStyle = 'rgba(200,210,255,0.25)'; g.fillRect(2, 2, 28, 28);
+      g.fillStyle = 'rgba(230,236,255,0.7)'; g.fillRect(9, 9, 14, 14);
+      g.fillStyle = '#ffffff'; g.fillRect(13, 13, 6, 6);
+      g.fillRect(15, 3, 2, 26); g.fillRect(3, 15, 26, 2);
+    }), 18);
 
     // stars: random points on a sphere, faded in at night
     const pts = [];
@@ -232,6 +239,15 @@ export class Sky {
         this.scene.fog.near *= 1 - mk * 0.95; this.scene.fog.far = Math.max(6, this.scene.fog.far * (1 - mk * 0.88));
       }
     }
+    // (R5) the mist the Unlit calls up over the Landing (veil 0..1): you fight half-blind
+    this.veilLevel = (this.veilLevel ?? 0) + ((this.hush ? this.veil ?? 0 : 0) - (this.veilLevel ?? 0)) * Math.min(1, dt * 0.6);
+    const vl = this.veilLevel;
+    if (vl > 0.01 && !underwater) {
+      const pale = new THREE.Color(0.74, 0.7, 0.86).multiplyScalar(Math.max(light, 0.4));
+      this.scene.fog.color.lerp(pale, vl);
+      this.scene.background = this.scene.fog.color.clone();
+      this.scene.fog.near *= 1 - vl * 0.95; this.scene.fog.far = Math.max(9, this.scene.fog.far * (1 - vl * 0.82));
+    }
     this.inMist = this.hush && camPos.y < HUSH_MIST + 0.5;
     this.mistSea.visible = !!this.hush && !underwater;
     if (this.mistSea.visible) {
@@ -263,6 +279,14 @@ export class Sky {
     this.stars.material.opacity = underwater ? 0 : night * (1 - (w.overcast ?? 0));
     this.sun.visible = this.moon.visible = (w.overcast ?? 0) < 0.6 && vk < 0.5 && !this.hush;
     if (this.hush) this.stars.material.opacity = 0.35; // ((R1) faint, and still: see above)
+    this.flareLevel = (this.flareLevel ?? 0) + ((this.starFlare ?? 0) - (this.flareLevel ?? 0)) * Math.min(1, dt * 0.4);
+    this.hushStar.visible = !!this.hush && vk < 0.5 && !underwater;
+    if (this.hushStar.visible) {
+      this.hushStar.position.copy(camPos).addScaledVector(this.starDir ??= new THREE.Vector3(0.25, 0.92, -0.3).normalize(), 120);
+      this.hushStar.lookAt(camPos);
+      this.hushStar.material.opacity = 0.45 + 0.55 * this.flareLevel;
+      this.hushStar.scale.setScalar(1 + 1.6 * this.flareLevel);
+    }
     if (vk >= 0.5) this.stars.material.opacity = 0;
 
     // clouds: white by day, warm at sunrise and sunset, dim at night, grey and thicker when it's overcast

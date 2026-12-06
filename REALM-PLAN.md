@@ -174,6 +174,16 @@ This ties the Hush back into the existing story without changing how the Fallen 
 > come only from the Quiet One for now: **catching them with a jar moves to R5**, with the spires. Gleam tools reach
 > a block further; gleam armour adds 4% speed a piece. The mist cloak is worn in the chestplate slot.
 >
+> **As built in R5.** The Vigil follows "The goal" with a few details settled:
+> - The spires stand 150 to 330 blocks round the Landing, one in each fifth of the circle. The quest log points the way
+>   to the next unlit one (the Hush map comes in R6).
+> - A star mote is set in a spire's crown in the dim half, and the spire is held for 60 seconds within 28 blocks.
+>   Leave, or fall, and the mote drops back out.
+> - A lit spire keeps echoes and hushwings 64 blocks off, and a Dawnstone keeps the world's creatures 24 blocks off.
+>   Both are a block's `ward`, tracked per chunk, so they work for blocks other players set down.
+> - The Unlit's mist rises for everyone at the Landing, and only the game that runs the Landing calls it down.
+> - Its year return follows the Gloam's.
+>
 > The rest of this section is the original design, kept for reference.
 
 ### The realm as a third layer

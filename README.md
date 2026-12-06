@@ -482,7 +482,7 @@ minutes round). There's no weather, and none of the world's creatures turn up th
 - The Hush is somewhere else entirely, so what you build there stays there, and it's saved like the rest of the
   world. It doesn't show on your world map.
 - In creative mode the menu also has **Go to the Hush** (to the Landing) and **Back to the world**.
-- The rest of the realm (the Vigil) is coming: see [REALM-PLAN.md](REALM-PLAN.md).
+- Its quest, **the Vigil**, is below. A map of the Hush is still to come: see [REALM-PLAN.md](REALM-PLAN.md).
 
 #### The land of the Hush
 
@@ -531,6 +531,38 @@ None of the world's creatures turn up in the Hush, and none of the Hush's turn u
 - A thrown **lantern pod** lands as a little glowing **pod light** (break it to get the pod back).
 - A **Hush Lantern** (4 gleam ingots, a star mote and a lantern pod) takes you home from the Hush to your bed (or
   where the world began), once a day.
+
+#### The Vigil
+
+The first time you reach the Landing, the great faint star overhead sets you a task (it's in your quest log, **J**).
+
+- **Star motes** drift over the islands in the dim half of the breath, even in a peaceful world, and fade as the
+  light comes back. They shy away from you. Tap one with a **glass jar** (3 glass make 3 jars) to catch it.
+- **Five shard spires** stand on islands of their own round the Landing, 150 to 330 blocks out. Each is a ring of
+  pale crystal shards round a dark **crown**. The quest log shows the way to the next one still unlit.
+- **Lighting a spire**: set a star mote in its crown during the dim half (the crown won't take one while the Hush is
+  bright). Then **hold the spire for a minute**: waves of echoes and, later, hushwings come for you (none in a
+  peaceful world). Go more than 28 blocks off, or fall, and the mote gutters out and drops from the crown.
+- **A lit spire** burns for good: its crown and the lamps at the tips of its shards give full light, and no echo or
+  hushwing comes within 64 blocks of it (any that wander in fade away). Spires can't be broken.
+- **The Unlit**: with all five lit, the star overhead flares. Go to the Landing in the dim half and the Unlit comes
+  down, a hollow figure, dark where everything else is bright.
+  - It keeps splitting off **shades** of itself, small dark copies that run at you.
+  - From 60% it drinks the light out of lamps, torches and other lights near it (up to three at a time) and mends,
+    so don't fight it among your lights.
+  - Below 30% it calls the **mist** up over the Landing, and you fight half-blind.
+  - Walk away from the Landing and it draws back, to come again in the next dim half.
+- **The reward**:
+  - The **Dawnstone**, a glowing block. Set it down anywhere and no creature of the dark spawns within 24 blocks
+    (those that wander in fade away), so it makes a safe heart for a home.
+  - The **Hushblade**, a gleam sword that hits echoes and shadows (shades, gloomlings, the Unlit, the Gloam) twice
+    as hard.
+  - The achievement **The Vigil Kept**.
+- **A year on** (24 days) the star dims and the Unlit comes again, stronger, as the guardians do. Each win after the
+  first brings coins, star motes and spoils.
+- **Playing together**: the spires are blocks, so one lit by anyone is lit for everyone, and counts for each
+  player's Vigil. Only the game nearest the Landing calls the Unlit down, so there's only ever one. Its mist rises
+  for everyone there, and everyone at the Landing when it falls shares the win.
 
 ### Trees
 
@@ -2758,6 +2790,11 @@ guide to how everything works.
 
 ## Version history
 
+- **The Vigil (R5)**: the Hush's quest. Five shard spires to light with star motes (caught in glass jars) and hold
+  against waves of echoes and hushwings; lit spires keep the dark away. With all five lit the Unlit comes down to the
+  Landing: it splits off shades, drinks the light from lamps to heal, and calls up the mist. Beat it for the Dawnstone
+  (no creatures spawn near it) and the Hushblade, and again a year on, stronger. Shared spires and a shared fight when
+  playing together.
 - **Life in the Hush (R4)**: the Hush's own creatures: mist moths (mistcloth, drawn to lantern light), driftbacks
   to ride, echoes that walk your path a few seconds behind you, hushwings that sweep you off edges, and the Quiet One,
   who trades in pictures. Gleam tools and armour, the mist glider and mist cloak, star motes, throwable lantern pods

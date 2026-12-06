@@ -4295,3 +4295,49 @@ ITEM_PAINTERS[HUSH_LANTERN] = (ctx) => { // a small gleam lantern with a star mo
   blob(ctx, 8, 8.5, 2.4, 2.6, [236, 242, 255]); px(ctx, 7, 8, [255, 255, 255]); px(ctx, 8, 8, [255, 255, 255]);
   rect(ctx, 4, 13, 8, 1, [240, 222, 160]); rect(ctx, 5, 14, 6, 1, [196, 170, 100]);
 };
+
+// ---------- (R5) the Vigil ----------
+import { GLASS_JAR, HUSHBLADE } from './blocks.js';
+P[T.SHARD_STONE] = (t) => { // pale crystal, cut by long faint facets
+  for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) {
+    const facet = (x + y * 2) % 11 === 0 || (x * 2 - y + 32) % 13 === 0;
+    t.set(x, y, facet ? [236, 238, 255] : t.vary((x + y) % 4 ? [184, 190, 226] : [200, 204, 236], 0.04));
+  }
+};
+P[T.SPIRE_CROWN_SIDE] = (t) => {
+  P[T.SHARD_STONE](t);
+  for (let x = 0; x < TILE; x++) { t.set(x, 0, [240, 242, 255]); t.set(x, 1, [140, 146, 196]); t.set(x, 15, [120, 126, 176]); }
+};
+const crownTop = (glow) => (t) => { // a ring of crystal round a hollow, empty, kindling or burning
+  P[T.SHARD_STONE](t);
+  for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) {
+    const d = Math.hypot(x - 7.5, y - 7.5);
+    if (Math.abs(d - 5.5) < 0.8) t.set(x, y, [240, 242, 255]);
+    else if (d < 4.6) t.set(x, y, glow ? t.vary(d < 2 ? [255, 255, 255] : glow, 0.04) : [50, 46, 74]);
+  }
+};
+P[T.SPIRE_CROWN_DARK] = crownTop(null);
+P[T.SPIRE_CROWN_KINDLING] = crownTop([170, 180, 250]);
+P[T.SPIRE_CROWN_LIT] = crownTop([255, 240, 190]);
+const shardLamp = (glow) => (t) => { // a crystal tip: dark at heart until it's lit
+  for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) {
+    const d = Math.abs(x - 7.5) + Math.abs(y - 7.5);
+    t.set(x, y, d < 5 ? t.vary(glow ?? [70, 66, 104], 0.05) : d < 7 ? [236, 238, 255] : t.vary([184, 190, 226], 0.04));
+  }
+};
+P[T.SHARD_LAMP_DARK] = shardLamp(null);
+P[T.SHARD_LAMP_LIT] = shardLamp([255, 246, 210]);
+P[T.DAWNSTONE] = (t) => { // warm pale gold stone with a sunrise glowing through it
+  for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) {
+    const d = Math.hypot(x - 7.5, y - 7.5);
+    t.set(x, y, t.vary(d < 3 ? [255, 250, 226] : d < 5.5 ? [255, 226, 160] : [236, 196, 130], 0.05));
+  }
+  for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4; t.set(Math.round(7.5 + Math.cos(a) * 6.5), Math.round(7.5 + Math.sin(a) * 6.5), [255, 246, 210]); }
+};
+MAT.hushblade = [[236, 240, 255], [240, 214, 140]];
+ITEM_PAINTERS[HUSHBLADE] = swordPainter('hushblade');
+ITEM_PAINTERS[GLASS_JAR] = (ctx) => { // a little clear jar with a cork
+  rect(ctx, 6, 2, 4, 2, [170, 120, 70]);
+  rect(ctx, 4, 4, 8, 10, [190, 214, 230]); rect(ctx, 5, 5, 6, 8, [214, 232, 244]);
+  rect(ctx, 5, 5, 1, 7, [250, 252, 255]); rect(ctx, 4, 13, 8, 1, [150, 176, 196]);
+};
