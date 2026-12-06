@@ -3984,6 +3984,49 @@ RECIPES.push(
   { out: [PORTAL_KEY, 1], in: [[GOLD_INGOT, 2], [CRYSTAL_SHARD, 2], [PEARL, 1]], table: true, secret: 'oldways' },
 );
 
+// ---------- (R4) life in the Hush: gleam gear, mistcloth, star motes, the Hush Lantern ----------
+// Gleam sits between cobalt (the deep) and starsteel: tools a little faster than cobalt's, and lighter, reaching a
+// block further; gleam armour is light enough that each piece worn quickens your step. Mist moths give mistcloth,
+// for a mist glider (longer, slower glides) or a mist cloak (you fall slowly). Star motes come from the Quiet One for
+// now (R5 adds catching them). A Hush Lantern takes you home to your bed from the Hush, once a day. A lantern pod
+// thrown lands as a little glowing pod light.
+Object.assign(T, { POD_LIGHT: 568 });
+export const POD_LIGHT = 1775;
+export const GLEAM_TOOLS = 3428, // 3428..3431: pick, axe, shovel, sword
+  GLEAM_ARMOUR = 3432, // 3432..3435: helmet, chestplate, leggings, boots
+  MISTCLOTH = 3436, MIST_GLIDER = 3437, MIST_CLOAK = 3438, STAR_MOTE = 3439, HUSH_LANTERN = 3440;
+export const gleamTool = (kind) => GLEAM_TOOLS + ['pick', 'axe', 'shovel', 'sword'].indexOf(kind);
+export const isGleamArmour = (id) => id >= GLEAM_ARMOUR && id < GLEAM_ARMOUR + 4;
+export const GLEAM_STEP = 0.04; // how much each piece of gleam armour quickens you
+block(POD_LIGHT, { ...plant, name: 'Pod Light', tex: T.POD_LIGHT, light: 11, tint: 5, drop: () => [[LANTERN_POD, 1]] });
+['pick', 'axe', 'shovel'].forEach((kind, i) => {
+  ITEMS[GLEAM_TOOLS + i] = { name: `Gleam ${KIND_NAMES[kind]}`, mat: 'gleam', wearMax: 1800, repair: GLEAM_INGOT, reach: 1,
+    tool: { type: kind, speed: 17, tier: 6, damage: KIND_DAMAGE[kind] + 6 }, about: 'light and quick, and it reaches a block further than most' };
+});
+ITEMS[gleamTool('sword')] = { name: 'Gleam Sword', mat: 'gleam', wearMax: 1800, repair: GLEAM_INGOT, reach: 1, quick: true,
+  tool: { type: 'sword', speed: 1, tier: 0, damage: 13 }, about: 'light enough to swing quicker than any other sword, and it reaches a block further' };
+ARMOUR_PIECES.forEach((p, pi) => {
+  ITEMS[GLEAM_ARMOUR + pi] = { name: `Gleam ${p.name}`, stack: 1, armour: { piece: pi, points: [3, 7, 5, 2][pi], mat: 'gleam' }, wearMax: 900, repair: GLEAM_INGOT,
+    about: 'so light that each piece you wear quickens your step' };
+});
+ITEMS[MISTCLOTH] = { name: 'Mistcloth', about: 'from a mist moth\'s wings: light as the mist itself' };
+ITEMS[MIST_GLIDER] = { name: 'Mist Glider', stack: 1, armour: { piece: 1, points: 1, mat: 'glider' }, mist: true,
+  about: 'a glider with wings of mistcloth: it sinks far more slowly, so you glide much further' };
+ITEMS[MIST_CLOAK] = { name: 'Mist Cloak', stack: 1, armour: { piece: 1, points: 2 }, guards: 'fall',
+  about: 'worn in place of a chestplate: you drift down slowly, and falls never hurt you (sneak to drop quickly)' };
+ITEMS[STAR_MOTE] = { name: 'Star Mote', about: 'a speck of the star\'s light, caught in the Hush. It never goes out' };
+ITEMS[HUSH_LANTERN] = { name: 'Hush Lantern', stack: 1, about: 'use it in the Hush to go home to your bed (or where the world began). Once a day' };
+RECIPES.push(
+  { out: [gleamTool('pick'), 1], in: [[GLEAM_INGOT, 3], [STICK, 2]], table: true, metal: GLEAM_INGOT },
+  { out: [gleamTool('axe'), 1], in: [[GLEAM_INGOT, 3], [STICK, 2]], table: true, metal: GLEAM_INGOT },
+  { out: [gleamTool('shovel'), 1], in: [[GLEAM_INGOT, 1], [STICK, 2]], table: true, metal: GLEAM_INGOT },
+  { out: [gleamTool('sword'), 1], in: [[GLEAM_INGOT, 2], [STICK, 1]], table: true, metal: GLEAM_INGOT },
+  ...[5, 8, 7, 4].map((n, pi) => ({ out: [GLEAM_ARMOUR + pi, 1], in: [[GLEAM_INGOT, n]], table: true, metal: GLEAM_INGOT })),
+  { out: [MIST_GLIDER, 1], in: [[GLIDER, 1], [MISTCLOTH, 4]], table: true },
+  { out: [MIST_CLOAK, 1], in: [[MISTCLOTH, 6], [STRING, 2]], table: true },
+  { out: [HUSH_LANTERN, 1], in: [[GLEAM_INGOT, 4], [STAR_MOTE, 1], [LANTERN_POD, 1]], table: true },
+);
+
 // ---------- (E5) combat depth ----------
 // A spear jabs further than a sword reaches, and can be thrown (hold to draw back, let go to throw); a thrown
 // spear sticks where it lands, to be picked up again. A crossbow is wound once (it takes an arrow then) and stays

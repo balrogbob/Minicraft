@@ -4173,7 +4173,7 @@ export function setTilePainter(tile, paint) { P[tile] = paint; }
 export function setItemPainter(id, paint) { ITEM_PAINTERS[id] = paint; }
 
 // ---------- (R3) the land of the Hush ----------
-import { GLEAM_INGOT, LANTERN_POD, QUIET_BUCKET } from './blocks.js';
+import { GLEAM_INGOT, LANTERN_POD, QUIET_BUCKET, gleamTool, GLEAM_ARMOUR, MISTCLOTH, MIST_GLIDER, MIST_CLOAK, STAR_MOTE, HUSH_LANTERN } from './blocks.js';
 P[T.HUSH_BRICKS] = (t) => { // pale hushstone cut into long, neat bricks
   bricks(t, [206, 202, 218], [150, 146, 166]);
   t.speckle([222, 218, 234], 0.08, 0.04);
@@ -4244,4 +4244,54 @@ ITEM_PAINTERS[QUIET_BUCKET] = (ctx) => { // a wooden bucket brimming with pale s
   rect(ctx, 3, 5, 10, 9, [130, 92, 54]); rect(ctx, 4, 6, 8, 7, [158, 114, 68]);
   rect(ctx, 3, 8, 10, 1, [96, 96, 104]); rect(ctx, 3, 12, 10, 1, [96, 96, 104]);
   rect(ctx, 4, 5, 8, 2, [190, 184, 232]); rect(ctx, 5, 5, 3, 1, [236, 232, 252]);
+};
+
+// ---------- (R4) life in the Hush ----------
+P[T.POD_LIGHT] = (t) => { // a lantern pod come to rest, glowing, on a curl of stalk
+  for (let y = 7; y < 14; y++) for (let x = 4; x < 12; x++) {
+    const d = ((x + 0.5 - 8) / 3.6) ** 2 + ((y + 0.5 - 10.5) / 3.4) ** 2;
+    if (d < 1) t.set(x, y, d < 0.3 ? [255, 244, 200] : t.vary([250, 204, 110], 0.04));
+  }
+  for (let y = 4; y < 8; y++) t.set(8 + (y === 4 ? 1 : 0), y, [96, 62, 112]);
+  t.set(10, 4, [96, 62, 112]); t.set(7, 14, [214, 160, 80]); t.set(8, 14, [214, 160, 80]);
+};
+MAT.gleam = [[246, 230, 170], [196, 170, 100]];
+for (const kind of ['pick', 'axe', 'shovel']) ITEM_PAINTERS[gleamTool(kind)] = toolPainter(kind, 'gleam');
+ITEM_PAINTERS[gleamTool('sword')] = swordPainter('gleam');
+[0, 1, 2, 3].forEach((pi) => { ITEM_PAINTERS[GLEAM_ARMOUR + pi] = armourPainter([240, 222, 160], pi); });
+ITEM_PAINTERS[MISTCLOTH] = (ctx) => { // a folded length of pale, half-see-through cloth
+  for (let y = 4; y < 13; y++) for (let x = 2; x < 14; x++) {
+    const fold = (x + y) % 5 === 0;
+    px(ctx, x, y, fold ? [196, 188, 230] : (x + y * 3) % 7 === 0 ? [250, 248, 255] : [226, 220, 246]);
+  }
+  rect(ctx, 2, 4, 12, 1, [250, 248, 255]); rect(ctx, 2, 12, 12, 1, [176, 168, 214]);
+};
+ITEM_PAINTERS[MIST_GLIDER] = (ctx) => { // the glider's frame, with a wing of mistcloth
+  for (let x = 0; x < 16; x++) {
+    const sag = Math.round(Math.abs(x - 7.5) / 3);
+    for (let y = 3 + sag; y < 8 + sag - (x < 2 || x > 13 ? 2 : 0); y++) px(ctx, x, y, (x >> 2) % 2 ? [236, 232, 252] : [200, 192, 236]);
+  }
+  rect(ctx, 1, 4, 14, 1, [120, 80, 44]);
+  for (const [x0, x1] of [[5, 7], [10, 8]]) for (let i = 0; i < 6; i++) px(ctx, Math.round(x0 + (x1 - x0) * i / 5), 8 + i, [110, 74, 40]);
+  rect(ctx, 6, 13, 4, 1, [110, 74, 40]);
+};
+ITEM_PAINTERS[MIST_CLOAK] = (ctx) => { // a hooded cloak of mistcloth, falling in soft folds
+  for (let y = 2; y < 15; y++) {
+    const half = y < 5 ? 2 + (y - 2) : Math.min(6, 3 + Math.floor((y - 2) / 2));
+    for (let x = 8 - half; x < 8 + half; x++) px(ctx, x, y, (x - 8 + half) % 3 === 0 ? [192, 184, 228] : [224, 218, 246]);
+  }
+  rect(ctx, 7, 3, 2, 2, [120, 110, 160]); // (the shadow in the hood)
+  rect(ctx, 7, 6, 2, 1, [240, 214, 150]); // a gleam clasp
+};
+ITEM_PAINTERS[STAR_MOTE] = (ctx) => { // a tiny bright star
+  for (const [x, y] of [[8, 3], [8, 4], [8, 12], [8, 11], [3, 8], [4, 8], [12, 8], [11, 8]]) px(ctx, x, y, [220, 230, 255]); // (its rays)
+  blob(ctx, 8.5, 8.5, 3.2, 3.2, [236, 242, 255]);
+  blob(ctx, 8.5, 8.5, 1.6, 1.6, [255, 255, 255]);
+  for (const [x, y] of [[5, 5], [11, 5], [5, 11], [11, 11]]) px(ctx, x, y, [170, 190, 250]);
+};
+ITEM_PAINTERS[HUSH_LANTERN] = (ctx) => { // a small gleam lantern with a star mote burning inside
+  rect(ctx, 7, 1, 2, 2, [196, 170, 100]); rect(ctx, 5, 3, 6, 1, [240, 222, 160]);
+  rect(ctx, 4, 4, 8, 9, [196, 170, 100]); rect(ctx, 5, 5, 6, 7, [70, 64, 110]);
+  blob(ctx, 8, 8.5, 2.4, 2.6, [236, 242, 255]); px(ctx, 7, 8, [255, 255, 255]); px(ctx, 8, 8, [255, 255, 255]);
+  rect(ctx, 4, 13, 8, 1, [240, 222, 160]); rect(ctx, 5, 14, 6, 1, [196, 170, 100]);
 };
