@@ -187,6 +187,17 @@ const CHAPTERS = [
     ['risen', 'Risen Again', fn('risen'), 'A year after you beat a guardian, its shrine stirs, and what rises is stronger. Beat one again.', [B.GOLD_INGOT, 4]],
     ['gloam', 'Starlight', ach('finale'), 'After dark, set the Star Key in the altar, and face what comes.', [B.COIN, 50]],
   ]],
+  // (R6) the realm behind the waygates, from the first threshold to the end of the Vigil
+  ['hush', 'The Hush', 17, [
+    ['oldways', 'The Old Ways', ach('oldways'), 'Bring three waystone shards back to a waygate: two from old ruins or wrecks, one from a dungeon. Then you can make portal keys and work the gates.', [B.PORTAL_KEY, 1]],
+    ['threshold', 'The Other Door', ach('threshold'), 'Set a second portal key into an attuned waygate in the world. Its ring pales to gold: a threshold, which opens on the Hush.', [B.TORCH, 16]],
+    ['hush', 'Beyond the Veil', ach('hush'), 'Step through a threshold into the Hush: islands over the mist, with no weather, no night and no rest. Its light slowly ebbs and comes back, and in the dim half, things stir.', [B.LANTERN_POD, 4]],
+    ['gleam', 'Gleaming', has(B.GLEAM_INGOT), 'Gleam ore hides in the rounded undersides of the islands. Smelt it for gleam: light tools that reach a block further.', [B.GLEAM_INGOT, 2]],
+    ['lantern', 'A Way Home', has(B.HUSH_LANTERN), 'Gleam, a star mote and a lantern pod make a Hush Lantern: use it in the Hush to go home, once a day. The Quiet One trades star motes.', [B.LANTERN_POD, 2]],
+    ['jar', 'Bottled Starlight', ach('starjar'), 'Star motes drift between the islands in the dim half. Make glass jars from glass, and tap one with a jar to catch it.', [B.GLASS_JAR, 3]],
+    ['spire', 'First Light', ach('spire'), 'Five shard spires stand round the Landing: your map of the Hush shows them. Set a star mote in a crown in the dim half, and hold the spire for a minute.', [B.STAR_MOTE, 1]],
+    ['vigil', 'The Vigil Kept', ach('vigil'), 'Light all five spires, then go back to the Landing in the dim half, and face the Unlit.', [B.COIN, 50]],
+  ]],
 ];
 
 export const GUIDE = CHAPTERS.map(([id, name, after, goals]) => ({

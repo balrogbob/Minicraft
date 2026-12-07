@@ -119,6 +119,7 @@ export class MiniMap {
       let y = H - 1, id = AIR;
       for (; y >= 0; y--) { id = c.data[lx | (lz << 4) | (y << 8)]; if (id !== AIR) break; }
       let rgb;
+      if (id === AIR) { d[i] = 58; d[i + 1] = 62; d[i + 2] = 84; d[i + 3] = 255; prevTop = -1; continue; } // ((R6) nothing but the Hush's mist)
       if (isWaterId(id)) {
         let depth = 0;
         while (y - depth > 0 && isWaterId(c.data[lx | (lz << 4) | ((y - depth) << 8)])) depth++;

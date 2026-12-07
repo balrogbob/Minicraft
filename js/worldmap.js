@@ -3,15 +3,16 @@
 // real blocks while that chunk is loaded, and otherwise (after a reload) from the terrain generator, so
 // it shows the lie of the land even where the blocks themselves aren't in memory.
 // Drag to pan, pinch or scroll (or use + and -) to zoom, and tap to put down a waypoint or take one away.
-import { AIR, isWaterId } from './blocks.js';
-import { CHUNK, H, SEA_LEVEL, TALL, WORLD_CHUNKS } from './terrain.js';
+// (R6) Opened in the Hush, it's a map of the Hush instead: its islands over the mist, drawn the same way.
+import { AIR, isWaterId, HUSHSTONE } from './blocks.js';
+import { CHUNK, H, SEA_LEVEL, TALL, WORLD_CHUNKS, HUSH_CX, HUSH_CHUNKS, HUSH_CELL, inHush } from './terrain.js';
 import { chunkKey } from './world.js';
 
 
 const MAX_EXPLORED = 40000; // chunks remembered (about 10 x 10 km)
 const NEW_TILES_PER_FRAME = 80;
 const MARK_COLORS = ['#ffd84a', '#5ad1ff', '#ff7ad9', '#7dff6a', '#ff9a3c', '#b28cff'];
-const UNEXPLORED = '#2b2620';
+const UNEXPLORED = '#2b2620', HUSH_UNEXPLORED = '#181a26', MIST = [58, 62, 84];
 
 export class WorldMap {
   // hooks: { marks(), places(), toggleMark(x, z, near), home(), onClose() }
@@ -51,6 +52,7 @@ export class WorldMap {
     this.overlay.classList.toggle('hidden', !on);
     if (on) {
       this.world = world; this.player = player;
+      this.hush = inHush(player.pos.x); // (R6)
       this.cx = player.pos.x; this.cz = player.pos.z;
       // loaded chunks may have changed since they were last drawn: redraw them from their blocks
       for (const c of world.chunks.values()) this.tiles.delete(c.key);
@@ -139,6 +141,7 @@ export class WorldMap {
     const ctx = canvas.getContext('2d');
     const img = ctx.createImageData(CHUNK, CHUNK), d = img.data;
     const gen = this.world.generator;
+    const hush = cx >= HUSH_CX, isles = hush && !c ? this.islesNear(cx, cz) : null;
     for (let lz = 0; lz < CHUNK; lz++) {
       let prev = -1;
       for (let lx = 0; lx < CHUNK; lx++) {
@@ -146,6 +149,9 @@ export class WorldMap {
         let id, y;
         if (c) {
           for (y = H - 1; y >= 0; y--) { id = c.data[lx | (lz << 4) | (y << 8)]; if (id !== AIR) break; }
+        } else if (hush) { // ((R6) the island under this column, if any, as it was first made)
+          y = -1; id = AIR;
+          for (const I of isles) { const t = gen.hushTop(I, x, z); if (t > y) { y = t; id = HUSHSTONE; } }
         } else {
           // from the generator: the ground (or the water over it) as it was first made
           y = gen.height(x, z);
@@ -154,7 +160,14 @@ export class WorldMap {
           if (y < SEA_LEVEL) y = SEA_LEVEL;
         }
         let rgb;
-        if (isWaterId(id)) rgb = [52, 104, 210];
+        if (hush && (y < 0 || id === AIR)) { rgb = MIST; prev = -1; d[i] = rgb[0]; d[i + 1] = rgb[1]; d[i + 2] = rgb[2]; d[i + 3] = 255; continue; }
+        if (hush) { // (shaded by height over the mist: the highest islands brightest)
+          const base = this.mini.colorOf(id);
+          let k = 0.6 + (y - 36) * 0.009;
+          if (prev >= 0) k += Math.sign(y - prev) * 0.12;
+          k = Math.min(1.35, Math.max(0.5, k));
+          rgb = base.map((v) => v * k);
+        } else if (isWaterId(id)) rgb = [52, 104, 210];
         else {
           const base = this.mini.colorOf(id);
           let k = 0.8 + (y - SEA_LEVEL) * (TALL ? 0.007 : 0.012);
@@ -172,19 +185,31 @@ export class WorldMap {
     return t;
   }
 
+  // (R6) the Hush's islands that reach a chunk (as in Generator.generateHush)
+  islesNear(cx, cz) {
+    const gen = this.world.generator, x0 = cx * CHUNK, z0 = cz * CHUNK, R = 34, out = [];
+    for (let iz = Math.floor((z0 - R) / HUSH_CELL); iz <= Math.floor((z0 + CHUNK + R) / HUSH_CELL); iz++) {
+      for (let ix = Math.floor((x0 - R) / HUSH_CELL); ix <= Math.floor((x0 + CHUNK + R) / HUSH_CELL); ix++) {
+        const I = gen.hushIsle(ix, iz);
+        if (I && I.x + I.r * 1.1 >= x0 && I.x - I.r * 1.1 < x0 + CHUNK && I.z + I.r * 1.1 >= z0 && I.z - I.r * 1.1 < z0 + CHUNK) out.push(I);
+      }
+    }
+    return out;
+  }
+
   draw() {
     if (!this.open) return;
     const cv = this.canvas, ctx = this.ctx;
     if (cv.width !== cv.clientWidth || cv.height !== cv.clientHeight) this.resize();
     ctx.imageSmoothingEnabled = false;
-    ctx.fillStyle = UNEXPLORED;
+    ctx.fillStyle = this.hush ? HUSH_UNEXPLORED : UNEXPLORED;
     ctx.fillRect(0, 0, cv.width, cv.height);
     this.budget = NEW_TILES_PER_FRAME;
     const [x0, z0] = this.toBlock(0, 0), [x1, z1] = this.toBlock(cv.width, cv.height);
     const s = this.scale * CHUNK;
     for (let cz = Math.floor(z0 / CHUNK); cz <= Math.floor(z1 / CHUNK); cz++) {
       for (let cx = Math.floor(x0 / CHUNK); cx <= Math.floor(x1 / CHUNK); cx++) {
-        if (cx < 0 || cz < 0 || cx >= WORLD_CHUNKS || cz >= WORLD_CHUNKS) continue;
+        if (this.hush ? cx < HUSH_CX || cz < 0 || cx >= HUSH_CX + HUSH_CHUNKS || cz >= HUSH_CHUNKS : cx < 0 || cz < 0 || cx >= WORLD_CHUNKS || cz >= WORLD_CHUNKS) continue;
         const key = chunkKey(cx, cz);
         if (!this.explored.has(key)) continue;
         const t = this.tile(key, cx, cz);
@@ -201,10 +226,10 @@ export class WorldMap {
       const [hx, hy] = this.toScreen(home.x + 0.5, home.z + 0.5);
       ctx.fillStyle = '#000'; ctx.fillRect(hx - 5, hy - 5, 10, 10);
       ctx.fillStyle = '#d82020'; ctx.fillRect(hx - 4, hy - 4, 8, 8);
-      label(ctx, 'Home', hx, hy - 9);
+      label(ctx, this.hush ? 'The Landing' : 'Home', hx, hy - 9);
     }
     // places found with an explorer's map, and buried treasure
-    const ICON = { ruin: ['🏛', '#c8b98a'], wreck: ['⚓', '#7fb0d8'], lighthouse: ['🗼', '#ff6060'], volcano: ['🌋', '#ff9040'], village: ['🏠', '#ffd060'], temple: ['🔱', '#40c8b8'], island: ['☁', '#e8f0ff'], treasure: ['✖', '#e02020'], quest: ['📜', '#9be08a'], lair: ['💀', '#c0a8e0'], starfall: ['✦', '#c8d4ff'], settlement: ['⚑', '#ffb050'], isle: ['🏝', '#f0d890'] };
+    const ICON = { ruin: ['🏛', '#c8b98a'], wreck: ['⚓', '#7fb0d8'], lighthouse: ['🗼', '#ff6060'], volcano: ['🌋', '#ff9040'], village: ['🏠', '#ffd060'], temple: ['🔱', '#40c8b8'], island: ['☁', '#e8f0ff'], treasure: ['✖', '#e02020'], quest: ['📜', '#9be08a'], lair: ['💀', '#c0a8e0'], starfall: ['✦', '#c8d4ff'], settlement: ['⚑', '#ffb050'], isle: ['🏝', '#f0d890'], spire: ['✧', '#8a86b0'], spirelit: ['✧', '#fff2a8'] };
     for (const q of this.hooks.places?.() ?? []) {
       const [qx, qy] = this.toScreen(q.x + 0.5, q.z + 0.5);
       const [ic, col] = ICON[q.kind] ?? ['•', '#fff'];

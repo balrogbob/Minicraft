@@ -480,9 +480,17 @@ minutes round). There's no weather, and none of the world's creatures turn up th
 - Step through a **threshold** (see [Thresholds](#thresholds)) and you come out at its twin in the Hush.
 - **The Landing** is a round island of hushstone with a threshold of its own, which takes you back the way you came.
 - The Hush is somewhere else entirely, so what you build there stays there, and it's saved like the rest of the
-  world. It doesn't show on your world map.
+  world.
+- **The map of the Hush**: open your map (M) in the Hush and it's a map of the Hush instead, with the islands you've
+  seen over the grey-blue mist, the Landing as home, its thresholds, and the five shard spires (pale until they're
+  lit). The corner map shows the mist too. Back in the world, the map is the world's again.
 - In creative mode the menu also has **Go to the Hush** (to the Landing) and **Back to the world**.
-- Its quest, **the Vigil**, is below. A map of the Hush is still to come: see [REALM-PLAN.md](REALM-PLAN.md).
+- Going there or back takes about a second and a half. Only the realm you're in is kept loaded.
+- The guidebook's **The Hush** chapter (it opens with half of "The Fallen Star") leads from the Old Ways to the
+  Vigil. Achievements: **Beyond the Veil** (step into the Hush), **The Other Door** (make a threshold), **Gleaming**
+  (smelt gleam), **Bottled Starlight** (catch a star mote in a jar), **First Light** (light a spire) and
+  **The Vigil Kept**.
+- Its quest, **the Vigil**, is below.
 
 #### The land of the Hush
 
@@ -2289,8 +2297,8 @@ to take the mark off. Marks off the edge of the map show as arrows pointing towa
 
 ### The guidebook
 
-- Press **G** or tap 📖 for the **guidebook**: 16 chapters of goals, from your first log to a reactor, a
-  logistics network and the Fallen Star. Goals tick themselves off as you reach them. Each one shows how its item is made and has a
+- Press **G** or tap 📖 for the **guidebook**: 19 chapters of goals, from your first log to a reactor, a
+  logistics network, the Fallen Star and the Hush. Goals tick themselves off as you reach them. Each one shows how its item is made and has a
   small reward to claim. A gold dot on 📖 means a reward is waiting. A chapter opens once half of the one before
   it is done.
 
@@ -2778,7 +2786,7 @@ The **world map** (M, ☰ → World map, or tap the corner map) shows all the la
 around, pinch or scroll to zoom, and tap to put down a waypoint (or tap one to take it away). Waypoints show
 on the hand-held map too.
 
-☰ → **Guide & achievements** lists 80 achievements for each world (with a pop-up as you earn them) and a short
+☰ → **Guide & achievements** lists 86 achievements for each world (with a pop-up as you earn them) and a short
 guide to how everything works.
 
 ## Recent fixes
@@ -2790,6 +2798,9 @@ guide to how everything works.
 
 ## Version history
 
+- **Hush polish (R6)**: a map of the Hush (your map opens on it there, with the spires marked), a guidebook chapter
+  for the Hush and five new achievements. Going between the realms was measured at about 1.3 to 1.5 seconds, with only
+  the realm you're in kept loaded.
 - **The Vigil (R5)**: the Hush's quest. Five shard spires to light with star motes (caught in glass jars) and hold
   against waves of echoes and hushwings; lit spires keep the dark away. With all five lit the Unlit comes down to the
   Landing: it splits off shades, drinks the light from lamps to heal, and calls up the mist. Beat it for the Dawnstone
