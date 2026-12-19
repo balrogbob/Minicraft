@@ -1,0 +1,24 @@
+# Tests
+
+Browser tests for the game, run in headless Chromium with Playwright. Each file is a plain Node script that
+prints `PASS` / `FAIL` lines and a summary, and exits non-zero if anything failed.
+
+```
+tests/run.sh              # all of them (starts the game's server on port 8123 if it isn't running)
+tests/run.sh core mp      # just these
+node tests/perf.js out.json   # performance numbers (not pass/fail), optionally saved to compare runs
+```
+
+Playwright must be installed where Node can find it (`run.sh` sets `NODE_PATH` to the global modules).
+
+| File | What it checks |
+| --- | --- |
+| `core.js` | The game starts; chunks mesh; edits across section lines show; raycasts; light; every chunk shows what meshing it from scratch gives |
+| `layers.js` | The deep layer and the Hush stream, mesh and take edits |
+| `mp.js` | Two players on the server: an edit reaches the other player and is meshed right |
+| `perf.js` | Draw calls, triangles and frame rate at fixed spots, desktop-sized and phone-sized |
+
+`lib.js` has the shared helpers: `openGame` starts a fresh world on a fixed seed (`?seed=` in the address),
+`settle` waits for every chunk in view to be meshed, `goTo` moves the player, and `sceneStats` adds up what one
+frame draws. Tests use `window.minicraft`, the game's handle for tests, and `world.verifyMeshes()`, which meshes
+each shown chunk again and lists any whose triangles differ from what's on screen.

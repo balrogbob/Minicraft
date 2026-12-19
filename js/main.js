@@ -758,7 +758,8 @@ let caneToday = 0; // raw sugar cane eaten since sunrise: the 5th gives you food
 const store = new ChunkStore();
 let worldReady = false; // false while a world is loading: nothing gets saved until the player is placed
 
-function newSeed() { return (Math.random() * 2 ** 31) | 0; }
+// (F1) ?seed=N in the address makes new worlds from that seed (for tests)
+function newSeed() { const q = new URLSearchParams(location.search).get('seed'); return q && /^-?\d+$/.test(q) ? +q | 0 : (Math.random() * 2 ** 31) | 0; }
 
 // View distance (in chunks) drives fog and the camera's far plane.
 function applyViewDistance() {

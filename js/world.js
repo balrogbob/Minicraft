@@ -1090,6 +1090,29 @@ export class World {
     return { loaded: this.chunks.size + this.deep.size, deep: this.deep.size, drawn, waiting: waiting + this.inFlight.size, pending: this.pending.size, failed: this.failed.size };
   }
 
+  // (F1) Numbers for tests: how many chunk meshes there are and the triangles (indices / 3) in them, all told.
+  meshStats() {
+    let chunkMeshes = 0, chunkIndices = 0;
+    for (const c of this.allChunks()) for (const m of [c.solid, c.water]) if (m) { chunkMeshes++; chunkIndices += m.geometry.index?.count ?? 0; }
+    return { chunkMeshes, chunkIndices };
+  }
+
+  // (F1) For tests: mesh every chunk that's shown and up to date again, here and now, and list the ones whose
+  // triangles don't match what's on screen (as [key, shown, fresh]).
+  verifyMeshes() {
+    const bad = [];
+    let n = 0;
+    for (const c of this.allChunks()) {
+      if (this.dirty.has(c.key) || this.meshing(c) || !(c.solid || c.water)) continue;
+      const fresh = meshJob(this.snapshot(c));
+      const count = (g) => g?.index.length ?? 0, shown = (m) => m?.geometry.index?.count ?? 0;
+      const a = shown(c.solid) + shown(c.water), b = count(fresh.solid) + count(fresh.water);
+      n++;
+      if (a !== b) bad.push([c.key, a, b]);
+    }
+    return { checked: n, bad };
+  }
+
   // Fraction of chunks within radius r of (px, pz) that are loaded and meshed (for the loading screen).
   // (next Cb) py: in the deep layer, its chunks
   readiness(px, pz, r, py = H) {
