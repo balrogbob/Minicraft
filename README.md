@@ -96,7 +96,9 @@ turn any off again if the game gets slow (☰ → Performance info shows the fra
   a narrow alley is dimmer than open ground) and real reflections: metal blocks, ice, glass, obsidian and
   puddles after rain mirror the blocks around them, or the sky. It fades out towards the edge of the copy.
   This is the heaviest setting: Ultra turns on Full, the other presets leave it off.
-- **Path tracing (WebGPU)** (off / on; only in browsers with WebGPU, such as recent Chrome and Edge): all the
+- **Path tracing (WebGPU)** is **switched off for now** while it's reworked: the option is hidden, and settings
+  that had it on are ignored. (`?pathtrace` in the address brings it back, for working on it.) What it did:
+  (off / on; only in browsers with WebGPU, such as recent Chrome and Edge): all the
   light is traced, the way films are made, instead of the shortcuts above. Sunlight (or moonlight) and its
   shadows, light from the sky, light bounced off the blocks around (a sunlit red wall tints the floor beside
   it, light spills round corners into a doorway) and the light of the nearest 32 torches, lanterns and lamps,
@@ -2798,6 +2800,10 @@ guide to how everything works.
 
 ## Version history
 
+- **Performance I (F1)**: chunks are meshed in 16-high sections, so an edit re-meshes only the part it touches, and
+  only the sections in view are drawn. That draws 22–60% fewer triangles at view distance 6. Creature models draw
+  about half as many pieces, and creatures past the fog aren't drawn. Distant land is coarser further out. Browser
+  tests now live in `tests/`.
 - **Hush polish (R6)**: a map of the Hush (your map opens on it there, with the spires marked), a guidebook chapter
   for the Hush and five new achievements. Going between the realms was measured at about 1.3 to 1.5 seconds, with only
   the realm you're in kept loaded.

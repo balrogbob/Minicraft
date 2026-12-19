@@ -1,0 +1,50 @@
+// Playing together: two players join the test server, and a block one of them changes shows up for the other,
+// meshed right. Needs the server from tests/run.sh (or `PORT=8123 node server/server.js`).
+const { BASE, check, done, launch, openGame, settle } = require('./lib');
+
+async function join(page, name) {
+  await page.evaluate(([url, name]) => {
+    document.getElementById('mp-url').value = url;
+    document.getElementById('mp-name').value = name;
+    document.getElementById('btn-mp-join').click();
+  }, [BASE.replace(/^http/, 'ws').replace(/\/?$/, '/mc'), name]);
+  await page.waitForFunction(() => window.minicraft.net.live && window.minicraft.world && !window.minicraft.paused, null, { timeout: 60000 });
+  await settle(page);
+}
+
+(async () => {
+  const browser = await launch();
+  const a = await openGame(browser, { seed: 777 });
+  const b = await openGame(browser, { seed: 778 });
+  const tag = String(Date.now() % 100000); // (the server keeps names for the games that first used them)
+  await join(a, 'Ada' + tag);
+  await join(b, 'Bo' + tag);
+  check('both players are connected', await a.evaluate(() => window.minicraft.net.live) && await b.evaluate(() => window.minicraft.net.live));
+
+  // b goes to where a is
+  const at = await a.evaluate(() => { const p = window.minicraft.player.pos; return { x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z) }; });
+  await b.evaluate(({ x, y, z }) => { const m = window.minicraft; if (!m.player.flying) m.toggleFly(); m.player.pos.set(x + 2.5, y + 1, z + 0.5); }, at);
+  await settle(b);
+
+  // a builds a little tower through a section line, as the player would (so it goes to the server)
+  const spot = { x: at.x + 4, z: at.z + 4 };
+  const placed = await a.evaluate(({ x, z }) => {
+    const m = window.minicraft, w = m.world;
+    let y = 250; while (y > 0 && w.get(x, y, z) === 0) y--;
+    y = Math.min(y, 100); // (the world is 128 high: keep the tower under the top)
+    m.net.capture++; // (as if the player did it: it goes to everyone)
+    try { for (let k = 1; k <= 20; k++) w.setBlock(x, y + k, z, 3); } finally { m.net.capture--; }
+    return { y, top: w.get(x, y + 20, z) };
+  }, spot);
+  check('the tower is built', placed.top === 3, placed);
+  await b.waitForFunction(({ x, z, y }) => window.minicraft.world.get(x, y + 20, z) === 3, { ...spot, y: placed.y }, { timeout: 15000 }).catch(() => {});
+  const seen = await b.evaluate(({ x, z, y }) => window.minicraft.world.get(x, y + 20, z), { ...spot, y: placed.y });
+  check('the other player sees the tower', seen === 3, { seen, placed });
+  await settle(b);
+  const v = await b.evaluate(() => window.minicraft.world.verifyMeshes());
+  check('and their meshes match it', v.checked > 20 && v.bad.length === 0, v);
+
+  check('no errors', a.errors.length === 0 && b.errors.length === 0, [...a.errors, ...b.errors]);
+  await browser.close();
+  done();
+})().catch((e) => { console.log('FAIL crashed', e.message); process.exit(1); });

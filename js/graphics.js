@@ -31,6 +31,10 @@ import * as THREE from 'three';
 import { VoxelVolume, emptyVolume, VOX } from './voxels.js';
 import { PathTracer } from './pathtrace.js';
 
+// Path tracing is switched off for now while it's reworked: the option is hidden and old settings that had it on
+// are ignored. ?pathtrace in the address turns it back on, for working on it.
+export const PT_ENABLED = !!globalThis.location?.search.includes('pathtrace');
+
 export const GFX_DEFAULTS = {
   shadows: 0, torches: 0, torchRate: 2, bloom: false, water: false, reflections: false, refraction: false, caustics: false,
   godrays: 0, sway: false, ripple: false, torchDay: false, mirrors: false, bounce: false, shafts: 0, traced: 0, pathtrace: false, clouds: false,
@@ -788,6 +792,7 @@ export class Graphics {
   constructor(renderer, opts = {}) {
     this.renderer = renderer;
     this.opts = { ...GFX_DEFAULTS, ...opts };
+    if (!PT_ENABLED) this.opts.pathtrace = false;
     this.sunDir = new THREE.Vector3(0, 1, 0);
     this.overcast = 0;
     this.lastError = null;
@@ -886,7 +891,7 @@ export class Graphics {
     else if (key === 'traced') o.traced = Math.max(0, Math.min(2, on | 0));
     else if (key === 'godrays') o.godrays = Math.max(0, Math.min(2, on | 0)); // (true from older saves: classic)
     else if (key === 'shadows') o.shadows = Math.max(0, Math.min(2, on === true ? 2 : on | 0));
-    else o[key] = !!on;
+    else o[key] = !!on && (key !== 'pathtrace' || PT_ENABLED);
     if (key === 'shadows' && o.shadows !== was) this.freeShadows();
     if (this.torchN() !== lightsWas) this.freeTorches(); // (the picture is sized for the count)
     if (!o.bloom && !o.refraction && !o.godrays && !o.ripple && !o.bounce && !o.shafts) this.freeTargets();

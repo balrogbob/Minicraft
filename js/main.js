@@ -6,7 +6,7 @@ import { Ripples } from './ripples.js';
 import { FarLand, FAR_REACH } from './farland.js';
 import { Net } from './net.js';
 import { blockedBy, isUse } from './admin.js';
-import { Graphics, GFX_DEFAULTS, GFX_NAMES, GFX_TOGGLES, SHADOW_LEVELS, TRACED_LEVELS, GODRAY_LEVELS, GFX_PRESETS, PRESET_ORDER, PRESET_NAMES, MAX_TORCH_SHADOWS, gfxUniforms, gfxMaterials, GFX_FRAG_HEAD, GFX_SUN_TERM, GFX_WATER, GFX_VERT_HEAD, GFX_VERT_DECODE, GFX_VERT_SWAY, WATER_LAYER, LATE_LAYER } from './graphics.js';
+import { Graphics, PT_ENABLED, GFX_DEFAULTS, GFX_NAMES, GFX_TOGGLES, SHADOW_LEVELS, TRACED_LEVELS, GODRAY_LEVELS, GFX_PRESETS, PRESET_ORDER, PRESET_NAMES, MAX_TORCH_SHADOWS, gfxUniforms, gfxMaterials, GFX_FRAG_HEAD, GFX_SUN_TERM, GFX_WATER, GFX_VERT_HEAD, GFX_VERT_DECODE, GFX_VERT_SWAY, WATER_LAYER, LATE_LAYER } from './graphics.js';
 import {
   BLOCKS, RECIPES, TABLE, armourId, GEARBOX, MUSHROOM_STEW, APPLE_PIE, FISH_PIE, PUMPKIN_PIE, BAKED_POTATO, FISH_SOUP, BERRY_JAM, CHERRY_PIE, TRUFFLE_SOUP, AIR, WATER, TORCH, TORCH_WALL_W, WALL_TORCH_DIRS,
   GRASS, DIRT, SAND, SNOW, SNOW_GRASS, CHURN, SUGAR_CANE, BREAD, ITEMS, BOW, ARROW, BUCKET,
@@ -758,7 +758,8 @@ let caneToday = 0; // raw sugar cane eaten since sunrise: the 5th gives you food
 const store = new ChunkStore();
 let worldReady = false; // false while a world is loading: nothing gets saved until the player is placed
 
-function newSeed() { return (Math.random() * 2 ** 31) | 0; }
+// (F1) ?seed=N in the address makes new worlds from that seed (for tests)
+function newSeed() { const q = new URLSearchParams(location.search).get('seed'); return q && /^-?\d+$/.test(q) ? +q | 0 : (Math.random() * 2 ** 31) | 0; }
 
 // View distance (in chunks) drives fog and the camera's far plane.
 function applyViewDistance() {
@@ -826,6 +827,7 @@ async function startWorld(save, opts = {}) {
   if (!save) await store.clear();
   const seed = save?.seed ?? newSeed();
   world = new World(seed, store, save ? !!save.tall : true); // (v43: new worlds are tall; older saves stay classic)
+  world.cullCamera = camera; // (F1: chunks draw only the sections in this camera's view)
   world.generator.setVillageLayout(...villageLayoutFor(save));
   world.generator.setBiomeLayout(...biomeLayoutFor(save));
   world.generator.setSeaLayout(!save || save.sea === 1 ? 1 : 0); // (next Ca: the great sea, in worlds made since)
@@ -6622,6 +6624,7 @@ $('btn-gfx-traced').addEventListener('click', () => { goCustom(); settings.gfx.t
 for (const k of ['sun', 'moon']) $(`${k}-ray`).addEventListener('input', (e) => { settings[`${k}Rays`] = +e.target.value; gfx[`${k}Rays`] = settings[`${k}Rays`] / 100; updateGfxLabels(); saveSettings(); });
 $('btn-gfx-godrays').addEventListener('click', () => { goCustom(); settings.gfx.godrays = ((settings.gfx.godrays | 0) + 1) % 3; gfx.set('godrays', settings.gfx.godrays); updateGfxLabels(); saveSettings(); });
 $('btn-gfx-shadows').addEventListener('click', () => { goCustom(); settings.gfx.shadows = (settings.gfx.shadows + 1) % 3; gfx.set('shadows', settings.gfx.shadows); updateGfxLabels(); saveSettings(); });
+if (!PT_ENABLED) $('btn-gfx-pathtrace')?.remove(); // (path tracing is off for now, see graphics.js)
 for (const key of GFX_TOGGLES) {
   $(`btn-gfx-${key}`)?.addEventListener('click', () => { if (key !== 'pathtrace') goCustom(); settings.gfx[key] = !settings.gfx[key]; gfx.set(key, settings.gfx[key]); updateGfxLabels(); saveSettings(); });
 }
@@ -11610,7 +11613,8 @@ function frame(now) {
     if (!dead && worldReady) { logistics.update(dt); if ((keepTimer -= dt) <= 0) { keepTimer = 1; world.keepLoaded = new Set(logistics.loaderChunks()); } }
     if (openStationAt && (stationRefresh -= dt) <= 0) { stationRefresh = 0.15; renderStation(); }
   } catch (err) { reportError(err); }
-  try { world.update(player.pos.x, player.pos.z, scene, materials, 6, dt, player.pos.y); } catch (err) { reportError(err); }
+  // (F1) the time each frame may spend loading and meshing land: less on a phone, whose frames have less to spare
+  try { world.update(player.pos.x, player.pos.z, scene, materials, isPhone ? 3 : 6, dt, player.pos.y); } catch (err) { reportError(err); }
   farLand.hush = inHush(player.pos.x); // (R1: the distant land is the world's; there's none in the Hush)
   farLand.update(player.pos, Math.floor(player.pos.x / CHUNK), Math.floor(player.pos.z / CHUNK), settings.viewDistance);
   gfx.sunDir.copy(sky.sunDir); gfx.clouds = sky.cloudInfo(); gfx.overcast = weather?.overcast ?? 0; gfx.underwater = !!player.eyeInWater;

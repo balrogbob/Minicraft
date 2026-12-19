@@ -1,0 +1,385 @@
+# Loose ends: a plan for the ideas we never built
+
+This is a plan only, and nothing here is built yet. Over earlier rounds, a number of ideas were suggested and never
+picked up. This plan gathers them and sets out stages (F1 to F9) for building them, the way E1 to E8 and R1 to R6
+were built.
+
+## Contents
+
+- [What's in and what's out](#whats-in-and-whats-out)
+- [Stages at a glance](#stages-at-a-glance)
+- [F1: Performance I, sections and draw calls](#f1-performance-i-sections-and-draw-calls)
+- [F2: Performance II, workers and cave culling](#f2-performance-ii-workers-and-cave-culling)
+- [F3: Blueprints](#f3-blueprints)
+- [F4: Building tools and shapes](#f4-building-tools-and-shapes)
+- [F5: Weather, crops and the coast](#f5-weather-crops-and-the-coast)
+- [F6: Two new guardians](#f6-two-new-guardians)
+- [F7: Clothes, battery saver and UI scale](#f7-clothes-battery-saver-and-ui-scale)
+- [F8: Translations](#f8-translations)
+- [F9: Desktop app](#f9-desktop-app)
+- [Playing together](#playing-together)
+- [Risks](#risks)
+- [Decisions](#decisions)
+
+## What's in and what's out
+
+**In**, as ideas that came up and were checked against the code as not built:
+
+| Idea | Stage |
+| --- | --- |
+| Chunks split into 16-high sections, fewer draw calls for creatures and models, coarser distant land | F1 |
+| Generation and lighting off the main thread, culling caves you can't see | F2 |
+| Blueprints: save a copy-tool selection and build it again, in any world | F3 |
+| Paint roller, vertical slabs, roof shingles | F4 |
+| Weathervane and barometer, frost and hail damage to crops | F5 |
+| Tides and rock pools, hot springs | F5 |
+| Cartography table | F5 |
+| A guardian for the sunken temples, and a storm creature for the sky islands | F6 |
+| Decorative clothes worn over armour | F7 |
+| Battery-saver mode, UI scale slider | F7 |
+| Translations | F8 |
+| A desktop app (Electron) | F9 |
+
+**Out:**
+
+- **A storage network.** The logistics network already does this. Its Request Table lists and searches everything
+  the network holds or can make and orders it, and the remote orderer works from anywhere. Only a "storage drive"
+  block would be new, and it would add little.
+- **A cavern boss.** It already exists: the Hollow Warden keeps the lost halls, and the deep fortress has its golem.
+
+## Stages at a glance
+
+| Stage | What | Size |
+| --- | --- | --- |
+| F1 | Performance I: 16-high sections, merged creature and model meshes, far-land rings | L |
+| F2 | Performance II: generation and lighting in workers, cave culling | L |
+| F3 | Blueprints | M |
+| F4 | Paint roller, vertical slabs, roof shingles | M |
+| F5 | Forecasts, crop frost and hail, tides, rock pools, hot springs, cartography table | L |
+| F6 | The temple guardian and the storm creature | M–L |
+| F7 | Clothes over armour, battery saver, UI scale | M |
+| F8 | Translations | L |
+| F9 | Desktop app | M |
+
+The order puts performance first: every later stage adds things to draw, and F1 and F2 carry the most risk, so they
+are best done while the rest stands still. Translations come late, so that the one big sweep for text also picks up
+everything F3 to F7 add. The desktop app comes last because it packages whatever the game is by then.
+
+Each stage is one PR, with its own browser tests and multiplayer tests where they apply, the full suite, a README
+update, guidebook goals and achievements where they fit, and a note here on what was built.
+
+## F1: Performance I, sections and draw calls
+
+PERFORMANCE.md lists 12 changes. Shader variants, automatic resolution, meshing in workers and the performance
+overlay are in. This stage takes items 5, 10 and 11, and starts by re-checking the others (3, 8 and 9) and doing any
+that aren't.
+
+- **16-high sections (item 5).** Each chunk column is meshed as one mesh today. Instead:
+  - Mesh it as 16-high sections, 8 in a normal world and more in a tall one, each with its own solid and water
+    mesh.
+  - Skip sections that are all air, and sections that are all solid with solid neighbours on every side.
+  - Frustum-cull each section on its own.
+  - An edit re-meshes only its own section, plus the section above or below when it's on the boundary.
+  - The worker job gains a y range. Light, AO and face culling still read the whole 3×3 column neighbourhood, so
+    sections join up without seams.
+  - Mirrors and the deep layer read the chunk data, not the meshes, so they are unaffected. That needs checking.
+    Path tracing is switched off (see [Decisions](#decisions)) and isn't kept working.
+- **Creatures and models (item 10).**
+  - Merge each creature's boxes into one geometry per part that moves (body, head, legs), not one mesh per box.
+  - Merge furniture and decor models in a chunk into the section mesh, which is mostly done already for blocks with
+    models.
+  - Hide creatures past a distance, a little beyond the fog, and stop animating them.
+- **Distant land (item 11).** Put far-land tiles in rings of coarser detail, halving resolution each ring, and merge
+  each ring into a few meshes.
+- **Measuring.** The same scripts as PERFORMANCE.md, before and after, at a phone-like 2× pixel ratio and at
+  desktop size. Draw calls, triangles and fps all go in the stage notes.
+- **Target:** under 100 draw calls on a typical view, and a fifth fewer triangles at view distance 6.
+
+### As built in F1
+
+- **Sections.** Chunks are meshed in 16-high sections in the worker. An edit re-meshes only the sections it
+  touches: its own, plus the one above or below on a boundary. Falling water, wheels and plants reach a little
+  further. Each chunk still draws as **one** solid and one water mesh, with the fresh sections spliced in. Before
+  each draw, a per-camera draw range cuts it down to the sections in view, using each section's exact box. Separate
+  meshes per section were tried first; draw calls nearly doubled (250 → 440), so they were dropped. Shadow, mirror
+  and reflection passes draw the whole chunk.
+- **Creatures.** Each creature's boxes are merged into one geometry per material for every part that moves, and
+  parts the game shows and hides stay separate. Over all 45 kinds, meshes per creature went from 15.8 to 7.4 on
+  average (villager 14 → 6, horse 18 → 7, buffalo 23 → 7). Creatures past the fog are hidden and not animated.
+  Birds, owls and bats are left as they were: they have few parts, and those are referenced by name.
+- **Far land.** A three-level quadtree of tiles (64, 128 and 256 blocks, all 16 × 16 cells). Coarse tiles have
+  skirts so the levels meet without gaps. About 27 tiles are in view, against about 85 before.
+- **Items 3, 8 and 9.** Item 3 doesn't apply: path tracing is off and its code sits behind its own define. Item 8 is
+  done: the meshing budget is 3 ms on phones, and a mesh is only forced through for chunks next to the player.
+  Item 9 was dropped: a CPU profile put the game's own script at under 2% of main-thread time, with nearly all the
+  rest spent in rendering, so throttling ticks would gain nothing measurable.
+- **Tests.** They now live in `tests/` (see its README): core, layers, multiplayer, creatures and far land, 39
+  checks. `world.verifyMeshes()` meshes every shown chunk from scratch and compares it with what's on screen.
+- **Measured** at the same spots, seed 12345, view distance 6, desktop 960×540. Frame rates are from software
+  rendering, so only the direction counts. Each fps value is the range over two runs.
+
+  | View | Triangles | Draw calls | fps |
+  | --- | --- | --- | --- |
+  | Surface, looking out | 542k → 420k (−22%) | 239–448 → 193–220 | about the same (9–13 → 10–11) |
+  | Surface, looking down | 633k → 336k (−47%) | 363–456 → 260–289 | 11–15 → 17–18.5 |
+  | In the deep | 522k → 209k (−60%) | 125 → 122 | 14–15 → 18–19 |
+
+  The triangle target is met. **The draw-call target isn't.** A typical view still makes about 190 calls: about 130
+  chunks, 20–90 creatures and about 30 others. Getting under 100 needs chunks batched into a few large buffers drawn
+  together. F2's cave culling needs that same buffer machinery, so it moves there.
+
+## F2: Performance II, workers and cave culling
+
+- **Generation and lighting in workers.**
+  - The terrain generator is pure, apart from its seed and the mod hooks, so it can run in a worker:
+    `generateChunk`, `generateDeep` and `generateHush`.
+  - Its first sunlight and block-light pass goes with it.
+  - Light from *edits* stays on the main thread, since it's small and has to be immediate.
+  - Mods that add terrain (E8) send their generator hooks to the worker the way mods' blocks already go to the mesh
+    workers. A mod that can't be sent falls back to the main thread for its chunks.
+  - The `?syncmesh` style switch, `?syncgen`, keeps everything on the main thread for tests.
+- **Cave culling (item 6).**
+  - Per section, store which of its six faces can see each other through non-opaque cells: the usual connectivity
+    flood fill, done in the worker when the section is meshed.
+  - Each frame, walk from the camera's section through faces that connect, and draw only the sections reached.
+  - On the surface, most caves drop out. Underground, most of the surface does.
+  - The flood fill is redone only when a section changes.
+- **Measuring:** the walking hitch on a phone profile (the 20–30 ms spikes in PERFORMANCE.md), and triangles drawn
+  on the surface and in caves.
+
+## F3: Blueprints
+
+- **Making one.** A **blueprint** is crafted from paper, blue dye and a book.
+  - Make a selection with the copy tool, then use a blank blueprint to save it under a name.
+  - The blueprint keeps the blocks, including their facing, shapes and the contents of signs and banners. It
+    doesn't keep the contents of chests and machines.
+  - It's limited to 32×32×32 blocks.
+- **Building it.**
+  - Hold the blueprint and a ghost outline follows your aim. You can turn it and flip it before setting it down.
+  - **Creative:** the build appears at once, and creative undo covers it.
+  - **Survival:** it stays as a ghost to be filled in.
+    - Each block you place that matches the ghost fills it in.
+    - A **builder's satchel** fills it from your inventory, a few blocks a second, while you stand within 8 blocks.
+    - The hotbar shows a list of what's still missing.
+    - The ghost is saved with the world and can be cleared.
+- **Sharing.**
+  - Blueprints live in a **blueprint book** in your inventory.
+  - Export one as a small `.mcbp` file, or as a code to copy and paste, and import it into any world or save
+    slot.
+  - Mods' blocks are saved by id with the mod's name, and turn to a placeholder if the mod is missing.
+- **Playing together:** the ghost is shared, and filling it in is an ordinary block edit.
+
+## F4: Building tools and shapes
+
+- **Paint roller.** It holds a dye and repaints placed blocks that come in colours without breaking them: wool,
+  carpet, stained glass, terracotta, banners' cloth, concrete-like polymer blocks and coloured doors and windows.
+  - Each dye loads 32 coats.
+  - A sneak-tap paints a 3×3 patch facing you.
+  - It's an ordinary block edit, so undo and multiplayer need nothing new.
+- **Vertical slabs.**
+  - A new shape that fills half a cell against one side, in every material that has slabs today.
+  - It sits next to the slab and stair range in `SHAPED`, which grows from 6 to 10 shapes per material. The
+    mesher, collision, raycasting and path tracing all gain the new shape.
+  - Old saves keep their ids, as the new shapes take a new id range.
+- **Roof shingles.**
+  - New blocks in 5 materials: oak, spruce, slate (from the deep), terracotta and copper.
+  - Each comes as a full block, a slab, stairs and a vertical slab, so roofs can step, flatten and hip.
+  - Copper turns green over in-game years, as copper does elsewhere.
+  - Generated villages use shingles for the roofs of new buildings. Old villages are left alone.
+
+## F5: Weather, crops and the coast
+
+- **Forecasts.**
+  - A **weathervane** shows the coming day's wind, which matters to sailing ships and the glider.
+  - A **barometer** shows rain, storm, hail or snow coming in the next half day.
+  - They read the same weather schedule the game already runs ahead of time, so the forecast is never wrong. It is
+    only vague: it says "likely", not the hour.
+  - A comparator reading lets machines act on the forecast, for example shutting greenhouse vents or bringing in a
+    boat.
+- **Frost and hail on crops.**
+  - Tender crops are damaged on frost nights in autumn and spring: the crops added in v26, v27 and v34, plus fruit
+    blossom.
+    - A crop drops a growth stage, or is killed if it was just sown.
+  - Hail flattens crops in the mountains.
+  - Ways to protect them:
+    - a greenhouse, where they're under glass already;
+    - a lit fire or lamp within 4 blocks;
+    - a new **fleece cover** of cloth on sticks, placed over a crop.
+  - The barometer gives warning.
+  - Difficulty "relaxed" turns crop damage off.
+- **Tides.**
+  - The sea rises and falls by one block twice a day.
+  - It only changes **shore cells**: the generator marks sea cells in the top layer next to land, and the
+    level is set for those cells in loaded chunks only, a few cells a frame.
+  - Open sea doesn't change, so it costs very little.
+  - Boats, canal locks and water machines are unaffected.
+- **Rock pools.**
+  - At low tide, shore hollows hold pools with **crabs**, **mussels** and **sea glass**.
+  - Mussels cook into a new dish, and sea glass crafts into coloured glass.
+- **Hot springs.**
+  - Rare pools near volcanoes and in the warm biomes, steaming, with mineral crust round the edge.
+  - Bathing heals slowly, cures the cold and chills, and gives a "warmed" buff that holds off chill for a while.
+  - A new kind of water block keeps them warm, so they never freeze in winter.
+- **Cartography table.**
+  - Copy a map onto paper.
+  - Merge two maps' explored land and waypoints into one.
+  - Lock a map so it stops updating, as a record of a place.
+  - Rename waypoints.
+  - A copied map handed to another player in multiplayer gives them your waypoints.
+
+## F6: Two new guardians
+
+Both work the way lair guardians do: they keep a place, drop a trophy and a part for one top-tier item, come back
+stronger a year (24 days) later, and are shared fights when playing together.
+
+- **The temple guardian: the Bellwarden.**
+  - A drowned bronze bell the size of a hut, hanging in the vault of a sunken temple, with a body of chains and
+    weed below it. It wakes when the vault is opened.
+  - **The fight is underwater:**
+    - Each toll pushes out a ring of pressure that knocks you back and drains air.
+    - Its chains sweep the floor.
+    - At half health it rings the temple's sea lanterns dark one by one.
+  - Diving gear, the tide charm and breathing potions all help. Air bubbles from vents in the floor let you
+    breathe without them.
+  - **It drops:**
+    - the **bell clapper**, which makes a **tidal hammer**: it hits creatures in water twice as hard and its
+      shockwave works underwater;
+    - a **bronze bell** block that rings across the map, which waygates and settlements can use as a signal.
+- **The sky-island guardian: the Squall.**
+  - A creature of cloud with a crackling core that comes for a sky island in a thunderstorm, when you've taken the
+    island's loot.
+  - **It flies:**
+    - It throws lightning at metal you wear.
+    - Its gusts blow you toward the edge, and the glider and slow-fall become a lifeline.
+    - It splits into small squalls below a third of its health.
+  - It can only be hurt while its core is lit, just after it throws lightning.
+  - **It drops:**
+    - the **storm core**, which makes **stormglass**, a block that stores lightning and gives power in a storm;
+    - a **weather charm** that calls rain or clears it once a day.
+- **For both:** guidebook goals, two achievements, and entries on the explorer's map once found.
+
+## F7: Clothes, battery saver and UI scale
+
+- **Clothes over armour.**
+  - Four cosmetic slots (hat, coat, trousers, shoes) sit beside the armour slots.
+  - What you wear there is drawn over your armour, and the armour still counts.
+  - Clothes are made at the loom from wool, cloth and dye, about 24 pieces to start:
+    - hats: brimmed, woolly, hood, crown of flowers;
+    - coats: long, short, apron, cloak;
+    - trousers and skirts;
+    - boots and sandals.
+  - The paint roller (F4) or dye at the loom recolours them.
+  - Village clothes from the villager jobs become wearable.
+  - Banners (E3) can be worn as a cape.
+  - Other players see them, and they show in photo mode, on the armour stand and in the third-person view.
+- **Battery saver.** A setting with three choices: off, on, or auto when the browser says the battery is low and not
+  charging. When on, it:
+  - caps the frame rate at 30;
+  - drops the render scale one step;
+  - turns off the costliest effects, the same set the "Low" preset turns off;
+  - slows the ticks for things far from you;
+  - drops to 10 fps while the game is paused or the menu is open.
+- **UI scale.** A slider from 75% to 150% that scales the whole HUD and every menu, separate from text size. It
+  uses one CSS variable that the existing text-size zoom already uses. Each panel needs checking to make sure it
+  still fits on a phone.
+
+## F8: Translations
+
+- **The framework.**
+  - A small `t(key, vars)` helper with language files in `lang/` (`en.json` first).
+  - Plurals and `{n}`-style placeholders are supported.
+  - A language picker in the settings follows the browser's language by default.
+- **What gets moved.**
+  - All UI text in `index.html`, menus and settings.
+  - Block and item names and descriptions.
+  - Toasts, quest and tavern text, the guidebook, achievements, death messages and captions.
+  - That is a few thousand strings. A script pulls them out of the code and writes them to `en.json` with stable keys,
+    and a test fails if a key is missing or unused.
+  - Generated text such as rumours, signpost names and the music's names is built from translated parts.
+- **Mods** (E8) can add their own strings per language.
+- **Languages.**
+  - English ships complete.
+  - Other languages are added in the same PR as translation files, starting with the ones you pick (see the
+    questions).
+  - The files are drafted by me and marked as needing a native speaker's review.
+- **Layout.** Menus are checked for longer text, such as German, overflowing. Right-to-left languages are left out
+  for now.
+- **Multiplayer:** the server's messages go out as keys and are translated by each player's game, so players with
+  different languages can play together.
+
+## F9: Desktop app
+
+- **What it is.**
+  - A `desktop/` folder with an Electron shell that loads the game from its own files, with no web server needed.
+  - It works offline.
+  - It keeps saves in the app's data folder, so they survive cleared browser data.
+- **Extras over the browser.**
+  - Real Open and Save dialogs for world exports and blueprints.
+  - A "Host a game" button that starts the existing Node.js multiplayer server inside the app, shows the address
+    to share and stops the server when you quit.
+  - A full-screen toggle, and no browser keys that get in the way (Ctrl+W, F5).
+- **Building it.**
+  - `npm run desktop` runs it locally.
+  - `electron-builder` makes installers.
+  - A GitHub Actions workflow builds Windows, macOS and Linux installers when a version tag is pushed, and attaches
+    them to a release.
+  - The installers are unsigned at first, so Windows and macOS will warn on first launch. Signing needs
+    certificates that only you can get.
+- **Testing.** Here, the Linux build is checked by starting it headless and running the existing browser tests
+  against it. The Windows and macOS builds are only checked by the CI run.
+
+## Playing together
+
+| Stage | What playing together needs |
+| --- | --- |
+| F1, F2 | Nothing new, since they only change how chunks are drawn and made. The multiplayer suites must still pass. |
+| F3 | Ghost outlines are shared. Filling them in uses ordinary edits. |
+| F4 | Painting uses ordinary edits. |
+| F5 | The host runs tides, crop frost and hail. The forecast comes from the shared weather. |
+| F6 | Shared guardian fights, as with the Gloam and the Unlit. |
+| F7 | Clothes go out with each player's look. The other two settings are per player. |
+| F8 | Messages travel as keys. |
+| F9 | Can host a server. |
+
+## Risks
+
+- **F1 and F2 touch the heart of the engine.**
+  - Meshing, light and culling all change, and a seam between sections or a missed re-mesh would show up
+    everywhere.
+  - Each lands behind a switch that falls back to the old path (`?syncgen`, and a sections switch for F1) until
+    the tests are happy.
+  - The deep layer and the Hush both go through the same code, so both get their own test.
+- **Tides** change water near the shore all day. They must not set off water flow, wake machines that react to
+  water, or fill canal locks. Tide water is its own state of still water, so those systems ignore it.
+- **Translations** touch nearly every file. It's a big, mechanical change that will conflict with anything else in
+  flight. It should be the only open PR while it's in review.
+- **The desktop app** can't be tested on Windows or macOS from here, only built for them by CI.
+- **Battery status** is only reported by some browsers (Chrome and Edge on desktop and Android, not Safari or
+  Firefox). Elsewhere, "auto" behaves as "off", and the setting says so.
+
+## Decisions
+
+Settled before F1 started:
+
+1. **Order:** performance first, as laid out (F1, F2, then the rest).
+2. **Languages:** F8 ships English only, with the framework ready for more languages later.
+3. **Crop damage:** on by default; the "relaxed" difficulty turns it off.
+4. **Tides:** one block.
+5. **Desktop app releases:** not settled yet. It's asked again before F9.
+6. **Path tracing** (WebGPU) is switched off for now: the option is hidden and old settings are ignored. It will be
+   repaired or replaced later, using the principles of a separate ray tracer project. Until then, F1 and F2 don't
+   have to keep it working, but they don't remove it either. `?pathtrace` turns it back on for that work.
+   Traced lighting (the voxel-texture lighting) is a different feature and stays.
+
+The questions as first asked:
+
+1. **Order.** Performance first (F1, F2), or the content stages first and performance after?
+2. **Languages.** Which languages beyond English should F8 ship with, for example Spanish, French, German,
+   Portuguese, Japanese? I'd draft them for a native speaker to review. Or should it ship English only with the
+   framework ready?
+3. **Desktop app.** Should the CI workflow publish GitHub releases automatically on a version tag, or only build
+   the installers as downloadable CI files?
+4. **Crop damage.** Frost and hail damage to crops is a new loss for farmers. On by default, with "relaxed" turning
+   it off, or off by default?
+5. **Tides.** One block of tide is gentle. Do you want it bigger, for example two blocks, which would put more of
+   the shore under water?
