@@ -986,6 +986,11 @@ export class Machines {
         // (F5) a weathervane points the way the next day's wind will blow
         const f = this.vaneFacing?.();
         if (f >= 0 && f !== def.facing) this.onTurn?.(x, y, z, f);
+      } else if (def.sensor === 'bell') {
+        // (F6) a bronze bell rings when a signal comes on
+        const on = !!this.signalAt?.(x, y, z), was = this.seen.get(k);
+        this.seen.set(k, on);
+        if (on && was === false) this.onBell?.(x, y, z);
       } else if (def.sensor === 'farm') {
         // a farm controller signals once half the wheat around it is ripe
         const r = this.farmReport(world, x, y, z);

@@ -50,6 +50,12 @@ async function join(page, name) {
   const fc = await b.evaluate(() => { const f = window.minicraft.weather.forecast(1e4); return { f, plan: window.minicraft.weather.shared?.plan?.[0] }; });
   check('the other player\'s forecast comes from the host\'s weather plan', fc.f.rain && fc.f.storm && fc.plan?.[1] === 222, fc);
 
+  // (F6) a guardian beaten by one is a win for the other, close by
+  await a.evaluate(() => { const m = window.minicraft; m.wardens.winWarden({ kind: 'squall', level: 0, pos: m.player.pos.clone() }); });
+  await b.waitForFunction(() => window.minicraft.achieved.has('squall'), null, { timeout: 10000 }).catch(() => {});
+  const won = await b.evaluate(() => window.minicraft.achieved.has('squall'));
+  check('a guardian beaten by one player is shared with the other close by', won, won);
+
   check('no errors', a.errors.length === 0 && b.errors.length === 0, [...a.errors, ...b.errors]);
   await browser.close();
   done();

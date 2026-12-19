@@ -4203,6 +4203,32 @@ RECIPES.push(
   { out: [STAINED_GLASS + 6, 2], in: [[SEA_GLASS, 4]] },
 );
 
+// ---------- (F6) two new guardians ----------
+// The Bellwarden hangs in a sunken temple's vault and wakes when it's opened; the Squall comes for a sky island in a
+// thunderstorm once its loot is taken. Their spoils: the bell clapper (for the tidal hammer) and a bronze bell, and the
+// storm core (for stormglass) and a weather charm. Bubble vents in the vault floor give air in the Bellwarden's fight.
+Object.assign(T, { BRONZE: 595, VENT: 596, STORMGLASS: 597, STORMGLASS_ON: 598 });
+export const BRONZE_BELL = 1960, BUBBLE_VENT = 1961, STORMGLASS = 1962; // (1963: charged)
+export const BELL_CLAPPER = 3451, TIDAL_HAMMER = 3452, STORM_CORE = 3453, WEATHER_CHARM = 3454;
+export const STORMGLASS_POWER = 12; // (power it gives in a storm, or for a while after lightning)
+block(BRONZE_BELL, { name: 'Bronze Bell', sound: 'metal', hardness: 3, tool: 'pick', transparent: true, sensor: 'bell',
+  model: [[4, 2, 4, 12, 4, 12, T.BRONZE], [5, 4, 5, 11, 12, 11, T.BRONZE], [6, 12, 6, 10, 14, 10, T.BRONZE], [7.5, 14, 7.5, 8.5, 16, 8.5, T.IRON], [7, 0, 7, 9, 2, 9, T.IRON]],
+  boxes: [[4, 0, 4, 12, 16, 12]] });
+block(BUBBLE_VENT, { name: 'Bubble Vent', tex: T.VENT, sound: 'stone', hardness: 3, tool: 'pick', drop: 0, grows: 'steam' }); // (its bubbles: see world.tickPlants)
+for (let k = 0; k < 2; k++) {
+  block(STORMGLASS + k, { name: 'Stormglass', sound: 'glass', hardness: 1.5, tool: 'pick', transparent: true, tex: k ? T.STORMGLASS_ON : T.STORMGLASS,
+    light: k ? 10 : 2, electric: { role: 'gen', storm: true }, variantOf: k ? STORMGLASS : 0, grows: k ? 'discharge' : null, drop: STORMGLASS });
+}
+ITEMS[BELL_CLAPPER] = { name: 'Bell Clapper', about: 'the Bellwarden\'s heavy bronze clapper: it makes a tidal hammer' };
+ITEMS[TIDAL_HAMMER] = { name: 'Tidal Hammer', stack: 1, mat: 'bronze', wearMax: 2600, repair: BRONZE_INGOT, tidal: true,
+  tool: { type: 'sword', speed: 0.8, tier: 0, damage: 13 }, about: 'it hits creatures in water twice as hard, and its blow sends a shockwave through the water round them' };
+ITEMS[STORM_CORE] = { name: 'Storm Core', about: 'the Squall\'s crackling heart: it makes stormglass' };
+ITEMS[WEATHER_CHARM] = { name: 'Weather Charm', stack: 1, charm: 'weather', about: 'tap with it to call the rain, or to clear it: once a day' };
+RECIPES.push(
+  { out: [TIDAL_HAMMER, 1], in: [[BELL_CLAPPER, 1], [BRONZE_INGOT, 4], [STICK, 2]], table: true },
+  { out: [STORMGLASS, 4], in: [[STORM_CORE, 1], [GLASS, 4], [COPPER_INGOT, 4]], table: true },
+);
+
 // ---------- (E8) mods ----------
 // Mods add their own blocks with this (see mods.js): the same description as the game's own blocks use.
 export const EXTRA_BLOCKS = []; // (E8) ids defined after start-up (mods' blocks), which the mesh workers are told about

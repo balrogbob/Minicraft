@@ -408,6 +408,7 @@ const net = new Net({ scene, atlas, icons: icons.canvases, ITEMS, on: {
   join: (name) => addChat(null, `${name} joined`), leave: (name) => addChat(null, `${name} left`), status: (st, why) => mpStatus(st, why),
   pvp: (on, by) => { addChat(null, on ? `${by ?? 'The host'} turned PvP on: players can hurt each other` : `${by ?? 'The host'} turned PvP off`); renderMp(); },
   hit: (m, r) => netHit(m, r), finale: (m) => netFinale(m), hazard: (m) => netHazard(m), vigil: (m) => netVigil(m),
+  warden: (m) => netWarden(m), bell: (m) => netBell(m), // (F6)
 } });
 let viewMode = 0; // 0 first person, 1 behind you, 2 facing you
 const VIEW_NAMES = ['First person', 'Third person (behind)', 'Third person (front)'];
@@ -570,6 +571,7 @@ const electricHooks = {
   signalAt: (x, y, z) => signalAt(x, y, z),
   daylight: () => sky.light,
   raining: () => weather.raining,
+  storm: () => weather.raining && weather.storm, // (F6) stormglass
   wants: (n) => {
     const d = BLOCKS[n.id];
     if (d.quarry) return machines.quarryWants(n.x, n.y, n.z);
@@ -1022,6 +1024,7 @@ async function startWorld(save, opts = {}) {
   loadCompanion(save?.companion);
   loadFinale(save?.finale);
   loadVigil(save?.vigil); // (R5)
+  loadWardens(save); // (F6)
   loadSettlement(save?.settlement);
   risen = {};
   for (const [k, r] of Object.entries(save?.risen ?? {})) if (/^-?\d+,-?\d+,-?\d+$/.test(k) && r && Number.isFinite(r.day) && Number.isFinite(r.level)) risen[k] = { day: r.day, level: Math.min(8, Math.max(0, r.level | 0)) };
@@ -1146,7 +1149,7 @@ function saveGame() {
     places, treasures, quests, questsDone, tale, oldWays, talesDone, visited, rumours, beacons: [...beaconSpots], catGiftDay, villageGrowth: [...villageGrowth], bellDay, fires: [...fires], hearths: [...hearths], openGates: [...openGates], mangers: [...mangers], piles: piles.map((p) => ({ cells: p.cells, hole: p.hole, left: p.left, total: p.total })), soil: [...(world.soil ?? [])].slice(-4000),
     time: sky.time,
     creative,
-    stakes, graves, ...(worldOver ? { over: true } : {}), companion: saveCompanion(), homes, finale, settlement, risen, ...(vigil ? { vigil } : {}),
+    stakes, graves, ...(worldOver ? { over: true } : {}), companion: saveCompanion(), homes, finale, settlement, risen, ...(vigil ? { vigil } : {}), wardens, charmDay,
     flying: player.flying,
     achievements: [...achieved], lands: [...landsSeen], guided,
     guidebook: { done: [...guideDone], claimed: [...guideClaimed] },
@@ -2528,7 +2531,7 @@ function hitMob() {
       * (m.spec.shadow ? ITEMS[inventory.heldId()]?.bane ?? 1 : 1); // ((R5) the Hushblade bites shadows twice as hard)
     if (hasEnch(held, 'flame') && !m.spec.burns) m.burning = 4;
     const wasDying = !!m.dying;
-    giveDrops(mobs.hurt(m, dmg, player.pos));
+    giveDrops(mobs.hurt(m, tidalHit(m, dmg), player.pos)); // ((F6) a tidal hammer)
     if (mobs.blocked) { toast(`It hides behind its slab: get round its side, or parry its swing`, 1500); wearOutHeld(1); return; }
     if (!wasDying) foughtSkill('melee', m, dmg);
     wearOutHeld(1);
@@ -3731,6 +3734,7 @@ mobs.onDefeat = (m) => {
   if (m.kind === 'hollowwarden') achieve('warden'); // (next Cb2)
   if (m.spec.finale) { winFinale(m); return; }
   if (m.kind === 'unlit') { winVigil(m); return; } // (R5)
+  if (WARDENS[m.kind]) { winWarden(m); return; } // (F6)
   if (!m.spec.boss || !m.shrine) return;
   const [x, y, z] = m.shrine.split(',').map(Number);
   const shrine = m.shrineId ?? BOSS_SHRINE, spent = m.spentId ?? SPENT_SHRINE;
@@ -5000,6 +5004,7 @@ function placeInner() {
   if (held?.id === REMOTE_ORDERER) { useOrderer(target); return; }
   if (held?.id === TREASURE_MAP) { readTreasureMap(held); return; }
   if (held?.id === BK.SEA_CHART) { readSeaChart(); return; }
+  if (held?.id === BK.WEATHER_CHARM) { useWeatherCharm(); return; } // (F6)
   if (held?.id === DETONATOR) { useDetonator(held, target); return; }
   if (held?.id === FIREWORK) { const l = player.lookDir(); fireworks.launch(player.pos.x + l.x * 1.2, player.pos.y + 1, player.pos.z + l.z * 1.2); sound.fuse(); inventory.consumeHeld(); return; }
   if (held?.id === FERTILISER && target && fertilise(target.x, target.y, target.z)) { inventory.consumeHeld(); return; }
@@ -5198,6 +5203,7 @@ function placeInner() {
       else toast(`Barometer: ${forecastText(tx, ty, tz)}`, 4000);
       return;
     }
+    if (BLOCKS[tid].sensor === 'bell' && handFree) { ringBronzeBell(tx, ty, tz); return; } // (F6)
     if (BLOCKS[tid].sensor === 'vane' && handFree) { sound.click(); toast(vaneText(), 3000); return; } // (F5)
     if (BLOCKS[tid].sensor === 'daylight' && handFree) {
       sound.click();
@@ -9462,7 +9468,7 @@ const dropWaypoint = (x, y, z) => { waypoints = waypoints.filter((w) => !(w.x ==
 // Carrying an explorer's map, the ruins, wrecks, lighthouses, volcanoes, lairs and villages you come near are
 // marked on the world map.
 let places = []; // [{ kind, x, z, name }]
-const PLACE_NAMES = { ruin: 'Ruin', wreck: 'Shipwreck', lighthouse: 'Lighthouse', volcano: 'Volcano', village: 'Village', temple: 'Sunken Temple', island: 'Sky Island', lair: 'Lair' };
+const PLACE_NAMES = { ruin: 'Ruin', wreck: 'Shipwreck', lighthouse: 'Lighthouse', volcano: 'Volcano', village: 'Village', temple: 'Sunken Temple', island: 'Sky Island', lair: 'Lair', belfry: 'The Drowned Belfry', eyrie: 'The Squall\'s Eyrie' };
 let exploreTimer = 0;
 function tickExplore(dt) {
   if ((exploreTimer -= dt) > 0) return;
@@ -12367,7 +12373,8 @@ function lightning(x, z) {
   if (isFlammable(id)) { igniteAt(x, y, z, true); for (const [dx, dy, dz] of SIDES6) if (Math.random() < 0.5) igniteAt(x + dx, y + dy, z + dz, true); }
   else if (world.get(x, y + 1, z) === AIR && !world.isWater(x, y, z) && Math.random() < 0.3 && BLOCKS[id]?.solid) igniteAt(x, y + 1, z);
   if (d < 3 && Math.abs(player.pos.y - y) < 4) damage(6, 'Struck by lightning');
-  for (const m of mobs.mobs) if (!m.dying && Math.hypot(m.pos.x - x - 0.5, m.pos.z - z - 0.5) < 2.5) { m.burning = 4; if (m.spec.hostile) m.dying = 0.4; }
+  for (const m of mobs.mobs) if (!m.dying && Math.hypot(m.pos.x - x - 0.5, m.pos.z - z - 0.5) < 2.5) { m.burning = 4; if (m.spec.hostile && !m.spec.boss && !m.spec.summoned) m.dying = 0.4; } // ((F6) not a guardian, or what it calls up)
+  chargeStormglass(x, y, z); // (F6)
   return true;
 }
 // Set fire to the block at (x, y, z) (burning it away), or light the air there.
@@ -12581,7 +12588,7 @@ function stepGame(now, dt) {
     tickEffects(dt);
     captions.update(dt);
     tickMusicBoxes(dt); tickNotePuffs(dt);
-    tickBoss(dt);
+    tickBoss(dt); tickWardens(dt);
     tickFinale(dt);
     tickSettlement(dt); tickIsles(dt);
     tickMorning();
@@ -14005,4 +14012,294 @@ function vigilCard(el) {
 }
 window.minicraft.vigil = { // (R5) for tests
   get vigil() { return vigil; }, set vigil(v) { loadVigil(v); }, get kindle() { return kindle; }, spireAt, useSpireCrown, lightSpire, summonUnlit, unlitMob, tickVigil, vigilWon, vigilMorning, checkVigil, KINDLE_TIME,
+};
+
+// ---------- (F6) the Bellwarden and the Squall ----------
+// Two more guardians, kept like the lairs': beat one and it comes back a year (24 days) on, stronger, with more to
+// leave behind; anyone there when it falls shares the win.
+//   The Bellwarden: a drowned bronze bell, hanging in a sunken temple's front hall. Open the temple's vault and it
+//   wakes. Each toll is a ring of pressure that throws you back and squeezes the air out of you; its chains sweep
+//   the floor; from half its health it puts out the temple's lanterns one by one. Vents open in the floor, and
+//   their bubbles give you breath. It leaves its clapper (for a tidal hammer) and itself, as a bronze bell.
+//   The Squall: a cloud that comes for a sky island in a thunderstorm, once its vault's been emptied. It throws
+//   lightning (at you, if you're in metal armour); it can be hurt only while its core is lit, just after a throw;
+//   its gusts push you toward the edge; below a third of its health it splits off little squalls. It leaves its
+//   storm core (for stormglass) and a weather charm.
+// The game that owns the spot runs the guardian; each game feels its tolls and throws for itself (a puppet's look
+// carries `lit`, which comes on at each toll and each throw).
+let wardens = {}; // "kind:x,z" (its temple's or island's middle) -> { level: times beaten, won: the day it last was }
+let charmDay = -1; // the day a weather charm was last used
+const WARDENS = {
+  bellwarden: { name: 'The Bellwarden', drops: [[BK.BELL_CLAPPER, 1], [BK.BRONZE_BELL, 1]], place: 'belfry', ach: 'bellwarden' },
+  squall: { name: 'The Squall', drops: [[BK.STORM_CORE, 1], [BK.WEATHER_CHARM, 1]], place: 'eyrie', ach: 'squall' },
+};
+const wardenKey = (kind, s) => `${kind}:${s.x},${s.z}`;
+const wardenDue = (k) => { const r = wardens[k]; return !r || day >= r.won + RISE_DAYS; };
+const METAL_ARMOUR = new Set(['bronze', 'iron', 'steel', 'stainless']);
+const wearingMetal = () => armour.some((id) => id && METAL_ARMOUR.has(ITEMS[id]?.armour?.mat));
+function anyoneNear(x, y, z, r) {
+  if (!dead && Math.hypot(player.pos.x - x, player.pos.y - y, player.pos.z - z) < r) return true;
+  if (mpOn()) for (const [, q] of net.remotes) if (q.pos && Math.hypot(q.target.x - x, q.target.y - y, q.target.z - z) < r) return true;
+  return false;
+}
+// the temple (for the Bellwarden) or the island (for the Squall) nearest (x, z)
+function wardenSite(kind, x, z) {
+  const g = world.generator, cx = Math.floor(x / CHUNK), cz = Math.floor(z / CHUNK);
+  let best = null, bd = Infinity;
+  for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) {
+    const s = kind === 'bellwarden' ? g.templeAt?.(cx + dx, cz + dz) : g.islandAt?.(cx + dx, cz + dz);
+    if (!s) continue;
+    const d = Math.hypot(s.x - x, s.z - z);
+    if (d < bd) { bd = d; best = s; }
+  }
+  return best;
+}
+const guardianNear = (kind, x, z, r) => mobs.mobs.some((m) => m.kind === kind && !m.dying && Math.hypot(m.pos.x - x, m.pos.z - z) < r);
+// a sunken temple's lanterns: on its roof, on its side walls, and those of its code that are lit
+function templeLamps(t) {
+  const x0 = t.x - 7, z0 = t.z - 7, b = t.y;
+  return [[x0 + 5, b + 6, z0 + 5], [x0 + 9, b + 6, z0 + 5], [x0 + 5, b + 6, z0 + 10], [x0 + 9, b + 6, z0 + 10], [x0 + 3, b + 3, z0 + 6], [x0 + 11, b + 3, z0 + 6],
+    ...t.levers.filter((_, i) => t.code[i]).map(([lx, ly, lz]) => [lx, ly + 2, lz + 1])];
+}
+function relightTemple(t) {
+  if (!t) return;
+  for (const [x, y, z] of templeLamps(t)) if (world.get(x, y, z) === BK.SEA_BRICK) world.setBlock(x, y, z, SEA_LANTERN);
+}
+function bellTone(gain = 1, pitch = 1) {
+  if (!sound.ready || gain <= 0.01) return;
+  sound.tone(196 * pitch, 2.6, 0.35 * gain, 'sine'); sound.tone(392 * pitch * 1.01, 1.6, 0.12 * gain, 'triangle'); sound.tone(587 * pitch, 0.9, 0.06 * gain, 'sine');
+}
+
+// waking
+function wakeBellwarden(t) {
+  const k = wardenKey('bellwarden', t), x0 = t.x - 7, z0 = t.z - 7, b = t.y;
+  relightTemple(t);
+  const m = mobs.spawn('bellwarden', x0 + 7.5, b + 1.4, z0 + 5.5);
+  if (!m) return null;
+  Object.assign(m, { site: k, hangY: b + 1.4, home: { x: x0 + 7.5, z: z0 + 5.5 }, temple: t, toll: 3, darkIn: 0, lit: 0 });
+  riseLevel(m, wardens[k]?.level ?? 0, WARDENS.bellwarden.name);
+  m.angry = 1e6;
+  for (const [vx, vz] of [[5, 6], [9, 6], [7, 4]]) if (world.get(x0 + vx, b, z0 + vz) === BK.SEA_BRICK) world.setBlock(x0 + vx, b, z0 + vz, BK.BUBBLE_VENT);
+  sound.boom(0.5); bellTone(1, 0.8);
+  toast(`The great bell stirs on its chains: ${m.bossName ?? 'the Bellwarden'} wakes! Breathe at the bubbling vents in the floor.`, 4500);
+  return m;
+}
+function wakeSquall(il) {
+  const k = wardenKey('squall', il);
+  const m = mobs.spawn('squall', il.x + 0.5, il.top + 8, il.z + 0.5);
+  if (!m) return null;
+  Object.assign(m, { site: k, isle: { x: il.x + 0.5, z: il.z + 0.5, top: il.top }, throwT: 3, lit: 0, split: false });
+  riseLevel(m, wardens[k]?.level ?? 0, WARDENS.squall.name);
+  m.angry = 1e6;
+  sound.thunder(0.8, true);
+  toast(`The storm gathers itself over the island: ${m.bossName ?? 'the Squall'} comes for what was taken! Strike its core while it's lit, just after it throws.`, 5000);
+  return m;
+}
+function checkWardens() {
+  if (dead || settings.difficulty === 'peaceful') return;
+  const g = world.generator, p = player.pos, pcx = Math.floor(p.x / CHUNK), pcz = Math.floor(p.z / CHUNK);
+  for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+    const t = g.templeAt?.(pcx + dx, pcz + dz);
+    if (!t || !world.chunkAt(t.x, t.z) || world.get(...t.gate[0]) === VAULT_GATE) continue;
+    const x0 = t.x - 7, z0 = t.z - 7, b = t.y;
+    if (p.x < x0 + 4 || p.x >= x0 + 11 || p.z < z0 + 4 || p.z >= z0 + 11 || p.y < b + 0.5 || p.y >= b + 6) continue;
+    if (!wardenDue(wardenKey('bellwarden', t)) || guardianNear('bellwarden', t.x, t.z, 24) || !ownsSpot(t.x, t.z, b)) continue;
+    wakeBellwarden(t);
+  }
+  if (!(weather.raining && weather.storm)) return;
+  for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
+    const il = g.islandAt?.(pcx + dx, pcz + dz);
+    if (!il || !world.chunkAt(il.x, il.z) || world.get(...il.chest) === LOOT_CHEST || Math.hypot(p.x - il.x, p.z - il.z) > 40) continue;
+    if (!wardenDue(wardenKey('squall', il)) || guardianNear('squall', il.x, il.z, 80) || !ownsSpot(il.x, il.z, il.top)) continue;
+    wakeSquall(il);
+  }
+}
+
+// the fights, in the game that runs each
+function tickBellwarden(m, dt) {
+  if (!anyoneNear(m.home.x, m.hangY, m.home.z, 40)) { relightTemple(m.temple); m.dying = 0.01; return; }
+  m.angry = 1e6;
+  m.pos.set(m.home.x + Math.sin(performance.now() / 900) * 0.12, m.hangY, m.home.z); // (it hangs, and sways a little)
+  const frac = m.hp / (m.hpMax ?? m.spec.hp);
+  m.lit = Math.max(0, (m.lit ?? 0) - dt);
+  if ((m.toll -= dt) <= 0) { m.toll = (frac < 0.5 ? 3.2 : 4.5) / Math.min(1.5, 1 + 0.06 * (m.level ?? 0)); m.lit = 0.6; }
+  if (frac < 0.5 && (m.darkIn -= dt) <= 0) {
+    m.darkIn = 1.6;
+    const lamp = templeLamps(m.temple).find(([x, y, z]) => world.get(x, y, z) === SEA_LANTERN);
+    if (lamp) { world.setBlock(...lamp, BK.SEA_BRICK); if (!m.darkened) { m.darkened = true; toast('The Bellwarden drinks the light: the temple\'s lanterns go dark, one by one', 2500); } }
+  }
+}
+function tickSquall(m, dt) {
+  const I = m.isle;
+  if (!(weather.raining && weather.storm) || !anyoneNear(I.x, I.top, I.z, 64)) {
+    m.dying = 0.01;
+    for (const s of mobs.mobs) if (s.kind === 'squallet' && !s.dying && !s.puppet) s.dying = 0.4;
+    if (Math.hypot(player.pos.x - I.x, player.pos.z - I.z) < 64) toast('The Squall blows itself out. It will come back with the next storm.', 3000);
+    return;
+  }
+  m.angry = 1e6;
+  m.hangY = Math.max(I.top + 3, player.pos.y + 3.5);
+  if (Math.hypot(m.pos.x - I.x, m.pos.z - I.z) > 30) m.pos.set(I.x, I.top + 8, I.z); // (kept to its island)
+  const frac = m.hp / (m.hpMax ?? m.spec.hp);
+  m.lit = Math.max(0, (m.lit ?? 0) - dt);
+  if ((m.throwT -= dt) <= 0) { m.throwT = frac < 1 / 3 ? 3.5 : frac < 2 / 3 ? 4.2 : 5; m.lit = 2.5; }
+  if (!m.split && frac < 1 / 3) {
+    m.split = true;
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2, s = mobs.spawn('squallet', m.pos.x + Math.cos(a) * 2, m.pos.y, m.pos.z + Math.sin(a) * 2);
+      if (s) { s.angry = 1e6; riseLevel(s, m.level ?? 0, 'Little Squall'); }
+    }
+    sound.poof();
+    toast('The Squall tears itself apart: little squalls spin off it!', 2500);
+  }
+}
+// what each game feels of a guardian near it (its own, or a puppet of another's)
+function feelBellwarden(m, dt) {
+  const tolled = m.lit > 0, dx = player.pos.x - m.pos.x, dz = player.pos.z - m.pos.z, d = Math.hypot(dx, dz) || 1;
+  if (tolled && !m.wasToll) { // a toll: a ring of pressure
+    bellTone(Math.max(0.15, 1 - d / 60), 0.8);
+    for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2; smoke.puff(m.pos.x + Math.cos(a) * 2, m.pos.y + 0.3, m.pos.z + Math.sin(a) * 2, { grey: 0.95, size: 0.35, life: 1, rise: 0.2, spread: 0.6 }); }
+    if (!dead && d < 9 && Math.abs(player.pos.y - m.pos.y) < 6) {
+      const k = 10 * (1 - d / 12);
+      player.kx = (dx / d) * k; player.kz = (dz / d) * k;
+      air = Math.max(0, air - 3);
+      damage(Math.round(2 * (m.dmgMul ?? 1)), m.spec.cause);
+      renderAir();
+    }
+  }
+  m.wasToll = tolled;
+  // its chains sweep the floor
+  m.sweepT = (m.sweepT ?? 4) - dt;
+  if (m.sweepT <= 0) {
+    m.sweepT = 6; m.sweeping = 0.8;
+    sound.swish();
+    if (!dead && d < 4.5 && player.pos.y < m.pos.y + 0.8 && Math.abs(player.pos.y - m.pos.y) < 3) { damage(Math.round(3 * (m.dmgMul ?? 1)), m.spec.cause); player.kx = (dx / d) * 6; player.kz = (dz / d) * 6; }
+  }
+  if (m.sweeping > 0) { m.sweeping -= dt; if (m.parts?.torso) m.parts.torso.rotation.y += dt * 8; }
+}
+function feelSquall(m, dt) {
+  const lit = m.lit > 0;
+  if (m.parts?.core) { m.parts.core.visible = lit; m.parts.coreDark.visible = !lit; }
+  const dx = player.pos.x - m.pos.x, dz = player.pos.z - m.pos.z, d = Math.hypot(dx, dz) || 1;
+  if (lit && !m.wasLit && !dead && d < 40) { // it throws lightning: at you, if you're in metal
+    const metal = wearingMetal(), r = metal ? 0 : 3 + Math.random() * 3, a = Math.random() * Math.PI * 2;
+    lightning(Math.floor(player.pos.x + Math.cos(a) * r), Math.floor(player.pos.z + Math.sin(a) * r));
+    if (metal && !m.warnedMetal) { m.warnedMetal = true; toast('The Squall\'s lightning finds your metal armour!', 2500); }
+  }
+  m.wasLit = lit;
+  // its gusts push you toward the island's edge
+  m.gustT = (m.gustT ?? 5) - dt;
+  if (m.gustT <= 0) {
+    m.gustT = 7;
+    const I = m.isle ?? (m.isleAt ??= wardenSite('squall', m.pos.x, m.pos.z));
+    if (I && !dead && d < 24) {
+      const gx = player.pos.x - I.x, gz = player.pos.z - I.z, gd = Math.hypot(gx, gz) || 1;
+      player.kx = (gx / gd) * 11; player.kz = (gz / gd) * 11;
+      sound.whoosh?.() ?? sound.swish();
+      toast('A gust shoves you toward the edge!', 1200);
+    }
+  }
+}
+// bubble vents: breath for anyone over one in the water
+function ventUnder() {
+  const x = Math.floor(player.pos.x), z = Math.floor(player.pos.z), y = Math.floor(player.pos.y);
+  for (let dy = 0; dy <= 4; dy++) if (world.get(x, y - dy, z) === BK.BUBBLE_VENT) return true;
+  return false;
+}
+let wardenTimer = 0;
+function tickWardens(dt) {
+  if (!worldReady) return;
+  for (const m of mobs.mobs) {
+    if (m.dying) continue;
+    if (m.kind === 'bellwarden') { if (!m.puppet && m.home) tickBellwarden(m, dt); if (!m.dying) feelBellwarden(m, dt); }
+    else if (m.kind === 'squall') { if (!m.puppet && m.isle) tickSquall(m, dt); if (!m.dying) feelSquall(m, dt); }
+  }
+  if (player.eyeInWater && ventUnder()) { air = Math.min(MAX_AIR, air + dt * 6); renderAir(); }
+  if ((wardenTimer -= dt) > 0) return;
+  wardenTimer = 1;
+  checkWardens();
+}
+
+// the win
+function winWarden(m) {
+  const lv = m.level ?? 0;
+  if (mpOn()) net.send({ t: 'warden', kind: m.kind, x: Math.round(m.pos.x), z: Math.round(m.pos.z), lv });
+  wardenWon(m.kind, m.pos.x, m.pos.z, lv, true);
+}
+function netWarden(m) {
+  if (activeSlot !== MP_SLOT || !worldReady || !WARDENS[m.kind] || !Number.isFinite(m.x) || !Number.isFinite(m.z)) return;
+  for (const k of mobs.mobs) if ((k.kind === m.kind || (m.kind === 'squall' && k.kind === 'squallet')) && !k.dying && Math.hypot(k.pos.x - m.x, k.pos.z - m.z) < 80) k.dying = 0.4;
+  const near = !dead && Math.hypot(player.pos.x - m.x, player.pos.z - m.z) < 64;
+  if (near) toast(`${m.name ?? 'A friend'} strikes the last blow!`, 2500);
+  wardenWon(m.kind, m.x, m.z, Math.min(8, Math.max(0, m.lv | 0)), false, !near);
+}
+function wardenWon(kind, x, z, level, mine, away = false) {
+  const info = WARDENS[kind], s = wardenSite(kind, x, z);
+  if (kind === 'squall') for (const k of mobs.mobs) if (k.kind === 'squallet' && !k.dying && !k.puppet && Math.hypot(k.pos.x - x, k.pos.z - z) < 80) k.dying = 0.4;
+  if (s) {
+    const k = wardenKey(kind, s);
+    wardens[k] = { level: Math.min(8, Math.max(wardens[k]?.level ?? 0, level) + 1), won: day };
+    if (kind === 'bellwarden') relightTemple(s);
+    if (!places.some((p) => p.kind === info.place && p.x === s.x && p.z === s.z)) places.push({ kind: info.place, x: s.x, z: s.z, name: PLACE_NAMES[info.place] });
+  }
+  if (away) { saveGame(); return; } // (beaten by others, far off: only its year starts)
+  giveDrops([[COIN, 60 + 20 * level], ...risenSpoils(level), ...(mine ? [] : info.drops)]);
+  achieve(info.ach);
+  sound.levelUp?.() ?? sound.ding(1);
+  if (kind === 'bellwarden') bellTone(1, 1.2);
+  toast(kind === 'bellwarden' ? 'The Bellwarden falls silent, and the temple\'s lanterns come back on. It will wake again a year from now, stronger.'
+    : 'The Squall comes apart in a last thunderclap, and the storm eases. It will come again a year from now, stronger.', 5000);
+  saveGame();
+}
+function loadWardens(save) {
+  wardens = {};
+  for (const [k, r] of Object.entries(save?.wardens ?? {})) {
+    if (/^(bellwarden|squall):-?\d+,-?\d+$/.test(k) && r && Number.isFinite(r.won)) wardens[k] = { level: Math.min(8, Math.max(0, r.level | 0)), won: r.won };
+  }
+  charmDay = Number.isFinite(save?.charmDay) ? save.charmDay : -1;
+}
+
+// the tidal hammer: twice as hard on a creature in water, and a shockwave through the water round it
+function tidalHit(m, dmg) {
+  if (!ITEMS[inventory.heldId()]?.tidal || !m.inWater) return dmg;
+  for (const o of mobs.mobs) {
+    if (o === m || o.dying || !o.spec.hostile || !o.inWater || o.pos.distanceTo(m.pos) > 3) continue;
+    giveDrops(mobs.hurt(o, dmg * 0.5, player.pos));
+  }
+  smoke.puff(m.pos.x, m.pos.y + 0.5, m.pos.z, { grey: 0.95, size: 0.8, life: 0.8, rise: 0.4, spread: 1.2 });
+  return dmg * 2;
+}
+// lightning charges stormglass within 4 of where it strikes
+function chargeStormglass(x, y, z) {
+  for (let dy = -4; dy <= 4; dy++) for (let dz = -4; dz <= 4; dz++) for (let dx = -4; dx <= 4; dx++) {
+    if (world.get(x + dx, y + dy, z + dz) === BK.STORMGLASS && ownsSpot(x + dx, z + dz, y + dy)) world.setBlock(x + dx, y + dy, z + dz, BK.STORMGLASS + 1);
+  }
+}
+// a bronze bell: rung by hand or by a signal, everyone hears it, and which way it is
+function ringBronzeBell(x, y, z, fromNet = false, by = null) {
+  const dx = x + 0.5 - player.pos.x, dz = z + 0.5 - player.pos.z, d = Math.hypot(dx, dz);
+  bellTone(Math.max(0.25, 1 - d / 400));
+  if (d > 6) addChat(null, `${by ? `${by}'s bell` : 'A bell'} rings, ${Math.round(d)} blocks to the ${pointName(dx, dz)}`);
+  if (!fromNet && mpOn()) net.send({ t: 'bell', x, y, z });
+}
+machines.onBell = (x, y, z) => ringBronzeBell(x, y, z);
+function netBell(m) {
+  if (activeSlot !== MP_SLOT || !worldReady || ![m.x, m.y, m.z].every(Number.isFinite)) return;
+  ringBronzeBell(m.x, m.y, m.z, true, m.name);
+}
+// a weather charm: calls up the rain, or clears it, once a day
+function useWeatherCharm() {
+  if (charmDay === day) { toast('The charm is spent for today. It wakes again tomorrow.', 2500); return; }
+  charmDay = day;
+  const rain = !weather.raining;
+  sound.ding(0.6);
+  toast(rain ? 'You turn the charm: the clouds gather, and it starts to rain' : 'You turn the charm: the clouds break up, and the rain stops', 3000);
+  if (mpOn() && !net.isHost) { net.send({ t: 'charm', v: rain ? 'rain' : 'clear' }); return; }
+  if (rain) weather.set(true); else weather.set(false);
+  if (mpOn()) sendClock('admin');
+}
+window.minicraft.wardens = { // (F6) for tests
+  get wardens() { return wardens; }, set wardens(v) { loadWardens({ wardens: v }); }, get charmDay() { return charmDay; }, set charmDay(v) { charmDay = v; },
+  wardenSite, templeLamps, wakeBellwarden, wakeSquall, checkWardens, tickWardens, winWarden, wardenWon, netWarden, ventUnder, wearingMetal, useWeatherCharm, ringBronzeBell, chargeStormglass, tidalHit,
+  get air() { return air; }, set air(v) { air = v; },
 };

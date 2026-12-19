@@ -1,6 +1,6 @@
 # Loose ends: a plan for the ideas we never built
 
-This is a plan. F1 to F5 are built (each has an "As built" note); the rest isn't yet. Over earlier rounds, a number
+This is a plan. F1 to F6 are built (each has an "As built" note); the rest isn't yet. Over earlier rounds, a number
 of ideas were suggested and never picked up. This plan gathers them and sets out stages (F1 to F9) for building
 them, the way E1 to E8 and R1 to R6 were built.
 
@@ -464,6 +464,40 @@ stronger a year (24 days) later, and are shared fights when playing together.
     - the **storm core**, which makes **stormglass**, a block that stores lightning and gives power in a storm;
     - a **weather charm** that calls rain or clears it once a day.
 - **For both:** guidebook goals, two achievements, and entries on the explorer's map once found.
+
+### As built in F6
+
+- **The Bellwarden** hangs in the temple's front hall (the vault itself is too small for it). It wakes when you're
+  in the hall with the vault's gate open, and isn't moved by anything; it sways a little.
+  - A toll every few seconds (quicker below half health, and when risen) throws you back, takes 3 seconds of breath
+    and a little health within 9 blocks. Its chains sweep the floor round it every 6 seconds.
+  - From half health it turns the temple's sea lanterns to sea brick, one every second and a half, and lights them all
+    again when it's beaten (or if it goes back to sleep with nobody near).
+  - Three **bubble vents** open in the hall's floor when it wakes, and stay. Over one, in water, your breath fills.
+- **The Squall** comes in a thunderstorm to a sky island within 40 blocks whose chest has been opened. It hovers a
+  few blocks over you and keeps to its island.
+  - Every few seconds it throws lightning: straight at you in bronze, iron, steel or stainless armour, a few blocks
+    off otherwise. Its core lights for two and a half seconds after, and only then can it be hurt.
+  - Every 7 seconds a gust pushes you away from the island's middle. Below a third of its health it splits off three
+    little squalls. When the storm ends it goes.
+  - Lightning no longer kills a guardian, or what one calls up.
+- **Their years.** Each temple and island keeps its own record (`wardens`, saved with the world): beaten, it comes
+  back 24 days later at the next level, as the lair guardians do, and leaves gold, crystal and starsteel on top.
+- **Playing together.** The game that owns the spot runs the guardian. Each game feels its tolls and throws for
+  itself: the puppet's look carries `lit`, which comes on at each toll and each throw. A win sends `warden` to
+  everyone, and those within 64 blocks share it (with the drops); others only start its year.
+- **What they leave.**
+  - The **tidal hammer** hits a creature in water twice as hard, and half as hard again to others in the water within 3.
+  - **Stormglass** is an electric generator: 12 in a thunderstorm, or after lightning strikes within 4 (it turns to
+    charged stormglass, which fades back over about 3 minutes).
+  - The **bronze bell** rings when tapped or when a signal comes on. Everyone hears it, with a line in the chat saying
+    how far and which way. It isn't joined to waygates or settlements; it's the signal for players to use.
+  - The **weather charm** turns rain on or off once a day. Playing together, a guest's charm asks the host's game.
+- **Guidebook and map.** A chapter, "Wind, Tide and Storm", follows Sea Voyages, with goals for the barometer, the
+  vane, mussels, a chart, both guardians, the hammer and stormglass. Beaten guardians' places go on the map.
+- **Tests.** `tests/guardians.js` (30 checks): what they are and leave, waking and not, the toll, vents, lanterns,
+  the win and the year, the core, lightning, the split, leaving with the storm, both drawn for a while without
+  errors, the save, stormglass, the hammer and the charm.
 
 ## F7: Clothes, battery saver and UI scale
 

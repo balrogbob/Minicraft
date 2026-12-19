@@ -24,6 +24,7 @@ import {
   PAD_CAP, PAD_PLAYER, TELEPAD, LAVA, GEO_POWER, REACTOR, REACTOR_POWER, REACTOR_HEAT, REACTOR_COOL, WATER_COOL, REACTOR_HOT,
   MELTDOWN, FUEL_ROD, ROD_LIFE, SPENT_ROD, isFuelRod, maxWear, ICE, PACKED_ICE, ICE_COOL, PACKED_ICE_COOL, WATER,
   WIRE_CARRY, INSULATED_CARRY,
+  STORMGLASS_POWER,
 } from './blocks.js';
 import { STATION_KINDS } from './stations.js';
 import { CHUNK, SEA_LEVEL } from './terrain.js';
@@ -95,6 +96,7 @@ export class Electric {
       const day = Math.max(0, ((this.hooks.daylight?.() ?? 1) - 0.3) / 0.7);
       return SOLAR_POWER * day;
     }
+    if (n.storm) return BLOCKS[n.id].light >= 10 || this.hooks.storm?.() ? STORMGLASS_POWER : 0; // (F6) stormglass: in a thunderstorm, or charged by lightning
     if (n.wind) return turbinePower(world, n.x, n.y, n.z, this.hooks.raining?.());
     return GEN_POWER * kinetics.powerAt(n.x, n.y, n.z);
   }

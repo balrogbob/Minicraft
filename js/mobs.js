@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { CRYSTAL_SHARD, SERPENT_SCALE, PEARL } from './blocks.js';
 import { GLOW_FUNGUS, WARDEN_HEART, COBALT_INGOT, DEEP_MOSS } from './blocks.js';
 import { MISTCLOTH, LANTERN_POD, GLASS_JAR, STAR_MOTE, GLEAM_INGOT } from './blocks.js';
+import { BELL_CLAPPER, BRONZE_BELL, STORM_CORE, WEATHER_CHARM } from './blocks.js';
 import { AIR, WATER, LEAVES, isLeaves, LOG, GRASS, SAND, DIRT, WOOL, BUCKET, MILK_BUCKET, SLIME_BUCKET, FEATHER, COAL, COBBLE, ARROW, HIDE, SNOW_GRASS, SNOW, KING_CROWN, GOLD_INGOT, MOSSY_BRICKS, RAW_FISH, BAKED_FISH, WHEAT, SALMON, BAKED_SALMON, ICEFISH, BAKED_ICEFISH,
   SUN_SCARAB, FROST_HEART, EMBER_CORE, SUN_MASK, FROST_CIRCLET, EMBER_CROWN, SILVER_INGOT, OBSIDIAN, STRING, BLOCKS, LAVA, SEEDS, BERRIES, EGG, TRUFFLE, SADDLE, APPLE, CARROT, SUGAR, STONE, GRAVEL, GLOW_SHELL, SADDLEBAGS, HORSE_ARMOUR, RAW_PORK, RAW_CHICKEN } from './blocks.js';
 import { SEA_LEVEL, H, HUSH_MIST } from './terrain.js';
@@ -1412,6 +1413,64 @@ const SPECIES = {
     },
   },
   // its shades: small dark copies of it that run at you
+  // (F6) The Bellwarden: a drowned bronze bell the size of a hut, hanging in a sunken temple, with a body of chains and
+  // weed below it. It doesn't walk: main.js hangs it, tolls it and sweeps its chains (see tickBellwarden).
+  bellwarden: {
+    w: 2.6, h: 3.6, speed: 0, chaseSpeed: 0, fleeSpeed: 0, sink: 0, stride: 4, legSwing: 0,
+    avoidWater: false, hostile: true, boss: true, noBurn: true, flies: true, hp: 300, damage: 0, reach: 0, attackEvery: 99, weight: 0, heavy: true,
+    name: 'The Bellwarden', cause: 'The Bellwarden tolled you down.',
+    drops: () => [[BELL_CLAPPER, 1], [BRONZE_BELL, 1]],
+    build(b, root) {
+      const bronze = 0xa8743c, green = 0x4f9a80, dark = 0x2a2620, chain = 0x5a5f66, weed = 0x3d6b3a;
+      const parts = { legs: [], arms: [], drift: true };
+      const torso = parts.torso = b.pivot(root, [0, 3.6, 0]); // (it swings from the top)
+      b.box(torso, [0.5, 0.4, 0.5], chain, [0, -0.1, 0]);
+      b.box(torso, [1.4, 0.5, 1.4], bronze, [0, -0.5, 0]);
+      b.box(torso, [2.0, 1.0, 2.0], bronze, [0, -1.2, 0]);
+      b.box(torso, [2.5, 0.8, 2.5], bronze, [0, -2.0, 0]);
+      b.box(torso, [2.7, 0.25, 2.7], green, [0, -2.45, 0]); // its lip, gone green
+      for (const [x, z] of [[0.9, 0.5], [-0.7, -0.9], [0.2, 1.1]]) b.box(torso, [0.5, 0.3, 0.06], green, [x, -1.4, z]);
+      b.box(torso, [2.2, 0.1, 2.2], dark, [0, -2.6, 0]); // the dark mouth
+      const head = parts.head = b.pivot(torso, [0, -2.9, 0]);
+      parts.clapper = b.box(head, [0.5, 0.7, 0.5], 0xd6a860, [0, -0.2, 0], true); // the clapper, glinting
+      for (let k = 0; k < 6; k++) { // chains and weed trailing below: its arms, that sweep
+        const a = (k / 6) * Math.PI * 2, arm = b.pivot(torso, [Math.cos(a) * 1.0, -2.5, Math.sin(a) * 1.0]);
+        b.box(arm, [0.16, 1.6, 0.16], k % 2 ? chain : weed, [0, -0.8, 0]);
+        b.box(arm, [0.3, 0.3, 0.3], chain, [0, -1.65, 0]);
+        parts.arms.push(arm);
+      }
+      return parts;
+    },
+  },
+  // (F6) The Squall: a creature of cloud round a crackling core, that comes for a sky island in a thunderstorm. It can
+  // only be hurt while its core is lit (just after it throws lightning: see tickSquall), and splits below a third.
+  squall: {
+    w: 2.2, h: 2.4, speed: 2.2, chaseSpeed: 3.4, fleeSpeed: 3.4, sink: 0, stride: 3, legSwing: 0,
+    avoidWater: false, hostile: true, boss: true, noBurn: true, flies: true, shielded: true, hp: 240, damage: 3, reach: 2.2, attackEvery: 1.6, weight: 0, heavy: true,
+    name: 'The Squall', cause: 'The Squall threw you to the wind.',
+    drops: () => [[STORM_CORE, 1], [WEATHER_CHARM, 1]],
+    build(b, root) {
+      const cloud = 0xc8ccd6, grey = 0x8a90a0, dark = 0x5a6070;
+      const parts = { legs: [], arms: [], drift: true };
+      const torso = parts.torso = b.pivot(root, [0, 1.2, 0]);
+      for (const [w, h, d, x, y, z, c] of [[2.0, 1.0, 1.6, 0, 0, 0, grey], [1.4, 0.9, 1.4, 0.6, 0.5, 0.2, cloud], [1.5, 0.8, 1.2, -0.6, 0.4, -0.2, cloud], [1.1, 0.7, 1.0, 0, 0.9, 0, cloud], [1.6, 0.6, 1.2, 0, -0.6, 0.1, dark]]) b.box(torso, [w, h, d], c, [x, y, z]);
+      const head = parts.head = b.pivot(torso, [0, 0.1, 0.75]);
+      for (const sx of [-1, 1]) b.box(head, [0.22, 0.12, 0.06], 0xf4f6ff, [sx * 0.35, 0.1, 0.06], true); // eyes of light
+      parts.coreDark = b.box(torso, [0.5, 0.5, 0.5], 0x30344a, [0, 0, 0.62]);
+      parts.core = b.box(torso, [0.56, 0.56, 0.56], 0xfaf6b0, [0, 0, 0.62], true);
+      parts.core.visible = false;
+      for (let k = 0; k < 4; k++) { const arm = b.pivot(torso, [(k % 2 ? 1 : -1) * 1.1, -0.4, k < 2 ? 0.4 : -0.4]); b.box(arm, [0.4, 0.9, 0.4], grey, [0, -0.45, 0]); parts.arms.push(arm); }
+      return parts;
+    },
+  },
+  squallet: {
+    w: 0.8, h: 0.9, speed: 2.6, chaseSpeed: 4, fleeSpeed: 4, sink: 0, stride: 6, legSwing: 0,
+    avoidWater: false, hostile: true, summoned: true, flies: true, noBurn: true, hp: 20, damage: 2, reach: 1.4, attackEvery: 1.2, weight: 0, cap: 6,
+    name: 'Little Squall', cause: 'A little squall caught you.',
+    drops: () => [],
+    build(b, root) { const p = SPECIES.squall.build(b, root); p.core.visible = true; p.coreDark.visible = false; return p; },
+    scale: 0.4,
+  },
   unlitshade: {
     w: 0.6, h: 1.6, speed: 1.4, chaseSpeed: 3.8, fleeSpeed: 3.8, sink: 0.7, stride: 10, legSwing: 0.7,
     avoidWater: false, hostile: true, hush: true, shadow: true, vigil: true, hp: 16, damage: 4, reach: 1.4, attackEvery: 0.9, weight: 0, cap: 6,
@@ -1550,7 +1609,7 @@ export function villageFolk(v, grown) {
   v.folk = folk; v.folkFor = sig;
   return folk;
 }
-const HOSTILE_KINDS = MOB_KINDS.filter((k) => SPECIES[k].hostile && !SPECIES[k].boss && !SPECIES[k].deep && !SPECIES[k].hush);
+const HOSTILE_KINDS = MOB_KINDS.filter((k) => SPECIES[k].hostile && !SPECIES[k].boss && !SPECIES[k].deep && !SPECIES[k].hush && !SPECIES[k].summoned);
 // (next Cb2) what comes out in the deep: its own creatures, and the gloomlings and spiders that creep down there too
 const DEEP_KINDS = [...MOB_KINDS.filter((k) => SPECIES[k].hostile && !SPECIES[k].boss && SPECIES[k].deep), 'gloomling', 'spider'];
 const SURFACE_KINDS = HOSTILE_KINDS.filter((k) => !SPECIES[k].caveOnly);
@@ -2582,7 +2641,7 @@ export class MobManager {
       return;
     }
     m.lostFor = 0;
-    if (spec.flies) m.flyTo = player.pos.y + 0.9;
+    if (spec.flies) m.flyTo = m.hangY ?? player.pos.y + 0.9; // (F6: the Bellwarden hangs where it hangs)
     if (spec.swims) m.flyTo = player.pos.y + 0.1;
     if (!m.hunting) { m.hunting = true; this.sound?.mob(m.kind, Math.max(0.3, 1 - d / 30)); } // a warning noise
     const toward = Math.atan2(ex, ez);
@@ -2860,6 +2919,8 @@ export class MobManager {
       p.legs[0].rotation.x = s; p.legs[1].rotation.x = -s;
       // ducks waddle on land and bob on water
       p.torso.rotation.z = m.inWater ? Math.sin(m.phase * 0.3) * 0.05 : Math.sin(m.phase) * 0.12 * m.swing;
+    } else if (p.drift) { // ((F6) the Bellwarden's chains and the Squall's wisps: they drift, with no legs)
+      p.arms.forEach((arm, i) => { arm.rotation.x = Math.sin(m.phase * 0.4 + i) * 0.25; arm.rotation.z = Math.cos(m.phase * 0.3 + i * 1.7) * 0.2; });
     } else if (p.arms) {
       // two-legged creatures: legs and arms swing opposite; arms lash out when attacking
       p.legs[0].rotation.x = s; p.legs[1].rotation.x = -s;
@@ -2989,6 +3050,7 @@ export class MobManager {
     if (m.bags) o.bags = m.bags;
     if (m.armoured) o.arm = 1;
     if (m.spec.hostile) o.hp = m.hp;
+    if (m.lit > 0) o.lit = 1; // (F6) the Squall's core
     if (m.hpMax) { o.hpm = m.hpMax; o.lv = m.level ?? 0; if (m.bossName) o.bn = m.bossName; } // (a guardian risen again)
     if (m.altar) o.alt = [m.altar.x, m.altar.y, m.altar.z]; // (the Gloam's crater)
     if (m.angry > 0) o.ang = n(m.angry);
@@ -3016,6 +3078,7 @@ export class MobManager {
     if (!!o.bags !== !!m.bags || !!o.arm !== !!m.armoured) { m.bags = o.bags ?? null; m.armoured = !!o.arm; m.parts.gear?.(m.bags, m.armoured); }
     else if (o.bags) m.bags = o.bags;
     if (o.hp != null) m.hp = o.hp;
+    m.lit = o.lit ? 1 : 0;
     if (o.hpm) { m.hpMax = o.hpm; m.level = o.lv ?? 0; m.dmgMul = 1 + 0.25 * m.level; if (typeof o.bn === 'string') m.bossName = o.bn.slice(0, 60); }
     if (Array.isArray(o.alt) && o.alt.length === 3 && o.alt.every(Number.isFinite)) m.altar = { x: o.alt[0], y: o.alt[1], z: o.alt[2] };
     m.angry = o.ang ?? 0;
@@ -3374,6 +3437,11 @@ export class MobManager {
         this.sound?.place?.('stone');
         return [];
       }
+    }
+    if (m.spec.shielded && !(m.lit > 0)) { // (F6) the Squall: only while its core is lit
+      this.blocked = true; m.angry = 30;
+      this.sound?.place?.('glass');
+      return [];
     }
     if (m.dazed > 0) amount *= 1.5; // (E5) a reeling creature can't guard itself
     m.hp -= amount;

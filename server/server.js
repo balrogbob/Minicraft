@@ -537,6 +537,27 @@ function handle(id, me, m) {
       others(id, { t: 'finale', id, name: me.name, x: Math.round(m.x), y: Math.round(m.y), z: Math.round(m.z), lv: Math.min(8, Math.max(0, m.lv | 0)) });
       break;
     }
+    case 'warden': { // (F6) the Bellwarden or the Squall is beaten: everyone near shares the win
+      if (!me.hello || !['bellwarden', 'squall'].includes(m.kind) || !Number.isFinite(m.x) || !Number.isFinite(m.z)) return;
+      others(id, { t: 'warden', id, name: me.name, kind: m.kind, x: Math.round(m.x), z: Math.round(m.z), lv: Math.min(8, Math.max(0, m.lv | 0)) });
+      break;
+    }
+    case 'bell': { // (F6) a bronze bell rung: everyone hears it (one a second from each player at most)
+      if (!me.hello || ![m.x, m.y, m.z].every(Number.isFinite)) return;
+      const now = Date.now();
+      if (now - (me.bellAt ?? 0) < 1000) return;
+      me.bellAt = now;
+      others(id, { t: 'bell', id, name: me.name, x: Math.round(m.x), y: Math.round(m.y), z: Math.round(m.z) });
+      break;
+    }
+    case 'charm': { // (F6) a weather charm used: the host's game keeps the weather
+      if (!me.hello || id === hostId || !['rain', 'clear'].includes(m.v)) return;
+      const h = players.get(hostId);
+      if (!h?.hello) return;
+      h.ws.send({ t: 'admin', what: 'weather', v: m.v, by: me.name });
+      everyone({ t: 'note', text: `${me.name} turns a weather charm` });
+      break;
+    }
     case 'vigil': { // (R5) the Unlit is beaten at the Landing: everyone there shares the win
       if (!me.hello) return;
       others(id, { t: 'vigil', id, name: me.name, lv: Math.min(8, Math.max(0, m.lv | 0)) });

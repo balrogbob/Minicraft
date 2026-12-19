@@ -2274,6 +2274,20 @@ sees the same guardian at the same strength. The guidebook's **Risen Again** goa
   (4 leather, a slime) make you swim faster, and an **air pump** (4 iron, 2 copper, 2 leather, a pipe) fills your
   air up while you're near it underwater. **Sea lanterns** (2 glass, a pearl) light the deep.
 - New achievement: **Open Sesame**, for opening a temple's or an island's vault.
+- **The Bellwarden.** Open a temple's vault and go back into its hall, and the drowned bell hanging there wakes. Each
+  toll throws you back and squeezes the air out of you; its chains sweep the floor; from half its health it puts out
+  the temple's lanterns one by one. Vents open in the floor: their bubbles let you breathe. Beaten, it leaves its
+  **bell clapper** (with 4 bronze and 2 sticks, a **tidal hammer**, twice as hard on creatures in water, with a
+  shockwave through the water round them) and a **bronze bell**: ring it by hand or with a signal and everyone in
+  the world hears it, and which way it is.
+- **The Squall.** Empty a sky island's vault, and in the next thunderstorm the Squall comes for it. It throws
+  lightning (straight at you, if you're in metal armour) and only while its core is lit, just after a throw, can it be
+  hurt. Its gusts shove you toward the edge, and below a third of its health it splits off little squalls. If the
+  storm ends it goes. Beaten, it leaves its **storm core** (with 4 glass and 4 copper, 4 **stormglass**: power in a
+  thunderstorm, or for a while after lightning strikes near it) and a **weather charm** (use it to call up the rain
+  or clear it, once a day).
+- Both come back a year (24 days) after they're beaten, stronger, and leave more. Playing together, everyone there
+  shares the win. New achievements: **Silence Under the Sea** and **Eye of the Storm**.
 
 ## Inventory and recipes
 
@@ -2840,7 +2854,7 @@ round you and your waypoints. At the table you can copy a chart, bring one up to
 merge several into one, and rename your waypoints. Tap with a chart to add its land and waypoints to your own map,
 so a chart handed to a friend shares them.
 
-☰ → **Guide & achievements** lists 86 achievements for each world (with a pop-up as you earn them) and a short
+☰ → **Guide & achievements** lists 88 achievements for each world (with a pop-up as you earn them) and a short
 guide to how everything works.
 
 ## Recent fixes
@@ -2852,6 +2866,11 @@ guide to how everything works.
 
 ## Version history
 
+- **Two new guardians (F6)**: the Bellwarden, a drowned bell that wakes in a sunken temple once its vault is open
+  (tolls that steal your air, sweeping chains, lanterns put out, bubble vents to breathe at), leaving its clapper for
+  a tidal hammer and a bronze bell everyone hears; and the Squall, which comes for an emptied sky island in a
+  thunderstorm (lightning drawn to metal armour, a core that can be hurt only while lit, gusts, a split), leaving its
+  storm core for stormglass and a weather charm. Both come back a year on, stronger, and are shared fights.
 - **Weather, crops and the coast (F5)**: a barometer and a weathervane that forecast the weather (and signal it);
   frost and hail that hurt tender crops, and fleece covers to keep them; tides on the shore; rock pools with mussels
   and sea glass; hot springs to bathe in; and a cartography table for charts to copy, merge, lock and share.

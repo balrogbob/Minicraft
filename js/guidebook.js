@@ -198,12 +198,16 @@ const CHAPTERS = [
     ['spire', 'First Light', ach('spire'), 'Five shard spires stand round the Landing: your map of the Hush shows them. Set a star mote in a crown in the dim half, and hold the spire for a minute.', [B.STAR_MOTE, 1]],
     ['vigil', 'The Vigil Kept', ach('vigil'), 'Light all five spires, then go back to the Landing in the dim half, and face the Unlit.', [B.COIN, 50]],
   ]],
-  // (F5) the weather and the shore
+  // (F5, F6) the weather, the shore, and the two guardians of sea and sky
   ['coast', 'Wind, Tide and Storm', 15, [
     ['barometer', 'Under Pressure', has(B.BAROMETER), 'Glass, copper and a wire make a barometer: tap it for the half day\'s weather. It gives a signal while rain is coming.', [B.COPPER_INGOT, 3]],
     ['vane', 'Which Way the Wind Blows', has(B.WEATHERVANE), 'Copper and sticks make a weathervane. It points the way tomorrow\'s wind will blow.', [B.STICK, 8]],
     ['mussels', 'From the Rock Pools', has(B.STEAMED_MUSSELS), 'At low tide, rock pools by the shore hold mussels (and sea glass). Steam three in an oven.', [B.BREAD, 3]],
     ['chart', 'Mapmaker', has(B.CHART), 'Make a cartography table, and copy your map onto paper. Hand the chart to a friend, and they can add your map and waypoints to theirs.', [B.PAPER, 6]],
+    ['bellwarden', 'Silence Under the Sea', ach('bellwarden'), 'Open the vault of a sunken temple, and the bell in its hall wakes. Breathe at the bubbling vents in the floor.', [B.COIN, 50]],
+    ['hammer', 'Tidal Hammer', has(B.TIDAL_HAMMER), 'The Bellwarden\'s clapper, bronze and sticks make a hammer that hits twice as hard in the water.', [B.BRONZE_INGOT, 4]],
+    ['squall', 'Eye of the Storm', ach('squall'), 'Empty a sky island\'s vault, and in the next thunderstorm the Squall comes for it. Leave your metal armour at home.', [B.COIN, 50]],
+    ['stormglass', 'Bottled Lightning', has(B.STORMGLASS), 'The Squall\'s storm core, glass and copper make stormglass: power in a thunderstorm, or for a while after lightning strikes near it.', [B.ELECTRUM_WIRE, 8]],
   ]],
 ];
 

@@ -437,6 +437,7 @@ export class World {
         if (def.grows === 'setting') { this.tickMould(x, y, z, id, elapsed); continue; }
         if (def.grows === 'fruit') { this.tickFruit(x, y, z, def, elapsed); continue; }
         if (def.grows === 'steam') { if (Math.random() < elapsed * 0.25) this.onSteam?.(x, y, z); continue; } // (F5) a hot spring (or a bubble vent) steams
+        if (def.grows === 'discharge') { if (Math.random() < elapsed / 180) this.setBlock(x, y, z, def.variantOf); continue; } // (F6) charged stormglass fades
         // (F4) copper shingles weather, a step about every in-game year (out in the rain, a little sooner)
         if (def.grows === 'patina') { if (def.patina && Math.random() < elapsed * (this.raining ? 1.5 : 1) / PATINA_SECONDS) this.setBlock(x, y, z, def.patina); continue; }
         const tired = def.crop || isWheat(id) ? this.soilFactor(x, y - 1, z) : 1;
