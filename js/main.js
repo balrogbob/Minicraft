@@ -249,8 +249,8 @@ function addTorchLight(mat, water = false) {
     // torch light comes in as brightness + 2 x its colour (see TINTS): decoded here, per vertex
     // (and a portable lamp you carry lights what's within HAND_REACH of you: uHand is where it is, and how bright)
     shader.vertexShader = `attribute float torch;\nattribute float sky;\nvarying vec3 vTorchC;\nvarying float vSky;\nvarying vec3 vWorldP;\nuniform vec3 uTints[${TINTS.length}];\n` + GFX_VERT_HEAD + shader.vertexShader
-      .replace('#include <color_vertex>', '#include <color_vertex>\nfloat tintI = floor(torch * 0.5);\nvTorchC = (torch - tintI * 2.0) * uTints[int(tintI)];\n' + GFX_VERT_DECODE + 'vWorldP = (modelMatrix * vec4(position, 1.0)).xyz;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + GFX_VERT_SWAY);
+      .replace('#include <color_vertex>', '#include <color_vertex>\nfloat tintI = floor(torch * 0.5);\nvTorchC = (torch - tintI * 2.0) * uTints[int(tintI)];\n' + GFX_VERT_DECODE)
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWorldP = (gfxModelM * vec4(position, 1.0)).xyz;\n' + GFX_VERT_SWAY); // ((F2) after <batching_vertex>, which it needs)
     // (v40: the bright parts of things that give off light, like a torch's flame or a lamp's glass, glow: brighter
     // than anything lit, by day too, and bright enough to bloom. v45: from the texture's own colour, not the face's
     // shading, so a torch's flame glows the same on all four sides)
@@ -827,7 +827,7 @@ async function startWorld(save, opts = {}) {
   if (!save) await store.clear();
   const seed = save?.seed ?? newSeed();
   world = new World(seed, store, save ? !!save.tall : true); // (v43: new worlds are tall; older saves stay classic)
-  world.cullCamera = camera; // (F1: chunks draw only the sections in this camera's view)
+  world.cullCamera = camera; // (F1: chunks draw only the sections in this camera's view; F2: and only those it can see into)
   world.generator.setVillageLayout(...villageLayoutFor(save));
   world.generator.setBiomeLayout(...biomeLayoutFor(save));
   world.generator.setSeaLayout(!save || save.sea === 1 ? 1 : 0); // (next Ca: the great sea, in worlds made since)

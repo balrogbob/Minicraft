@@ -48,10 +48,12 @@ const { check, done, launch, openGame, settle, sceneStats } = require('./lib');
     return out.filter((yy) => yy > y && yy < top);
   }, { ...spot, top: r.top });
   for (const yy of cuts.slice(0, 6)) {
-    const b = await page.evaluate(() => window.minicraft.world.meshStats().chunkIndices);
+    // (just this chunk's triangles: plants growing elsewhere change the total, and can cancel a cut out)
+    const key = await page.evaluate(({ x, z }) => window.minicraft.world.chunkAt(x, z).key, spot);
+    const b = await page.evaluate((key) => window.minicraft.world.meshStats(key).chunkIndices, key);
     await page.evaluate(({ x, yy, z }) => window.minicraft.world.setBlock(x, yy, z, 0), { ...spot, yy });
     await settle(page);
-    const a = await page.evaluate(() => window.minicraft.world.meshStats().chunkIndices);
+    const a = await page.evaluate((key) => window.minicraft.world.meshStats(key).chunkIndices, key);
     check(`cutting the pillar at y ${yy} (${['top', 'bottom', 'second'][(yy % 16 + 1) % 16]} layer of a section) changes the mesh`, a !== b || yy % 16 === 1, { b, a });
   }
   // the meshes kept up to date edit by edit must match the same land meshed from scratch

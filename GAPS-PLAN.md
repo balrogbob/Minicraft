@@ -147,6 +147,68 @@ that aren't.
 - **Measuring:** the walking hitch on a phone profile (the 20–30 ms spikes in PERFORMANCE.md), and triangles drawn
   on the surface and in caves.
 
+### As built in F2
+
+- **Land in workers.** One or two workers make new chunks: `gen-worker.js` sets up a generator like the game's,
+  with the same seed and the same layout calls replayed, and makes each chunk. They also light it by itself
+  (`light.js`): sunlight down its columns and light from its own lamps, spread as far as they reach inside it. The
+  world then joins the light up across the chunk's borders and the seam between the layers. It compares each pair
+  of cells across them, and spreads on only where one side would brighten the other. That's the same settled light
+  as before: on the same seed, the light in every chunk round the start matched the old lighting exactly. Chunks
+  loaded from storage, or made with no workers, are lit the same two-step way on the main thread. `?syncgen` keeps
+  it all there. No mod adds terrain yet, so there were no mod generator hooks to send.
+- **Chunks in batches.** That's the draw-call work carried over from F1. Every chunk section is a piece of a
+  BatchedMesh, one for solid blocks and one for water, and a whole one is drawn with a single draw call. Before
+  each picture (the view, a shadow, a mirror) each works out which of its pieces are in that camera's view, by
+  their boxes, and sorts them: near first, or far first for water. The pieces go in fixed pages of 512k vertices
+  (64k for water), and a full page means another page, never a copy. A first version grew its buffers instead, and
+  that cost a 300 ms pause in the middle of a walk. Free room in a page is found best-fit, and freed room is joined
+  up again. At view distance 6 the pages hold 2.1M vertices for 1.86M in use: about what the separate meshes took.
+  Vertices stay chunk-local; each piece is moved to its chunk by its own matrix.
+- **Cave culling (item 6).** The mesher works out, for each section, which of its faces see which others through
+  cells that aren't solid. Each picture of the view walks from the camera's section out through faces that join
+  up, never doubling back, and draws only the sections it reaches. The walk takes about 0.2 ms, and is redone when
+  the camera moves into another section, or (at most four times a second) when sections change. It's off with the
+  camera inside a solid block or outside the world, and only the view uses it. Shadows and mirrors see everything.
+- **Tests.** `tests/caves.js` (18 checks):
+  - a worker makes the same land as the main thread, for the surface, the deep and the Hush;
+  - light is settled across chunk borders: no cell anywhere could be brighter from a neighbour;
+  - each view is drawn twice in the same instant, cave culling on and off, and is the same picture to the pixel
+    (on the surface, in a cave, after digging a room there, in the deep);
+  - culling does leave sections out;
+  - after a long flight away and back, every chunk matches a fresh mesh, and the batches hold just the chunks'
+    pieces.
+
+  The core test's edit check now looks at the edited chunk only (plants growing elsewhere could cancel a cut out).
+- **Measured.** Seed 12345, view distance 6, desktop 960×540 (phone 400×225 at 2×).
+
+  The walking hitch: the world's own main-thread work in each frame while flying east at 16 blocks a second, with
+  the CPU slowed 4× like a phone's.
+
+  | | Mean | 95th percentile | Worst | Frames over 16 ms |
+  | --- | --- | --- | --- | --- |
+  | desktop, before | 26.6 ms | 45 ms | 63 ms | 127 of 139 |
+  | desktop, after | 7.7 ms | 15 ms | 19 ms | 3 of 101 |
+  | phone, before | 26.5 ms | 45 ms | 67 ms | 144 of 156 |
+  | phone, after | 7.1 ms | 16 ms | 29 ms | 6 of 112 |
+
+  Draw calls and triangles:
+
+  | View | Draw calls (chunks) | Triangles |
+  | --- | --- | --- |
+  | Surface, looking out | 214 → 54 (148 → 8) | 420k → 354k |
+  | Surface, looking down | 276 → 61 (146 → 7) | 329k → 225k |
+  | In a cave under the surface | 213 → 50 | 339k → 155k |
+  | In a cave in the deep | 114 → 24 | 202k → 86k |
+
+  Frame rates are from software rendering, so only the direction counts. Over three alternating 10-second runs,
+  looking down went from 30–35 fps to 40–47, and the deep cave from 19–22 to 26–30. Looking out went the other
+  way, from 16–18 fps to 14–16, though it draws fewer triangles with far fewer calls. The software renderer's
+  handling of one big batch is the likeliest cause: reading only each piece's position, not its whole matrix, made
+  no difference. A real GPU is what batching is for, so this needs checking on one. **The draw-call target is
+  met**: 24–61 on the desktop and 24–122 on the phone. The phone's high is looking down, with birds and others in
+  view. Chunks take 4–8 calls a picture.
+
 ## F3: Blueprints
 
 - **Making one.** A **blueprint** is crafted from paper, blue dye and a book.
