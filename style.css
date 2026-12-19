@@ -63,7 +63,7 @@ html, body {
 .btn {
   appearance: none; border: 2px solid var(--ui-border); background: var(--ui-bg); color: var(--text);
   font: inherit; font-size: 22px; border-radius: 10px; min-width: 48px; min-height: 48px;
-  padding: 0 12px; cursor: pointer; touch-action: manipulation;
+  padding: 0 12px; cursor: pointer; touch-action: manipulation; overflow-wrap: anywhere;
 }
 .btn:active { background: rgba(255,255,255,0.3); }
 .btn.small { font-size: 20px; min-width: 44px; min-height: 44px; }
@@ -375,10 +375,10 @@ body.cb .recipe .ing.missing { text-decoration: underline wavy; }
 .menu-panel { width: min(420px, 100%); }
 .menu-items { display: flex; flex-direction: column; gap: 10px; padding: 0 14px 14px; overflow: auto; }
 .look-row { display: flex; gap: 8px; }
-.look-row .btn { flex: 1; }
+.look-row .btn { flex: 1; min-width: 0; padding-left: 4px; padding-right: 4px; font-size: clamp(13px, 2.6vw, 20px); }
 #difficulty-about { margin: -4px 0 0; }
-.slider { display: flex; align-items: center; gap: 12px; font-size: 16px; }
-.slider input { flex: 1; height: 36px; }
+.slider { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 16px; }
+.slider input { flex: 1; min-width: 140px; height: 36px; }
 .slider.hidden { display: none; }
 
 #loading { background: #6fa8dc; }
@@ -585,7 +585,7 @@ body.photo.snapping #photo-bar { display: none; }
 @media (max-width: 560px) { #btn-skills .lbl { display: none; } }
 .sk-panel { width: min(640px, 100%); max-height: min(640px, 100%); display: flex; flex-direction: column; }
 #sk-total { flex: 1; font-size: 13px; color: #555; margin-left: 10px; }
-#sk-list { overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; padding: 2px; }
+#sk-list { overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 10px; padding: 2px; }
 .sk { background: rgba(0,0,0,0.05); border-radius: 6px; padding: 8px 10px; }
 .sk-head { display: flex; align-items: center; gap: 8px; }
 .sk-icon { font-size: 22px; }

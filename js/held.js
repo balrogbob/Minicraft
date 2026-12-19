@@ -110,7 +110,7 @@ export function heldMesh(id, atlasTex, iconCanvases) {
 }
 
 // Is this item held like a tool (handle in the fist, pointing up and forward)?
-const toolLike = (id, ITEMS) => !!(ITEMS[id]?.tool || ITEMS[id]?.weapon || /rod|bow|sword|axe|pick|shovel|hoe|shears|wand|spanner|hammer|drill|saw|knife|scoop/i.test(ITEMS[id]?.name ?? ''));
+const toolLike = (id, ITEMS) => !!(ITEMS[id]?.tool || ITEMS[id]?.weapon || /rod|bow|sword|axe|pick|shovel|hoe|shears|wand|spanner|hammer|drill|saw|knife|scoop/i.test(ITEMS[id]?.nameEn ?? ITEMS[id]?.name ?? ''));
 
 // ---------- looks ----------
 

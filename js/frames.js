@@ -212,7 +212,7 @@ export class Frames {
     }
     if (legs) { const m = mat(colourOf(legs)); for (const sd of [-1, 1]) box(0.22, 0.5, 0.26, m, sd * 0.13, 0.5, 0); box(0.5, 0.12, 0.28, m, 0, 0.74, 0); }
     if (boots) { const m = mat(colourOf(boots)); for (const sd of [-1, 1]) box(0.24, 0.16, 0.32, m, sd * 0.13, 0.16, 0.02); }
-    if (shield) { const m = mat(ITEMS[shield]?.name?.includes('Iron') ? 0xb8bcc2 : 0x9a6a3a); box(0.06, 0.5, 0.4, m, -0.5, 1.0, 0.15); }
+    if (shield) { const m = mat((ITEMS[shield]?.nameEn ?? ITEMS[shield]?.name)?.includes('Iron') ? 0xb8bcc2 : 0x9a6a3a); box(0.06, 0.5, 0.4, m, -0.5, 1.0, 0.15); }
     // (F7) clothes over the armour, as a person wears them (the shapes are a person's: see clothes.js), turned to
     // face the same way; a banner in the coat slot hangs behind as a cape
     const cl = new THREE.Group(), byColour = new Map();

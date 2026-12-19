@@ -6,6 +6,7 @@
 // from the beginning. See the README ("Making mods") for the whole API, and mods/example-mod.js for an example.
 import { BLOCKS, ITEMS, RECIPES, itemName, defineBlock } from './blocks.js';
 import { setTilePainter, setItemPainter, MOD_TILE_FIRST } from './textures.js';
+import { t, tr, addStrings } from './i18n.js';
 
 export const MOD_ID_FIRST = 3800, MOD_ID_LAST = 3999; // the ids mods' blocks and items get
 const TILE_LAST = 1023;
@@ -64,8 +65,9 @@ export function thing(x) {
   if (ids[x]) return ids[x].id;
   if (!names) {
     names = new Map();
-    for (const b of BLOCKS) if (b && !b.variantOf && !b.liquid && b.name) names.set(b.name.toLowerCase(), b.id);
-    for (const [id, it] of Object.entries(ITEMS)) if (it?.name && !names.has(it.name.toLowerCase())) names.set(it.name.toLowerCase(), +id);
+    // (by the English name, so a mod works in every language; F8)
+    for (const b of BLOCKS) if (b && !b.variantOf && !b.liquid && b.name) names.set((b.nameEn ?? b.name).toLowerCase(), b.id);
+    for (const [id, it] of Object.entries(ITEMS)) { const n = (it?.nameEn ?? it?.name)?.toLowerCase(); if (n && !names.has(n)) names.set(n, +id); }
   }
   return names.get(x.trim().toLowerCase()) ?? 0;
 }
@@ -145,6 +147,7 @@ function makeApi(mod) {
         drop,
       });
       BLOCKS[id].mod = mod.id;
+      BLOCKS[id].nameEn = name; BLOCKS[id].name = tr(name); // (F8: in the player's language, if the mod gave its strings)
       if (typeof o.onTap === 'function') BLOCKS[id].modTap = o.onTap;
       mod.blocks.push(id); names = null;
       return id;
@@ -153,10 +156,10 @@ function makeApi(mod) {
     addItem(k, o = {}) {
       const kk = key(k), name = clean(o.name ?? k) || kk;
       const id = idFor(kk, 'item', name, o.id);
-      ITEMS[id] = { name, mod: mod.id };
+      ITEMS[id] = { name: tr(name), nameEn: name, mod: mod.id };
       if (Number.isFinite(o.food) && o.food > 0) ITEMS[id].food = Math.min(20, o.food);
       if (Number.isInteger(o.stack) && o.stack >= 1) ITEMS[id].stack = Math.min(64, o.stack);
-      if (o.about) ITEMS[id].about = clean(o.about, 200);
+      if (o.about) ITEMS[id].about = tr(clean(o.about, 200));
       if (typeof o.onUse === 'function') ITEMS[id].modUse = o.onUse;
       iconFor(id, o.icon ?? o.texture ?? o.color);
       mod.items.push(id); names = null;
@@ -182,6 +185,10 @@ function makeApi(mod) {
       const n = clean(name, 24).toLowerCase().replace(/[^a-z0-9_-]/g, '');
       if (n && typeof fn === 'function') { commands.set(`/${n}`, { fn, help: clean(help, 80), mod }); mod.commands.push(`/${n}`); }
     },
+    // (F8) Words in other languages: mc.strings('fr', { 'Glow Stone': 'Pierre lumineuse', 'Healed {0}': 'Soigné {0}' })
+    // (before adding the blocks and items they name); mc.t('Healed {0}', [n]) gives a string in the player's language.
+    strings: (code, table) => addStrings(String(code), table),
+    t: (key, vars) => t.fmt(String(key), vars),
     find: (name) => thing(name) || null, // the id of a block or item, by name or key
     name: (id) => itemName(id),
     toast: (text, secs = 2.5) => game?.toast(clean(text, 300), secs),
@@ -266,7 +273,7 @@ export function emit(ev, ...args) {
 }
 export function modError(mod, err) {
   console.warn(`Mod "${mod?.name}":`, err);
-  if (mod && !mod.warned) { mod.warned = true; game?.toast(`The mod "${mod.name}" ran into a problem: ${clean(err?.message ?? err, 120)}`, 4); }
+  if (mod && !mod.warned) { mod.warned = true; game?.toast(t`The mod "${mod.name}" ran into a problem: ${clean(err?.message ?? err, 120)}`, 4); }
 }
 // "/heal 5": run a mod's command. Returns null when it isn't one.
 export function runCommand(text) {

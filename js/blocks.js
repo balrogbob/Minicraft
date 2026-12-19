@@ -2453,7 +2453,7 @@ RECIPES.push({ out: [MARKET_STALL, 1], in: [[PLANKS, 6], [LOG, 4], [WOOL, 3]], t
 // burning them away; rain puts it out.
 export const FIRE = 1347;
 block(FIRE, { name: 'Fire', sound: 'leaves', tex: T.FIRE, transparent: true, solid: false, shape: 'cross', hardness: 0, light: 13, drop: 0 });
-export const isFlammable = (id) => !!id && (isLeaves(id) || id === LOG || id === PLANKS || /(Wool|Log|Planks|Leaves)$/.test(BLOCKS[id]?.name ?? '')) && !BLOCKS[id]?.station;
+export const isFlammable = (id) => !!id && (isLeaves(id) || id === LOG || id === PLANKS || /(Wool|Log|Planks|Leaves)$/.test(BLOCKS[id]?.nameEn ?? BLOCKS[id]?.name ?? '')) && !BLOCKS[id]?.station;
 
 // ---------- v26 C: more crops ----------
 // Carrots and potatoes are planted as they are; pumpkin seeds grow a vine that sets a pumpkin on the ground

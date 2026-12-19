@@ -371,6 +371,13 @@ These are in the ☰ menu under **Accessibility**, and are kept for every world:
   while you fly (where the same key flies you down).
 - **Guided start**: see below.
 
+### Language
+
+☰ → **Language** picks the language the game is shown in. It starts on **Automatic**, which follows your
+browser's language when the game has it. Changing it reloads the game (your world is saved first). English is the
+only language so far; the game is ready for more (see *Translating the game* below). In multiplayer each player sees
+the server's messages in their own language.
+
 ### Battery saver
 
 ☰ → **Battery saver**: off, on, or auto (on only while the browser says the battery is low and it isn't
@@ -2604,6 +2611,29 @@ with practice.
 - New achievements: **Still Standing** (live through an earthquake), **High Water** (see a river burst its banks after a storm) and **Smoke on the Wind** (live through a wildfire).
 - Playing together, everyone near an earthquake feels it. What the floods and fires do to the land is shared like any other change.
 
+## Translating the game
+
+All the text the game shows is English in the code, and that English is the key to its translation:
+
+- In the code, text is written as a tagged template: ``t`Wearing ${what}` `` (``T`...` `` in `js/main.js`, where `t`
+  is often a local name; ``tn`...` `` in the server). Its key is the text with each `${...}` as `{0}`, `{1}`...
+  (`Wearing {0}`). Names and other plain strings from tables go through `tr('...')`.
+- `js/i18n.js` does the work. In English nothing is loaded and nothing is looked up.
+- `node lang/extract.js` gathers every string (from the code, the data tables and `index.html`) and writes
+  `lang/en.json`. Run it after changing any text and commit the file with the change. `node lang/extract.js --check`
+  says what's missing or no longer used, and `tests/i18n.js` fails if anything is.
+- A translation is `lang/<code>.json`, shaped like `en.json`: `{ "language": "Français", "strings": { "Stone":
+  "Pierre", "Wearing {0}": "Vous portez {0}" } }`. The `{0}`s can move about. Text that changes with a number can
+  give each plural form, chosen by the first number among its values: `"{0} apples": { "one": "{0} apple", "other":
+  "{0} apples" }` (the forms are the language's own: `one`, `few`, `many`, `other`...). A key left out shows in
+  English. Add the language to `LANGS` in `js/i18n.js` and it appears in ☰ → **Language**.
+- `?lang=pseudo` in the address shows a test language: every string the game knows comes out accented, a third
+  longer and in ⟦ ⟧. Anything still plain English hasn't been made translatable, and the extra length shows where
+  longer languages would run out of room.
+- Messages from the server travel as their key and values, and each player's game translates them.
+- Generated names (villages, taverns, isles, rumours) are made of translated parts. Players' own words (names, signs,
+  books, chat) are never translated.
+
 ## Making mods
 
 Mods are small scripts that add blocks, items, recipes and chat commands, and react to what happens in the game.
@@ -2645,6 +2675,8 @@ A mod can instead export `{ name, version, setup(mc) }` to give itself a name an
 | `mc.command(name, fn, help)` | A chat command. `/name` typed in the chat (T) calls `fn(args)`; what it returns is shown. `/help` lists them all |
 | `mc.find(name)`, `mc.name(id)` | An id from a name (`'Stick'`) or a mod key, and back |
 | `mc.toast(text, seconds)` | Show a message |
+| `mc.strings(lang, table)` | Words in another language for your mod's own text: `mc.strings('fr', { 'Glow Stone': 'Pierre lumineuse', 'Healed {0}': 'Soigné {0}' })`. Call it before adding the blocks and items it names. Only the player's language is kept |
+| `mc.t(key, values)` | Your text in the player's language, if `mc.strings` gave it: `mc.t('Healed {0}', [n])` |
 | `mc.log(...)` | Write to the browser's console |
 | `mc.player` | `x`, `y`, `z`; `health` and `hunger` (0–20, can be set); `held` (the id in your hand); `give(thing, n)`, `take(thing, n)`, `count(thing)`, `teleport(x, y, z)` |
 | `mc.world` | `get(x, y, z)` and `set(x, y, z, thing)` (0 or `'air'` clears it); `top(x, z)` (the highest solid block); `spawn(kind, x, y, z)` (`'pig'`, `'deer'`, …); `day`; `hour` (0–24) |
@@ -2903,6 +2935,11 @@ stands (which take your clothes along with your armour, and give them back).
 
 ## Version history
 
+- **Ready for translation (F8)**: every word the game shows (the page, menus, blocks and items, toasts, quests and
+  the tavern, the guidebook, skills, achievements, death messages and captions) now goes through one translation
+  step, with the English listed in `lang/en.json`; a Language setting that follows the browser; the server's
+  messages sent as keys so each player reads them in their own language; and mods can add their own words. English
+  only for now. Also: the skills window fits a phone at the biggest interface size.
 - **Clothes, battery saver and interface size (F7)**: four clothes slots over your armour (hats, coats, legs and
   feet), 24 pieces made at a loom in any dye colour, recoloured there or with the paint roller, the village
   workers' own clothes to buy, and banners worn as capes, seen by everyone and on armour stands; a battery saver
