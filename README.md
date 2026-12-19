@@ -356,6 +356,9 @@ These are in the ☰ menu under **Accessibility**, and are kept for every world:
 
 - **Text size**: Normal, Large or Larger. Windows, tooltips, messages and the words on screen grow; the hotbar
   and the world don't. At the larger sizes, windows switch to one column sooner so nothing runs off the edge.
+- **Interface size**: a slider from 75% to 150% that makes the whole interface smaller or bigger: the hotbar,
+  health and buttons on screen, and every window (together with the text size). The hotbar never grows wider
+  than the screen.
 - **Sound captions**: a line at the right of the screen for each sound worth knowing about: creatures (with what
   they're doing, like *Wolf barks* or *Gloomling snarls*), explosions, thunder, doors, splashes, fuses, alarms,
   fire, chimes and more. An arrow points the way a creature's call came from (↑ is ahead of you). A sound
@@ -367,6 +370,14 @@ These are in the ☰ menu under **Accessibility**, and are kept for every world:
   press it again, through menus too, and a note above the hotbar says it's on. A toggled sneak doesn't apply
   while you fly (where the same key flies you down).
 - **Guided start**: see below.
+
+### Battery saver
+
+☰ → **Battery saver**: off, on, or auto (on only while the browser says the battery is low and it isn't
+charging). While it's on the game runs at up to 30 frames a second (10 while it's paused or a menu is open),
+draws one resolution level smaller, turns off the effects the Low graphics preset turns off (your own settings
+come back when it's off), loads land more gently, and moves creatures out past the fog every other frame. Auto
+graphics and Auto resolution wait while it's on.
 
 ## Getting started
 
@@ -2403,7 +2414,8 @@ Banners and flags carry a design of your own: a dyed cloth with up to six patter
 
 ### The loom
 
-Tap a loom while holding a banner to open it.
+Tap a loom while holding a banner to open it. Tapped holding anything else, it makes clothes (see
+[Clothes](#clothes)).
 
 - Pick a colour from the swatches.
 - **Dye it** recolours the whole cloth. Each pattern button adds that pattern on top, in the chosen colour. Both cost
@@ -2854,7 +2866,7 @@ round you and your waypoints. At the table you can copy a chart, bring one up to
 merge several into one, and rename your waypoints. Tap with a chart to add its land and waypoints to your own map,
 so a chart handed to a friend shares them.
 
-☰ → **Guide & achievements** lists 88 achievements for each world (with a pop-up as you earn them) and a short
+☰ → **Guide & achievements** lists 89 achievements for each world (with a pop-up as you earn them) and a short
 guide to how everything works.
 
 ## Recent fixes
@@ -2864,8 +2876,38 @@ guide to how everything works.
   into trees, and fruit about 10 minutes to come back. Rain, bees and sprinklers still speed them up, but less,
   and nothing grows almost at once any more. A night's sleep grows plants the same as the time it skips.
 
+## Clothes
+
+Four clothes slots sit under the armour slots in 🎒: **hat, coat, legs and feet**. Clothes are only for looks:
+they're drawn over whatever armour you wear, and the armour still counts. Put a piece in its slot, or tap
+holding it to put it on. Others see what you wear, and so do photo mode, the third-person view and armour
+stands (which take your clothes along with your armour, and give them back).
+
+- **Making them.** Tap a loom holding anything but a banner. Pick a colour, then a piece: each takes wool (a
+  flower crown takes three flowers instead) and one dye of the colour, except white, which needs none.
+
+  | Slot | Pieces (wool) |
+  | --- | --- |
+  | Hat | brimmed hat (2), woolly hat (1), hood (2), flower crown (3 flowers), cap (1), top hat (3) |
+  | Coat | long coat (5), short jacket (3), apron (2), cloak (4), waistcoat (2), robe (6) |
+  | Legs | trousers (3), shorts (2), skirt (2), long skirt (3), breeches (2), kilt (2) |
+  | Feet | boots (2), sandals (1), clogs (1), slippers (1), tall boots (3), shoes (1) |
+
+- **Recolouring.** Come to the loom holding a piece and dye it another colour (a dye), or drop a loaded paint
+  roller on it in 🎒 (a coat of paint).
+- **Workers' clothes.** Village workers sell their own: the farmer's straw hat, the cook's chef's hat, the
+  mechanic's goggles, the smith's apron (blacksmiths and smiths), the cleric's robe, the harbourmaster's coat, the
+  guard's tabard (from the blacksmith) and the fisher's boots.
+- **A cape.** A banner in the coat slot hangs down your back as a cape, with its design.
+- Making your first piece earns **Dressed the Part**.
+
 ## Version history
 
+- **Clothes, battery saver and interface size (F7)**: four clothes slots over your armour (hats, coats, legs and
+  feet), 24 pieces made at a loom in any dye colour, recoloured there or with the paint roller, the village
+  workers' own clothes to buy, and banners worn as capes, seen by everyone and on armour stands; a battery saver
+  (30 fps, 10 in menus, a resolution level lower and the Low preset's effects, or auto when the battery runs low);
+  and an interface size slider from 75% to 150%.
 - **Two new guardians (F6)**: the Bellwarden, a drowned bell that wakes in a sunken temple once its vault is open
   (tolls that steal your air, sweeping chains, lanterns put out, bubble vents to breathe at), leaving its clapper for
   a tidal hammer and a bronze bell everyone hears; and the Squall, which comes for an emptied sky island in a

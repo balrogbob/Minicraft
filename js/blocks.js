@@ -4229,6 +4229,16 @@ RECIPES.push(
   { out: [STORMGLASS, 4], in: [[STORM_CORE, 1], [GLASS, 4], [COPPER_INGOT, 4]], table: true },
 );
 
+// ---------- (F7) clothes ----------
+// Hats, coats, legs and feet, worn over armour for looks (see clothes.js). Made at a loom (from wool, and a dye for
+// the colour), or bought from the village workers whose clothes they are.
+export { CLOTHES, CLOTH_STYLES, CLOTH_SLOTS, isClothes, clothSlot } from './clothes.js';
+import { CLOTHES as CLOTHES0, CLOTH_STYLES as STYLES0, CLOTH_SLOTS as SLOTS0 } from './clothes.js';
+STYLES0.forEach((st, i) => {
+  ITEMS[CLOTHES0 + i] = { name: st.name, stack: 1, clothes: st.slot,
+    about: `worn in the ${SLOTS0[st.slot].name.toLowerCase()} slot, over any armour (only for looks). ${st.job ? 'Village workers wear these' : 'Made at a loom'}; recolour it there with a dye, or with a loaded paint roller` };
+});
+
 // ---------- (E8) mods ----------
 // Mods add their own blocks with this (see mods.js): the same description as the game's own blocks use.
 export const EXTRA_BLOCKS = []; // (E8) ids defined after start-up (mods' blocks), which the mesh workers are told about

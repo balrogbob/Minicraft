@@ -56,6 +56,16 @@ async function join(page, name) {
   const won = await b.evaluate(() => window.minicraft.achieved.has('squall'));
   check('a guardian beaten by one player is shared with the other close by', won, won);
 
+  // (F7) what one player wears, the other sees: the clothes and a cape travel with their look
+  await a.evaluate(async () => {
+    const m = window.minicraft, C = await import('./js/clothes.js'), B = await import('./js/blocks.js');
+    m.clothes[0] = { id: C.CLOTHES + 3, count: 1, dye: 9 }; m.clothes[1] = { id: B.BANNER, count: 1, pat: '7b4' };
+    m.refreshLook();
+  });
+  await b.waitForFunction(() => [...window.minicraft.net.remotes.values()].some((r) => r.look?.cape), null, { timeout: 10000 }).catch(() => {});
+  const dressed = await b.evaluate(() => { const r = [...window.minicraft.net.remotes.values()].find((x) => x.look?.cape); return r && { clothes: r.look.clothes, cape: r.look.cape, drawn: !!r.avatar.capeMat }; });
+  check('what one player wears (a flower crown, a cape) the other sees', dressed && JSON.stringify(dressed.clothes) === JSON.stringify([[3, 9], 0, 0, 0]) && dressed.cape === '7b4' && dressed.drawn, dressed);
+
   check('no errors', a.errors.length === 0 && b.errors.length === 0, [...a.errors, ...b.errors]);
   await browser.close();
   done();

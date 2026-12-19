@@ -167,6 +167,7 @@ export class ItemDrops {
       if (typeof s.doc === 'string' && /^[0-9a-f]{16}$/.test(s.doc)) stack.doc = s.doc; // (E2: a book or roll)
       if (typeof s.pat === 'string' && s.pat.length < 64) stack.pat = s.pat; // (E3: a banner's design)
       if (s.paint > 0) stack.paint = Math.floor(s.paint); // (F4: a paint roller's load)
+      if (Number.isInteger(s.dye) && s.dye >= 0 && s.dye < 10) stack.dye = s.dye; // (F7: clothes' colour)
       const it = this.spawn(stack, { x, y, z });
       if (it) it.age = Math.max(0, +age || 0);
     }

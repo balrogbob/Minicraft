@@ -130,7 +130,13 @@ let nextId = 1;
 const clean = (s, n) => String(s ?? '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, n);
 const num = (v, lo, hi) => (Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : null);
 const LOOK_KEYS = ['skin', 'hair', 'shirt', 'trousers'];
-const cleanLook = (l) => Object.fromEntries(LOOK_KEYS.map((k) => [k, Math.max(0, Math.min(31, (l?.[k] | 0)))]));
+// (F7) with the clothes worn: four [style, dye] (or 0), and a banner worn as a cape (each player's game checks them again)
+const cleanLook = (l) => {
+  const look = Object.fromEntries(LOOK_KEYS.map((k) => [k, Math.max(0, Math.min(31, (l?.[k] | 0)))]));
+  if (Array.isArray(l?.clothes)) look.clothes = [0, 1, 2, 3].map((k) => { const e = l.clothes[k]; return Array.isArray(e) ? [Math.max(0, Math.min(63, e[0] | 0)), Math.max(-1, Math.min(9, e[1] | 0))] : 0; });
+  if (typeof l?.cape === 'string' && l.cape.length <= 64) look.cape = l.cape;
+  return look;
+};
 function others(id, msg) { for (const [pid, p] of players) if (pid !== id && p.hello) p.ws.send(msg); }
 function everyone(msg) { for (const p of players.values()) if (p.hello) p.ws.send(msg); }
 // The host is whoever has been here longest: their game runs the clock, the weather, things growing and the

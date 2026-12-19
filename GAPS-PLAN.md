@@ -1,6 +1,6 @@
 # Loose ends: a plan for the ideas we never built
 
-This is a plan. F1 to F6 are built (each has an "As built" note); the rest isn't yet. Over earlier rounds, a number
+This is a plan. F1 to F7 are built (each has an "As built" note); the rest isn't yet. Over earlier rounds, a number
 of ideas were suggested and never picked up. This plan gathers them and sets out stages (F1 to F9) for building
 them, the way E1 to E8 and R1 to R6 were built.
 
@@ -523,6 +523,48 @@ stronger a year (24 days) later, and are shared fights when playing together.
 - **UI scale.** A slider from 75% to 150% that scales the whole HUD and every menu, separate from text size. It
   uses one CSS variable that the existing text-size zoom already uses. Each panel needs checking to make sure it
   still fits on a phone.
+
+### As built in F7
+
+- **Clothes** (`js/clothes.js`): 32 items, ids 3455 to 3486. 24 are made at the loom, six for each slot:
+  - hats: brimmed, woolly, hood, flower crown, cap, top hat;
+  - coats: long coat, short jacket, apron, cloak, waistcoat, robe;
+  - legs: trousers, shorts, skirt, long skirt, breeches, kilt;
+  - feet: boots, sandals, clogs, slippers, tall boots, shoes.
+  - The other 8 are the workers' own, sold in their trades: straw hat, chef's hat, goggles, smith's apron, cleric's
+    robe, harbourmaster's coat, guard's tabard and fisher's boots.
+- **Colour.** A piece's colour is its stack's `dye` (0 to 9), kept through chests, drops, machines and saves; with
+  none it's the piece's own colour. Dyed pieces get an icon in their colour.
+- **The loom.** Tapped without a banner, it makes clothes: wool (flowers for the crown) and a dye, white free. Come
+  holding a piece to recolour it for a dye. A loaded paint roller dropped on a piece dyes it for one coat.
+  "Dressed the Part" is the 89th achievement.
+- **Wearing them.** Four slots (`clothes`, saved with the world) under the armour slots, or tap holding a piece. They
+  only change your look: armour isn't drawn on players anyway, and still counts. A banner in the coat slot is a cape.
+- **Drawn.** Each piece is a set of boxes on the figure's head, body, arms or legs. A cape is the banner's own design
+  on a plane down the back. The first-person sleeve takes the colour of a coat with sleeves.
+  - Your look (`clothes` as [style, dye] and `cape`) goes with `hello` and a new `look` message whenever it changes.
+    The server checks it (`cleanLook`), and each game checks it again before drawing.
+  - Armour stands keep four more entries for clothes (a cape as the banner and its design), draw them, and give them
+    back when broken.
+- **Battery saver** (`settings.battery`: off, on, auto via `navigator.getBattery`). It:
+  - skips frames to 30 fps, and 10 while paused;
+  - drops one level from `RES_LEVELS`;
+  - clamps every graphics setting at the Low preset's (`gfx.set` is wrapped, so settings keep their own values);
+  - lowers the land-loading budget to the phone's;
+  - has `mobs.slowFar` step creatures past the fog every other frame (not pets or guardians);
+  - holds Auto graphics and Auto resolution while on.
+- **Interface size** (`settings.uiScale`, 75 to 150). `--ui-zoom` is now the text size times it, and `uiZoom()`
+  returns that. A new `--hud-zoom` scales the HUD: corner buttons, health and hunger, the hotbar, round buttons,
+  the photo and blueprint bars. It's held down so the hotbar fits the screen's width. Windows go to one column by
+  the size they come to.
+- **Tests.** `tests/style.js` (30 checks):
+  - the items, the loom (making, recolouring, not without wool), the roller;
+  - the slots (the wrong piece refused, tapping to wear), drawing, the look and the sleeve, armour still counting,
+    the cape;
+  - the stand (taking, drawing, giving back, breaking), the save, the trades;
+  - the battery saver (effects, resolution, slow far creatures, 30 and 10 fps, auto, and back off);
+  - the interface size, and on a phone at 150% the inventory, menu and loom fit.
+  - `tests/mp.js` gains a check that another player sees a flower crown and a cape.
 
 ## F8: Translations
 

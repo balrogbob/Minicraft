@@ -109,6 +109,8 @@ import { IRON_SPEAR, CROSSBOW, isSpear } from './blocks.js';
 import { WOLF_TREAT, WHISTLE } from './blocks.js';
 import { DRY_GRASS, DRY_BUSH, DRY_TUFT, RED_SAND, TERRA_COL } from './blocks.js';
 import { cleanPat, patProp, parsePat, makePat, drawBanner, describePat, PATTERNS, MAX_LAYERS } from './heraldry.js';
+import { CLOTHES, CLOTH_STYLES, CLOTH_SLOTS, isClothes, clothSlot, lookClothes } from './clothes.js';
+import { paintCloth } from './textures.js';
 
 // v2 = the 16k x 16k streaming world (player state here, edited chunks in IndexedDB).
 // v1 = the old 128 x 128 world, migrated into the middle of the big world on first launch.
@@ -136,11 +138,13 @@ function writeSave(obj, slot = activeSlot) {
 }
 // Settings live apart from the world so they survive "New world".
 const settings = (() => {
-  const defaults = { farLand: true, fog: true, gfxPreset: 'custom', res: 'auto', shaftStr: 100, sunRays: 100, moonRays: 100, sens: 6, volume: 70, music: 50, viewDistance: 6, perf: false, difficulty: 'worrying', wear: true, favs: [], pins: [], slot: 0, fov: 72, keys: {}, tips: true, doubleTap: true, gfx: {}, captions: false, cbUi: false, textSize: 0, sprintToggle: false, sneakToggle: false, guided: true };
+  const defaults = { farLand: true, fog: true, gfxPreset: 'custom', res: 'auto', shaftStr: 100, sunRays: 100, moonRays: 100, sens: 6, volume: 70, music: 50, viewDistance: 6, perf: false, difficulty: 'worrying', wear: true, favs: [], pins: [], slot: 0, fov: 72, keys: {}, tips: true, doubleTap: true, gfx: {}, captions: false, cbUi: false, textSize: 0, sprintToggle: false, sneakToggle: false, guided: true, battery: 'off', uiScale: 100 };
   let s;
   try { s = { ...defaults, ...JSON.parse(localStorage.getItem(SETTINGS_KEY)) }; } catch { s = { ...defaults }; }
   s.slot = Math.max(0, Math.min(SLOT_COUNT - 1, s.slot | 0));
   s.fov = Math.max(50, Math.min(110, +s.fov || 72));
+  s.uiScale = Math.max(75, Math.min(150, Math.round((+s.uiScale || 100) / 5) * 5)); // (F7)
+  if (!['off', 'on', 'auto'].includes(s.battery)) s.battery = 'off';
   if (!s.keys || typeof s.keys !== 'object') s.keys = {};
   if (!Array.isArray(s.pins)) s.pins = [];
   if (!s.look || typeof s.look !== 'object') s.look = randomLook(); // (v38: how your character looks)
@@ -158,6 +162,18 @@ const settings = (() => {
   return s;
 })();
 activeSlot = settings.slot;
+// (F7) The battery saver: off, on, or auto (on while the browser says the battery is low and not charging). While it's
+// on the game runs at up to 30 fps (10 while paused or in a menu), draws a resolution level smaller, turns off what
+// the Low graphics preset turns off, loads land more gently, and moves creatures out past the fog every other frame.
+const battery = { low: false, frameAt: 0 };
+const saving = () => settings.battery === 'on' || (settings.battery === 'auto' && battery.low);
+function saverSkips(now) {
+  if (!saving()) return false;
+  const gap = paused ? 100 : 1000 / 30;
+  if (now - battery.frameAt < gap - 4) return true; // (a few ms early is fine: frames come every 16.7 or so)
+  battery.frameAt = now;
+  return false;
+}
 function saveSettings() {
   try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch { /* storage unavailable */ }
 }
@@ -177,7 +193,9 @@ const autoRes = { i: 0, cap: 0, capT: 0, timer: 4, fps: [], good: 0 };
 const autoResLevels = () => { const top = Math.min(dpr(), isPhone ? 1 : 1.5); const l = RES_LEVELS.filter((r) => r < top - 0.01); l.push(top); return l; };
 function resetAutoRes() { const l = autoResLevels(); autoRes.i = autoRes.cap = l.length - 1; autoRes.capT = 0; autoRes.fps = []; autoRes.good = 0; autoRes.timer = 4; }
 resetAutoRes();
-const renderRatio = () => settings.res === 'auto' ? autoResLevels()[Math.min(autoRes.i, autoResLevels().length - 1)] : Math.min(+settings.res, Math.max(1, dpr()));
+const fullRatio = () => settings.res === 'auto' ? autoResLevels()[Math.min(autoRes.i, autoResLevels().length - 1)] : Math.min(+settings.res, Math.max(1, dpr()));
+// (F7) the battery saver draws a level smaller
+const renderRatio = () => { const r = fullRatio(); return saving() ? [...RES_LEVELS].reverse().find((l) => l < r - 0.01) ?? r : r; };
 let appliedRatio = 0;
 function applyRes() {
   const r = renderRatio();
@@ -758,6 +776,7 @@ const boostAt = (x, y, z) => ([[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0,
 const armour = [null, null, null, null, null]; // (the fifth is the shield)
 const armourWear = [0, 0, 0, 0, 0];
 const armourEnch = [null, null, null, null, null]; // enchantments on what you're wearing
+const clothes = [null, null, null, null]; // (F7) worn over the armour, for looks: hat, coat, legs, feet (stacks; a banner in the coat slot is a cape)
 const armourPoints = () => armour.reduce((t, id) => t + (id ? ITEMS[id].armour.points : 0), 0);
 // Each point of armour takes 4% off what creatures do to you, up to 80%.
 const armourShare = () => Math.min(0.8, armourPoints() * 0.04);
@@ -914,6 +933,7 @@ async function startWorld(save, opts = {}) {
     armourWear[i] = armour[i] ? Math.max(0, +save?.armourWear?.[i] || 0) : 0;
     armourEnch[i] = armour[i] && Array.isArray(save?.armourEnch?.[i]) ? save.armourEnch[i] : null;
   }
+  loadClothes(save?.clothes); // (F7)
   for (const k of Object.keys(effects)) effects[k] = Math.max(0, +save?.effects?.[k] || 0);
   caneToday = Number.isFinite(save?.caneToday) ? save.caneToday : 0;
   waypoints = Array.isArray(save?.waypoints) ? save.waypoints.filter((w) => w && [w.x, w.y, w.z].every(Number.isFinite)).map((w) => ({ x: w.x, y: w.y, z: w.z, name: String(w.name ?? 'Mark').slice(0, 16) })).slice(0, 12) : [];
@@ -1141,6 +1161,7 @@ function saveGame() {
     armour: [...armour],
     armourWear: [...armourWear],
     armourEnch: [...armourEnch],
+    clothes: clothes.map((c) => c && { ...c }),
     effects: { ...effects },
     caneToday,
     weather: { raining: weather.raining, timer: Math.round(weather.timer), storm: !!weather.storm, plan: weather.planAhead().map(([r, t, st]) => [r, Math.round(t), st]) },
@@ -1207,7 +1228,7 @@ function slotHTML(s) {
     const { c, coats } = rollerLoad(s);
     bar = `<span class="wear" title="${COLORS[c].name}: ${coats} coats"><i style="--w:${Math.round(Math.min(1, coats / ROLLER_MAX) * 100)}%;--wc:rgb(${COLORS[c].rgb.join(',')})"></i></span>`;
   }
-  return `<img src="${s.pat ? bannerIcon(s.pat) : icons[s.id]}" alt=""${s.ench?.length ? ' class="enchanted"' : ''}><span class="count">${s.count > 1 ? s.count : ''}</span>${bar}${s.loaded ? '<span class="loaded" title="Loaded">➶</span>' : ''}`;
+  return `<img src="${s.pat ? bannerIcon(s.pat) : Number.isInteger(s.dye) && isClothes(s.id) ? clothIcon(s.id, s.dye) : icons[s.id]}" alt=""${s.ench?.length ? ' class="enchanted"' : ''}><span class="count">${s.count > 1 ? s.count : ''}</span>${bar}${s.loaded ? '<span class="loaded" title="Loaded">➶</span>' : ''}`;
 }
 
 const hotbarEls = [];
@@ -1627,8 +1648,12 @@ function buildInventoryGrid() {
   for (let i = 9; i < SLOTS; i++) make(i, $('inv-grid'));
   for (let i = 0; i < 9; i++) make(i, $('inv-hotbar'));
   for (let k = 0; k < 5; k++) make(ARMOUR_SLOT + k, $('inv-armour'));
+  for (let k = 0; k < 4; k++) make(CLOTHES_SLOT + k, $('inv-clothes'));
 }
-const ARMOUR_SLOT = 100; // the armour slots count as 100..103 in the inventory panel
+const ARMOUR_SLOT = 100; // the armour slots count as 100..104 in the inventory panel
+const CLOTHES_SLOT = 110; // (F7) and the clothes slots 110..113
+// what's in a slot of the inventory panel, the worn ones included
+const panelStack = (i) => (i >= CLOTHES_SLOT ? clothes[i - CLOTHES_SLOT] : i >= ARMOUR_SLOT ? (armour[i - ARMOUR_SLOT] && { id: armour[i - ARMOUR_SLOT], count: 1, wear: armourWear[i - ARMOUR_SLOT], ench: armourEnch[i - ARMOUR_SLOT] }) : inventory.slots[i]);
 
 // ---------- tooltips ----------
 // In the inventory: the name (and a few details) of the slot under the mouse, or the one you tapped.
@@ -1639,6 +1664,7 @@ function itemTipHTML(s) {
   const bits = [];
   if (s.doc) bits.push(escapeHtml(docTitle(s) || 'Someone\'s work'));
   if (s.id === BANNER) bits.push(escapeHtml(describePat(bannerPat(s), COLOUR_NAMES)));
+  if (isClothes(s.id) && Number.isInteger(s.dye)) bits.push(COLOUR_NAMES[s.dye] ?? '');
   if (def?.about) bits.push(def.about);
   if (foodValue(s.id)) bits.push(`${foodValue(s.id)} food`);
   if (def?.tool) bits.push(`${def.tool.type === 'pick' ? 'pickaxe' : def.tool.type}${def.tool.tier ? `, tier ${def.tool.tier}` : ''}`);
@@ -1656,7 +1682,7 @@ function itemTipHTML(s) {
 function showSlotTip(i) {
   const tip = $('inv-tip');
   tipSlot = i;
-  const s = i < 0 ? null : i >= ARMOUR_SLOT ? (armour[i - ARMOUR_SLOT] && { id: armour[i - ARMOUR_SLOT], count: 1, wear: armourWear[i - ARMOUR_SLOT], ench: armourEnch[i - ARMOUR_SLOT] }) : inventory.slots[i];
+  const s = i < 0 ? null : panelStack(i);
   if (!settings.tips || !s || !invEls[i]) { tip.classList.remove('show'); return; }
   tip.innerHTML = itemTipHTML(s);
   tip.classList.add('show');
@@ -1671,7 +1697,7 @@ function placeTip(tip, el) {
   tip.style.left = Math.max(4, Math.min(window.innerWidth - w - 4, r.left + r.width / 2 - w / 2)) / z + 'px';
   tip.style.top = (r.top - h - 6 < 4 ? r.bottom + 6 : r.top - h - 6) / z + 'px';
 }
-const uiZoom = () => TEXT_SIZES[settings.textSize]?.[1] ?? 1;
+const uiZoom = () => (TEXT_SIZES[settings.textSize]?.[1] ?? 1) * settings.uiScale / 100; // (F7: text size times the interface size)
 let hoverTipEl = null;
 document.addEventListener('mouseover', (e) => {
   const el = e.target.closest?.('[data-tip], #station .slot[data-area]');
@@ -1736,8 +1762,11 @@ function onInvSlot(i) {
   }
   lastInvTap = { i, t: now };
   if (picked < 0) {
-    if (i >= ARMOUR_SLOT ? armour[i - ARMOUR_SLOT] : inventory.slots[i]) picked = i;
+    if (panelStack(i)) picked = i;
   } else if (picked === i) {
+    picked = -1;
+  } else if (i >= CLOTHES_SLOT || picked >= CLOTHES_SLOT) {
+    swapClothes(i, picked); // (F7)
     picked = -1;
   } else if (i >= ARMOUR_SLOT || picked >= ARMOUR_SLOT) {
     // between the backpack and an armour slot: only the right piece goes in each slot
@@ -1797,6 +1826,12 @@ function renderInventory() {
     const el = invEls[ARMOUR_SLOT + k];
     el.innerHTML = armour[k] ? slotHTML({ id: armour[k], count: 1, wear: armourWear[k], ench: armourEnch[k] }) : `<span class="empty-armour">${['⛑', '👕', '👖', '👢', '🛡'][k]}</span>`;
     el.classList.toggle('picked', ARMOUR_SLOT + k === picked);
+  }
+  for (let k = 0; k < 4; k++) {
+    const el = invEls[CLOTHES_SLOT + k];
+    el.innerHTML = clothes[k] ? slotHTML(clothes[k]) : `<span class="empty-armour">${CLOTH_SLOTS[k].icon}</span>`;
+    el.title = clothes[k] ? '' : CLOTH_SLOTS[k].name;
+    el.classList.toggle('picked', CLOTHES_SLOT + k === picked);
   }
   $('armour-total').textContent = armourPoints() ? `blocks ${Math.round(armourShare() * 100)}% of creature damage` : '';
   const hasTable = openedAt === TABLE || nearBlock(TABLE);
@@ -4239,26 +4274,28 @@ mobs.onTraderSpawn = (m) => {
   for (let i = 0; i < 4 && pool.length; i++) m.trades.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
   toast('A wandering trader has turned up nearby', 3000);
 };
+// (F7) the clothes of each trade, which its workers sell
+const jobCloth = (key, coins) => [[COIN, coins], [CLOTHES + CLOTH_STYLES.findIndex((st) => st.key === key), 1]];
 // Villagers each have a trade, and offer three swaps from its list.
 const VILLAGER_TRADES = {
-  farmer: [[[LOG, 8], [BREAD, 4]], [[COBBLE, 24], [CAKE, 1]], [[STICK, 16], [WHEAT, 12]], [[FEATHER, 6], [BUTTER, 2]], [[BERRIES, 10], [COOKIE, 6]], [[COAL, 6], [FLOUR, 6]], [[COIN, 4], [CAKE, 1]], [[COIN, 2], [BREAD, 3]], [[COIN, 2], [CARROT, 4]], [[COIN, 2], [POTATO, 4]], [[COIN, 3], [PUMPKIN_SEEDS, 3]], [[COIN, 3], [GRAPES, 4]], [[COIN, 2], [ONION, 4]], [[COIN, 2], [BEANS, 6]], [[COIN, 2], [TOMATO, 4]], [[COIN, 2], [HERBS, 4]]],
-  smith: [[[COAL, 12], [IRON_INGOT, 3]], [[LOG, 16], [STEEL_INGOT, 1]], [[GOLD_INGOT, 1], [STAINLESS_INGOT, 1]], [[COBBLE, 32], [COPPER_INGOT, 4]], [[LEATHER, 4], [IRON_SHIELD, 1]], [[CRYSTAL_SHARD, 4], [TUNGSTEN_INGOT, 1]], [[COIN, 6], [STEEL_INGOT, 2]], [[COIN, 5], [IRON_INGOT, 4]]],
-  fisher: [[[STICK, 12], [BAKED_FISH, 3]], [[STRING, 4], [WROD, 1]], [[WHEAT, 16], [SALMON, 4]], [[COAL, 8], [BAKED_SALMON, 3]], [[BREAD, 4], [ROD, 1]], [[OLD_BOOT, 2], [LEATHER, 3]], [[COIN, 3], [BAKED_SALMON, 3]]],
-  cleric: [[[GOLD_INGOT, 1], [HEAL_TEA, 2]], [[BERRIES, 8], [NIGHT_TEA, 1]], [[HONEYCOMB, 3], [HASTE_TEA, 1]], [[SILVER_INGOT, 2], [CRYSTAL_SHARD, 4]], [[PAPER, 6], [FIRE_TEA, 1]], [[GLOW_MUSHROOM, 4], [NIGHT_TEA, 1]], [[COIN, 5], [HEAL_TEA, 1]]],
+  farmer: [[[LOG, 8], [BREAD, 4]], [[COBBLE, 24], [CAKE, 1]], [[STICK, 16], [WHEAT, 12]], [[FEATHER, 6], [BUTTER, 2]], [[BERRIES, 10], [COOKIE, 6]], [[COAL, 6], [FLOUR, 6]], [[COIN, 4], [CAKE, 1]], [[COIN, 2], [BREAD, 3]], [[COIN, 2], [CARROT, 4]], [[COIN, 2], [POTATO, 4]], [[COIN, 3], [PUMPKIN_SEEDS, 3]], [[COIN, 3], [GRAPES, 4]], [[COIN, 2], [ONION, 4]], [[COIN, 2], [BEANS, 6]], [[COIN, 2], [TOMATO, 4]], [[COIN, 2], [HERBS, 4]], jobCloth('straw', 3)],
+  smith: [[[COAL, 12], [IRON_INGOT, 3]], [[LOG, 16], [STEEL_INGOT, 1]], [[GOLD_INGOT, 1], [STAINLESS_INGOT, 1]], [[COBBLE, 32], [COPPER_INGOT, 4]], [[LEATHER, 4], [IRON_SHIELD, 1]], [[CRYSTAL_SHARD, 4], [TUNGSTEN_INGOT, 1]], [[COIN, 6], [STEEL_INGOT, 2]], [[COIN, 5], [IRON_INGOT, 4]], jobCloth('smithapron', 4)],
+  fisher: [[[STICK, 12], [BAKED_FISH, 3]], [[STRING, 4], [WROD, 1]], [[WHEAT, 16], [SALMON, 4]], [[COAL, 8], [BAKED_SALMON, 3]], [[BREAD, 4], [ROD, 1]], [[OLD_BOOT, 2], [LEATHER, 3]], [[COIN, 3], [BAKED_SALMON, 3]], jobCloth('fisherboots', 4)],
+  cleric: [[[GOLD_INGOT, 1], [HEAL_TEA, 2]], [[BERRIES, 8], [NIGHT_TEA, 1]], [[HONEYCOMB, 3], [HASTE_TEA, 1]], [[SILVER_INGOT, 2], [CRYSTAL_SHARD, 4]], [[PAPER, 6], [FIRE_TEA, 1]], [[GLOW_MUSHROOM, 4], [NIGHT_TEA, 1]], [[COIN, 5], [HEAL_TEA, 1]], jobCloth('clericrobe', 6)],
   // (v50) the trades of the new villages' workshops and market
   blacksmith: [[[COIN, 6], [metalSword(ironAt), 1]], [[COIN, 5], [metalTool(ironAt, 'pick'), 1]], [[COIN, 4], [metalTool(ironAt, 'axe'), 1]], [[COIN, 2], [metalTool(ironAt, 'shovel'), 1]],
     [[COIN, 5], [armourId(2, 0), 1]], [[COIN, 8], [armourId(2, 1), 1]], [[COIN, 7], [armourId(2, 2), 1]], [[COIN, 4], [armourId(2, 3), 1]], [[COIN, 6], [IRON_SHIELD, 1]],
-    [[COIN, 10], [metalSword(ironAt + 1), 1]], [[COAL, 12], [IRON_INGOT, 3]]],
+    [[COIN, 10], [metalSword(ironAt + 1), 1]], [[COAL, 12], [IRON_INGOT, 3]], jobCloth('smithapron', 4), jobCloth('tabard', 6)],
   railsmith: [[[COIN, 2], [RAIL, 8]], [[IRON_INGOT, 2], [RAIL, 12]], [[COIN, 4], [POWERED_RAIL, 4]], [[COIN, 3], [DETECTOR_RAIL, 2]], [[COIN, 3], [SWITCH_RAIL, 2]],
     [[COIN, 5], [MINECART, 1]], [[COIN, 7], [STORAGE_CART, 1]], [[COIN, 6], [RAIL_STATION, 1]], [[COIN, 4], [ROPE_BRIDGE, 4]], [[COIN, 18], [LOCOMOTIVE, 1]]],
   mechanic: [[[COIN, 3], [kineticId('shaft', 1), 4]], [[COIN, 4], [kineticId('gear', 1), 2]], [[COIN, 5], [kineticId('large', 1), 1]], [[COIN, 4], [GEARBOX, 1]],
-    [[COIN, 4], [DRIVE_BELT, 4]], [[COIN, 5], [SPANNER, 1]], [[COIN, 10], [CRUSHER, 1]], [[COIN, 9], [SAW, 1]], [[COIN, 8], [MILLSTONE, 1]], [[COPPER_INGOT, 6], [kineticId('gear', 1), 2]]],
+    [[COIN, 4], [DRIVE_BELT, 4]], [[COIN, 5], [SPANNER, 1]], [[COIN, 10], [CRUSHER, 1]], [[COIN, 9], [SAW, 1]], [[COIN, 8], [MILLSTONE, 1]], [[COPPER_INGOT, 6], [kineticId('gear', 1), 2]], jobCloth('goggles', 5)],
   cook: [[[COIN, 2], [BAKED_POTATO, 3]], [[COIN, 3], [PUMPKIN_PIE, 1]], [[COIN, 5], [APPLE_PIE, 1]], [[COIN, 4], [FISH_PIE, 1]], [[COIN, 3], [MUSHROOM_STEW, 1]],
-    [[COIN, 3], [FISH_SOUP, 1]], [[COIN, 3], [CHEESE, 2]], [[WHEAT, 12], [BREAD, 4]], [[COIN, 3], [BERRY_JAM, 2]], [[POTATO, 8], [BAKED_POTATO, 6]]],
+    [[COIN, 3], [FISH_SOUP, 1]], [[COIN, 3], [CHEESE, 2]], [[WHEAT, 12], [BREAD, 4]], [[COIN, 3], [BERRY_JAM, 2]], [[POTATO, 8], [BAKED_POTATO, 6]], jobCloth('chef', 3)],
   // (next Ca) on a harbour isle: buys what the sea gives up, sells what you need to sail it (the first two always)
   harbourmaster: [[[PEARL, 1], [COIN, 4]], [[COIN, 6], [BK.SEA_CHART, 1]], [[BK.PEARL_NECKLACE, 1], [COIN, 32]], [[BK.SERPENT_SCALE, 2], [COIN, 7]],
     [[COIN, 3], [BK.SAILCLOTH, 2]], [[COIN, 4], [BK.GRILLED_OYSTER, 4]], [[COIN, 2], [BK.COCONUT, 3]], [[COIN, 5], [BK.PALM_SAPLING, 2]], [[BK.OYSTER, 8], [COIN, 3]],
-    [[COIN, 28], [BK.SAILING_SHIP, 1]], [[COIN, 6], [DIVING_HELMET, 1]], [[COIN, 5], [FLIPPERS, 1]]],
+    [[COIN, 28], [BK.SAILING_SHIP, 1]], [[COIN, 6], [DIVING_HELMET, 1]], [[COIN, 5], [FLIPPERS, 1]], jobCloth('navycoat', 8)],
 };
 const PROFESSION_NAMES = JOB_NAMES;
 // What a villager is called when you look at it: its job, or "Guard", or "Child".
@@ -5260,6 +5297,7 @@ function placeInner() {
   if (held?.id === PORTABLE_LAMP) { switchHandLamp(held); return; }
   if (held?.id === MAGNET_RING) { switchMagnet(held); return; }
   if (held && ITEMS[held.id]?.armour) { wearHeld(); return; }
+  if (held && isClothes(held.id)) { wearHeldClothes(); return; } // (F7)
   if (!target || !held) return;
   if (held.id === ROPE_LADDER) { hangRopeLadder(target); return; }
   if (held.id === ROPE_BRIDGE) { layBridge(target); return; }
@@ -6102,7 +6140,7 @@ $('btn-mp-join').addEventListener('click', () => {
   // (E1) your game's own key: the server knows you by it, so nobody else can take your name there
   if (!/^[0-9a-f]{32}$/.test(settings.mpKey ?? '')) settings.mpKey = [...globalThis.crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
   saveSettings();
-  net.connect(url, settings.mpName || 'Player', settings.look, { key: settings.mpKey, pass: settings.mpPass });
+  net.connect(url, settings.mpName || 'Player', lookNow(), { key: settings.mpKey, pass: settings.mpPass });
 });
 $('btn-mp-leave').addEventListener('click', () => mpLeave());
 $('btn-mp-pvp').addEventListener('click', () => { if (net.mayPvp) net.send({ t: 'pvp', on: !net.pvp }); });
@@ -6495,14 +6533,20 @@ function applyAccess() {
   captions.on = !!settings.captions;
   if (!captions.on) captions.clear();
   document.body.classList.toggle('cb', !!settings.cbUi);
-  document.documentElement.style.setProperty('--ui-zoom', TEXT_SIZES[settings.textSize][1]);
-  for (let i = 1; i < TEXT_SIZES.length; i++) document.body.classList.toggle(`text-${i}`, settings.textSize === i);
+  // (F7) the interface size scales the HUD (--hud-zoom) and, with the text size, the panels and words (--ui-zoom);
+  // the bigger the panels, the sooner they go to one column (the text-N classes, by the size they come to)
+  const z = uiZoom(), step = z >= 1.3 ? 2 : z >= 1.1 ? 1 : 0;
+  document.documentElement.style.setProperty('--ui-zoom', z);
+  fitHud();
+  for (let i = 1; i < TEXT_SIZES.length; i++) document.body.classList.toggle(`text-${i}`, step === i);
   if (controls) {
     controls.toggleSprint = !!settings.sprintToggle; controls.toggleSneak = !!settings.sneakToggle;
     if (!controls.toggleSprint) controls.sprintOn = false;
     if (!controls.toggleSneak) controls.sneakOn = false;
   }
   $('btn-text-size').textContent = `Text size: ${TEXT_SIZES[settings.textSize][0]}`;
+  $('ui-scale').value = settings.uiScale;
+  $('ui-scale-label').textContent = `Interface size: ${settings.uiScale}%`;
   $('btn-captions').textContent = `Sound captions: ${settings.captions ? 'on' : 'off'}`;
   $('btn-cb').textContent = `Colour-blind friendly colours: ${settings.cbUi ? 'on' : 'off'}`;
   $('btn-sprint-mode').textContent = `Sprint key: ${settings.sprintToggle ? 'press to turn on and off' : 'hold'}`;
@@ -6512,6 +6556,13 @@ function applyAccess() {
   renderGuided();
   if (worldReady) { renderHotbar(); if (!$('inventory').classList.contains('hidden')) renderInventory?.(); }
 }
+// (F7) the HUD at the interface size, but never wider than the screen (the hotbar on a phone held upright)
+function fitHud() {
+  const root = document.documentElement, el = $('hotbar-wrap'), want = settings.uiScale / 100;
+  const was = +getComputedStyle(root).getPropertyValue('--hud-zoom') || 1, w = el.getBoundingClientRect().width / was;
+  root.style.setProperty('--hud-zoom', w > 0 ? Math.max(0.5, Math.min(want, (window.innerWidth - 8) / w)) : want);
+}
+window.addEventListener('resize', () => fitHud());
 // what a toggled sprint or sneak is doing, shown above the hotbar
 function renderToggles() {
   const on = [];
@@ -6523,6 +6574,7 @@ function renderToggles() {
 const flipSetting = (k) => () => { settings[k] = !settings[k]; saveSettings(); applyAccess(); };
 for (const [id, k] of [['btn-captions', 'captions'], ['btn-cb', 'cbUi'], ['btn-sprint-mode', 'sprintToggle'], ['btn-sneak-mode', 'sneakToggle'], ['btn-guided', 'guided']]) $(id).addEventListener('click', flipSetting(k));
 $('btn-text-size').addEventListener('click', () => { settings.textSize = (settings.textSize + 1) % TEXT_SIZES.length; saveSettings(); applyAccess(); });
+$('ui-scale').addEventListener('input', (e) => { settings.uiScale = Math.max(75, Math.min(150, +e.target.value || 100)); saveSettings(); applyAccess(); });
 
 // Sound captions: each sound worth knowing about gets a line, with an arrow where we know where it came from.
 // (Your own footsteps, digging and clicks aren't captioned: you know you're making them.)
@@ -6624,7 +6676,7 @@ function updateLookButtons() {
 for (const part of Object.keys(LOOKS)) {
   $(`btn-look-${part}`)?.addEventListener('click', () => {
     settings.look[part] = ((settings.look[part] ?? 0) + 1) % LOOKS[part].length;
-    avatar.setLook(settings.look); viewmodel.setLook(settings.look);
+    refreshLook();
     updateLookButtons(); saveSettings();
   });
 }
@@ -6677,7 +6729,7 @@ $('btn-gfx-preset').addEventListener('click', () => {
 // Auto: watch the frame rate while playing; below 40 fps step down a level (and don't climb back above
 // it), comfortably above 57 for a while step up.
 function tickAutoGfx(dt) {
-  if (settings.gfxPreset !== 'auto' || paused || dead || document.hidden) return;
+  if (settings.gfxPreset !== 'auto' || paused || dead || document.hidden || saving()) return; // (not while the battery saver holds it at 30 fps)
   if (perf.fps) autoGfx.fps.push(perf.fps);
   if ((autoGfx.timer -= dt) > 0) return;
   autoGfx.timer = 5;
@@ -6695,6 +6747,33 @@ function tickAutoGfx(dt) {
   }
 }
 updatePresetLabel();
+// (F7) the battery saver holds the effects at the Low preset's (or under them, if they're lower already); the
+// settings themselves are kept, and come back when it's off
+{
+  const set = gfx.set.bind(gfx), low = GFX_PRESETS.low;
+  gfx.set = (k, v) => set(k, saving() && k in low ? (typeof v === 'number' ? Math.min(v, +low[k] || 0) : v && !!low[k]) : v);
+}
+let savingNow = null;
+function applySaver() {
+  const on = saving();
+  $('btn-battery').textContent = `Battery saver: ${settings.battery}${settings.battery === 'auto' ? ` (${on ? 'on now: the battery is low' : 'off for now'})` : ''}`;
+  $('battery-about').textContent = on ? 'Saving the battery: 30 fps (10 in menus), a lower resolution, and the Low preset\'s effects.' : '';
+  if (on === savingNow) return;
+  savingNow = on;
+  for (const [k, v] of Object.entries(settings.gfx)) gfx.set(k, v);
+  applyRes(); updateResLabel();
+  if (mobs) mobs.slowFar = on;
+  if (worldReady) toast(on ? 'Battery saver on' : 'Battery saver off', 1500);
+}
+$('btn-battery').addEventListener('click', () => {
+  settings.battery = { off: 'on', on: 'auto', auto: 'off' }[settings.battery];
+  saveSettings(); applySaver();
+});
+navigator.getBattery?.().then((b) => {
+  const look = () => { battery.low = !b.charging && b.level <= 0.2; applySaver(); };
+  for (const ev of ['levelchange', 'chargingchange']) b.addEventListener(ev, look);
+  look();
+}).catch(() => { /* (no battery to watch) */ });
 if (settings.gfxPreset === 'auto') applyPreset('auto', true);
 $('torch-shadows').addEventListener('input', (e) => { goCustom(); settings.gfx.torches = +e.target.value; gfx.set('torches', settings.gfx.torches); updateGfxLabels(); saveSettings(); });
 $('torch-shafts').addEventListener('input', (e) => { goCustom(); settings.gfx.shafts = +e.target.value; gfx.set('shafts', settings.gfx.shafts); updateGfxLabels(); saveSettings(); });
@@ -6724,12 +6803,13 @@ $('btn-res').addEventListener('click', () => {
   applyRes(); updateResLabel(); saveSettings();
 });
 updateResLabel();
+applySaver(); // (F7)
 // Auto resolution: every few seconds, below 50 fps draw a level smaller; comfortably above 57 for a while, a level
 // larger again (but not past a level that was too slow until half a minute has gone by)
 const autoResCanDrop = () => settings.res === 'auto' && autoRes.i > 0 && (autoResLevels()[autoRes.i] > RES_FLOOR + 0.01 || settings.gfxPreset !== 'auto' || autoGfx.level === 0);
 const autoResCanRise = () => settings.res === 'auto' && autoRes.i < autoResLevels().length - 1;
 function tickAutoRes(dt) {
-  if (settings.res !== 'auto' || paused || dead || document.hidden) return;
+  if (settings.res !== 'auto' || paused || dead || document.hidden || saving()) return;
   if (perf.fps) autoRes.fps.push(perf.fps);
   if (autoRes.capT > 0 && (autoRes.capT -= dt) <= 0) autoRes.cap = autoResLevels().length - 1;
   if ((autoRes.timer -= dt) > 0) return;
@@ -7790,6 +7870,7 @@ function useRoller(held, target) {
 // Drop a dye on the roller in the inventory: it loads that colour (another colour washes out what was on it).
 function loadRoller(from, to) {
   const dye = inventory.slots[from], roller = inventory.slots[to];
+  if (dye?.id === PAINT_ROLLER && isClothes(roller?.id)) return rollerClothes(dye, roller); // (F7) a loaded roller dropped on clothes
   if (roller?.id !== PAINT_ROLLER || !(dye?.id >= DYE && dye.id < DYE + 10)) return false;
   const c = dye.id - DYE, was = rollerLoad(roller);
   const coats = was.c === c ? was.coats : 0;
@@ -8575,8 +8656,9 @@ function namedBanners() {
 // ---- the loom ----
 let loomStack = null, loomColour = 2;
 function openLoom(held) {
-  if (held?.id !== BANNER) { toast('Tap the loom holding a banner to work on it', 2000); return; }
+  if (held?.id !== BANNER) { openClothesLoom(held); return; } // (F7) without a banner: clothes
   loomStack = held;
+  $('loom-banner').classList.remove('hidden'); $('loom-clothes').classList.add('hidden');
   paused = true; controls.reset(); document.exitPointerLock?.();
   $('loom').classList.remove('hidden');
   $('loom-name').value = parsePat(bannerPat(held)).name;
@@ -8584,14 +8666,14 @@ function openLoom(held) {
 }
 function closeLoom() {
   if (!loomStack) return;
-  loomStack = null;
+  loomStack = null; loomCloth = null;
   $('loom').classList.add('hidden');
   $('loom-name').blur();
   paused = false;
 }
 const loomHas = (c) => creative || inventory.count(DYE + c) > 0;
 function loomSet(pat) {
-  if (!loomStack || inventory.slots.indexOf(loomStack) < 0) { closeLoom(); return; }
+  if (!loomStack || loomStack === LOOM_CLOTHES || inventory.slots.indexOf(loomStack) < 0) { closeLoom(); return; }
   if (pat === '0') delete loomStack.pat; else loomStack.pat = pat;
   inventory.onChange();
   renderLoom();
@@ -8604,6 +8686,7 @@ function loomSpend(c) {
 }
 function renderLoom() {
   if (!loomStack) return;
+  if (loomStack === LOOM_CLOTHES) { renderClothesLoom(); return; }
   const pat = bannerPat(loomStack), { base, layers, name } = parsePat(pat), rgb = COLORS.map((k) => k.rgb);
   const pv = $('loom-preview'), g = pv.getContext('2d');
   g.clearRect(0, 0, pv.width, pv.height);
@@ -11948,17 +12031,21 @@ function recordGain(r) {
 // boots, shield), kept with the item frames (as a string, so it's shared in multiplayer like them).
 function standGear(x, y, z) {
   const v = frames.get(x, y, z);
-  try { const a = typeof v === 'string' && v[0] === 'A' ? JSON.parse(v.slice(1)) : null; if (Array.isArray(a)) return [0, 1, 2, 3, 4].map((i) => a[i] ?? null); } catch { /* (none) */ }
-  return [null, null, null, null, null];
+  try { const a = typeof v === 'string' && v[0] === 'A' ? JSON.parse(v.slice(1)) : null; if (Array.isArray(a)) return [0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => a[i] ?? null); } catch { /* (none) */ }
+  return [null, null, null, null, null, null, null, null, null];
 }
 function useStand(x, y, z) {
   const gear = standGear(x, y, z);
-  if (gear.every((g) => !g) && armour.every((a) => !a)) { toast('Wear some armour, then tap the stand to hang it up', 2000); return; }
+  if (gear.every((g) => !g) && armour.every((a) => !a) && clothes.every((c) => !c)) { toast('Wear some armour or clothes, then tap the stand to hang them up', 2000); return; }
   const mine = armour.map((id, i) => (id ? [id, armourWear[i] ?? 0, armourEnch[i] ?? null] : null));
   for (let i = 0; i < 5; i++) {
     const g = gear[i];
     armour[i] = g?.[0] ?? null; armourWear[i] = g?.[1] ?? 0; armourEnch[i] = g?.[2] ?? null;
   }
+  // (F7) and the clothes: [id, dye] (or [BANNER, design] for a cape)
+  for (let k = 0; k < 4; k++) mine.push(clothes[k] ? [clothes[k].id, clothes[k].id === BANNER ? clothes[k].pat ?? '0' : clothes[k].dye ?? -1] : null);
+  for (let k = 0; k < 4; k++) clothes[k] = standCloth(gear[5 + k], k);
+  refreshLook();
   frames.set(x, y, z, mine.some(Boolean) ? 'A' + JSON.stringify(mine) : 0);
   inventory.onChange();
   sound.pop();
@@ -11967,7 +12054,8 @@ function useStand(x, y, z) {
 function standDrops(x, y, z) {
   const gear = standGear(x, y, z);
   frames.remove(x, y, z);
-  return gear.filter(Boolean).map(([id]) => [id, 1]);
+  for (let k = 0; k < 4; k++) { const c = standCloth(gear[5 + k], k); if (c) inventory.addItem(c); } // (F7: clothes keep their colour)
+  return gear.slice(0, 5).filter(Boolean).map(([id]) => [id, 1]);
 }
 
 // Creative undo: the blocks each tap or break of yours changes are noted (old blocks first), and Ctrl+Z (or the
@@ -12478,6 +12566,7 @@ const perf = { frames: 0, since: 0, fps: 0 };
 let wallDt = 0;
 function frame(now) {
   requestAnimationFrame(frame);
+  if (saverSkips(now)) return; // (F7: the battery saver's frame rate)
   const dt = Math.min((now - last) / 1000, 0.05);
   wallDt = Math.min((now - last) / 1000, 1); // (v48: real time, for Auto graphics and resolution, which watch slow frames)
   last = now;
@@ -12490,7 +12579,7 @@ function frame(now) {
     if (openStationAt && (stationRefresh -= dt) <= 0) { stationRefresh = 0.15; renderStation(); }
   } catch (err) { reportError(err); }
   // (F1) the time each frame may spend loading and meshing land: less on a phone, whose frames have less to spare
-  try { world.update(player.pos.x, player.pos.z, scene, materials, isPhone ? 3 : 6, dt, player.pos.y); } catch (err) { reportError(err); }
+  try { world.update(player.pos.x, player.pos.z, scene, materials, isPhone || saving() ? 3 : 6, dt, player.pos.y); } catch (err) { reportError(err); }
   farLand.hush = inHush(player.pos.x); // (R1: the distant land is the world's; there's none in the Hush)
   farLand.update(player.pos, Math.floor(player.pos.x / CHUNK), Math.floor(player.pos.z / CHUNK), settings.viewDistance);
   gfx.sunDir.copy(sky.sunDir); gfx.clouds = sky.cloudInfo(); gfx.overcast = weather?.overcast ?? 0; gfx.underwater = !!player.eyeInWater;
@@ -14303,3 +14392,168 @@ window.minicraft.wardens = { // (F6) for tests
   wardenSite, templeLamps, wakeBellwarden, wakeSquall, checkWardens, tickWardens, winWarden, wardenWon, netWarden, ventUnder, wearingMetal, useWeatherCharm, ringBronzeBell, chargeStormglass, tidalHit,
   get air() { return air; }, set air(v) { air = v; },
 };
+
+// ---------- (F7) clothes ----------
+// Four slots beside the armour (hat, coat, legs, feet), only for looks: they're drawn over whatever armour you wear,
+// and that still counts. A banner in the coat slot is worn as a cape. Others see them (they travel with your look),
+// and so do photo mode, third person and armour stands. Made at a loom (tapped without a banner), recoloured there or
+// with a loaded paint roller; the village workers sell their own.
+const LOOM_CLOTHES = { clothes: true }; // (what the loom holds while it's making clothes)
+let loomCloth = null; // (the piece of clothing you came to the loom holding, to recolour)
+const fitsCloth = (s, k) => !s || clothSlot(s.id) === k || (k === 1 && s.id === BANNER);
+const cleanDye = (d) => (Number.isInteger(d) && d >= 0 && d < COLORS.length ? d : undefined);
+function clothStack(id, dye, pat) {
+  if (id === BANNER) { const p = cleanPat(pat); return { id, count: 1, ...(p && p !== '0' ? { pat: p } : {}) }; }
+  if (!isClothes(id)) return null;
+  const d = cleanDye(dye);
+  return { id, count: 1, ...(d !== undefined ? { dye: d } : {}) };
+}
+function loadClothes(list) {
+  for (let k = 0; k < 4; k++) {
+    const s = list?.[k];
+    clothes[k] = s && fitsCloth(s, k) ? clothStack(s.id, s.dye, s.pat) : null;
+  }
+  refreshLook();
+}
+// your look with what you're wearing, for your own figure and everyone else's game
+function lookNow() { return { ...settings.look, ...lookClothes(clothes, BANNER) }; }
+function refreshLook() {
+  const look = lookNow();
+  avatar.setLook(look); viewmodel.setLook(look);
+  if (net.live) net.send({ t: 'look', look });
+}
+// an armour stand's entry for a clothes slot ([id, dye] or [BANNER, design]) as a stack
+const standCloth = (g, k) => (Array.isArray(g) && (clothSlot(g[0]) === k || (k === 1 && g[0] === BANNER)) ? clothStack(g[0], g[1], g[1]) : null);
+// between the backpack and a clothes slot (i and j are panel slots, one of them a clothes slot)
+function swapClothes(i, j) {
+  const [k, s] = i >= CLOTHES_SLOT ? [i - CLOTHES_SLOT, j] : [j - CLOTHES_SLOT, i];
+  if (s >= ARMOUR_SLOT) return; // (not between two worn slots)
+  const item = inventory.slots[s];
+  if (!fitsCloth(item, k)) { toast(k === 1 ? 'Only a coat (or a banner, as a cape) goes there' : `Only ${['a hat', '', 'trousers or a skirt', 'boots or shoes'][k]} go${k ? '' : 'es'} there`, 1800); return; }
+  inventory.slots[s] = clothes[k];
+  clothes[k] = item ? { ...item, count: 1 } : null;
+  sound.pop();
+  inventory.onChange();
+  refreshLook();
+}
+// tap holding a piece of clothing to put it on
+function wearHeldClothes() {
+  const held = inventory.held(), k = clothSlot(held.id);
+  inventory.slots[inventory.selected] = clothes[k];
+  clothes[k] = { ...held, count: 1 };
+  inventory.onChange();
+  sound.pop();
+  refreshLook();
+  toast(`Wearing ${itemName(held.id).toLowerCase()}${Number.isInteger(held.dye) ? ` (${COLOUR_NAMES[held.dye].toLowerCase()})` : ''}`, 1500);
+}
+// a dyed piece's icon
+function clothIcon(id, dye) {
+  const cache = (clothIcon.cache ??= new Map()), key = id * 16 + dye;
+  let url = cache.get(key);
+  if (!url) {
+    const small = document.createElement('canvas'); small.width = small.height = 16;
+    paintCloth(small.getContext('2d'), id, dye);
+    const c = document.createElement('canvas'); c.width = c.height = 64;
+    const g = c.getContext('2d'); g.imageSmoothingEnabled = false; g.drawImage(small, 0, 0, 64, 64);
+    url = c.toDataURL();
+    cache.set(key, url);
+  }
+  return url;
+}
+// a loaded roller dropped on a piece of clothing in the inventory dyes it the roller's colour (a coat of paint)
+function rollerClothes(roller, piece) {
+  const { c, coats } = rollerLoad(roller);
+  if (!(roller.paint > 0) || coats <= 0) { toast('Load the roller with a dye first', 1500); return true; }
+  if (piece.dye === c) { toast(`It's ${COLOUR_NAMES[c].toLowerCase()} already`, 1200); return true; }
+  piece.dye = c;
+  if (coats > 1) roller.paint = c * 1000 + coats - 1; else delete roller.paint;
+  sound.place('wool');
+  toast(`${itemName(piece.id)}: ${COLOUR_NAMES[c].toLowerCase()}`, 1400);
+  inventory.onChange();
+  return true;
+}
+// The loom, tapped without a banner: make clothes (wool, or flowers for a crown, and a dye unless it's white), or
+// recolour the piece you're holding (a dye).
+const FLOWER_IDS = BK.FLOWERS.map((f) => f.id);
+const flowerCount = () => FLOWER_IDS.reduce((n, id) => n + inventory.count(id), 0);
+function clothCost(st) {
+  return st.flowers ? `${st.flowers} flowers` : `${st.wool} wool`;
+}
+function canMakeCloth(st, c) {
+  if (creative) return true;
+  if (st.flowers ? flowerCount() < st.flowers : inventory.count(WOOL) < st.wool) return false;
+  return c === 0 || inventory.count(DYE + c) > 0;
+}
+function openClothesLoom(held) {
+  loomStack = LOOM_CLOTHES;
+  loomCloth = held && isClothes(held.id) ? held : null;
+  if (loomCloth && Number.isInteger(loomCloth.dye)) loomColour = loomCloth.dye;
+  paused = true; controls.reset(); document.exitPointerLock?.();
+  $('loom').classList.remove('hidden');
+  $('loom-banner').classList.add('hidden'); $('loom-clothes').classList.remove('hidden');
+  renderClothesLoom();
+}
+function makeCloth(i) {
+  const st = CLOTH_STYLES[i], c = loomColour;
+  if (!canMakeCloth(st, c)) { toast(`You need ${clothCost(st)}${c ? ` and ${COLOUR_NAMES[c].toLowerCase()} dye` : ''}`, 1800); return; }
+  if (!creative) {
+    if (st.flowers) { let n = st.flowers; for (const id of FLOWER_IDS) { const k = Math.min(n, inventory.count(id)); if (k) { inventory.remove(id, k); n -= k; } } }
+    else inventory.remove(WOOL, st.wool);
+    if (c) inventory.remove(DYE + c, 1);
+  }
+  if (inventory.addItem({ id: CLOTHES + i, count: 1, dye: c }) > 0) toast('Inventory full: dropped at your feet');
+  else toast(`Made ${COLOUR_NAMES[c].toLowerCase()} ${st.name.toLowerCase()}`, 1400);
+  sound.place('wool');
+  achieve('tailor');
+  renderClothesLoom();
+}
+function recolourCloth() {
+  const s = loomCloth, c = loomColour;
+  if (!s || inventory.slots.indexOf(s) < 0) { loomCloth = null; renderClothesLoom(); return; }
+  if (s.dye === c) return;
+  if (!creative && !inventory.count(DYE + c)) { toast(`You need ${COLOUR_NAMES[c].toLowerCase()} dye for that`, 1800); return; }
+  if (!creative) inventory.remove(DYE + c, 1);
+  s.dye = c;
+  sound.place('wool');
+  inventory.onChange();
+  renderClothesLoom();
+}
+function renderClothesLoom() {
+  const sw = $('loom-cl-colours');
+  sw.textContent = '';
+  COLORS.forEach((c, i) => {
+    const b = document.createElement('button');
+    const has = creative || !i || inventory.count(DYE + i) > 0;
+    b.className = 'loom-swatch' + (i === loomColour ? ' on' : '') + (has ? '' : ' none');
+    b.style.background = `rgb(${c.rgb.join(',')})`;
+    b.title = b.ariaLabel = `${c.name}${has ? '' : ' (no dye)'}`;
+    b.addEventListener('click', () => { loomColour = i; renderClothesLoom(); });
+    sw.append(b);
+  });
+  const held = $('loom-cl-held');
+  held.textContent = '';
+  if (loomCloth && inventory.slots.indexOf(loomCloth) >= 0) {
+    const b = document.createElement('button');
+    b.className = 'btn small loom-copy';
+    const img = document.createElement('img'); img.src = clothIcon(loomCloth.id, loomColour); img.alt = '';
+    b.append(img, document.createTextNode(` Dye your ${itemName(loomCloth.id).toLowerCase()} ${COLOUR_NAMES[loomColour].toLowerCase()} (a dye)`));
+    b.disabled = loomCloth.dye === loomColour;
+    b.addEventListener('click', recolourCloth);
+    held.append(b);
+  }
+  const box = $('loom-cl-styles');
+  box.textContent = '';
+  CLOTH_STYLES.forEach((st, i) => {
+    if (st.job) return; // (the workers' own clothes are bought from them)
+    const b = document.createElement('button');
+    b.className = 'loom-cloth' + (canMakeCloth(st, loomColour) ? '' : ' none');
+    b.title = b.ariaLabel = `${st.name}: ${clothCost(st)}`;
+    const img = document.createElement('img'); img.src = clothIcon(CLOTHES + i, loomColour); img.alt = '';
+    b.append(img);
+    b.addEventListener('click', () => makeCloth(i));
+    box.append(b);
+  });
+  const have = creative ? 'creative: nothing needed' : `you have ${inventory.count(WOOL)} wool, ${flowerCount()} flowers, ${loomColour ? `${inventory.count(DYE + loomColour)} ${COLOUR_NAMES[loomColour].toLowerCase()} dye` : 'white needs no dye'}`;
+  $('loom-cl-cost').textContent = `(${have})`;
+}
+Object.assign(window.minicraft, { clothes, lookNow, refreshLook, swapClothes, makeCloth, CLOTHES_SLOT, openClothesLoom, standGear, useStand, standDrops, renderInventory, applySaver, battery, saving, uiZoom, renderer, openMenu: () => $('btn-menu').click() });

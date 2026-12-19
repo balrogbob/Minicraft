@@ -77,6 +77,7 @@ export const ACHIEVEMENTS = [
   { id: 'vigil', icon: '✧', name: 'The Vigil Kept', about: 'Light the five shard spires of the Hush, and beat the Unlit at the Landing.' },
   { id: 'bellwarden', icon: '🔔', name: 'Silence Under the Sea', about: 'Open a sunken temple\'s vault, and beat the Bellwarden that wakes.' },
   { id: 'squall', icon: '🌩', name: 'Eye of the Storm', about: 'Beat the Squall that comes for a sky island in a thunderstorm.' },
+  { id: 'tailor', icon: '🧵', name: 'Dressed the Part', about: 'Make a piece of clothing at a loom.' },
   { id: 'author', icon: '✒', name: 'Penned It', about: 'Write a book and sign it.' },
   { id: 'oldways', icon: '◎', name: 'The Old Ways', about: 'Bring three waystone shards back to a waygate.' },
   { id: 'waygate', icon: '🌀', name: 'Stepping Through', about: 'Travel by waygate.' },
