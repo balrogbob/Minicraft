@@ -2383,6 +2383,7 @@ export class MobManager {
       if (ctx.difficulty) this.trySpawnHostile(player, ctx);
     }
     const despawn = w.renderDistance * 16 + 24, now = performance.now();
+    this.frameNo = ((this.frameNo ?? 0) + 1) & 0xffff;
     for (let i = this.mobs.length - 1; i >= 0; i--) {
       const m = this.mobs[i];
       const dx = m.pos.x - player.pos.x, dz = m.pos.z - player.pos.z;
@@ -2407,6 +2408,8 @@ export class MobManager {
         this.mobs.splice(i, 1);
         continue;
       }
+      // (F7) the battery saver: creatures out past the fog (but not pets or guardians) move every other frame
+      if (this.slowFar && m.far && !m.tame && !m.spec.boss && !m.dying && ((this.frameNo + i) & 1)) continue;
       if (m.spec.mote && !ctx.dim && !m.dying && !m.puppet) m.dying = 0.4; // ((R5) star motes fade as the light comes back)
       if (m.dying) {
         // defeated: shrink away

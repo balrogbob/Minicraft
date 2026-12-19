@@ -85,12 +85,13 @@ export function stateOf(s) {
   if (typeof s.doc === 'string' && /^[0-9a-f]{16}$/.test(s.doc)) o.doc = s.doc; // (E2) a written book or music roll
   if (typeof s.pat === 'string' && s.pat.length < 64) o.pat = s.pat; // (E3) a banner's design
   if (s.paint > 0) o.paint = Math.floor(s.paint); // (F4) a paint roller's load
-  return o.wear || o.ench || o.on || o.pack || o.doc || o.pat || o.paint ? o : null;
+  if (Number.isInteger(s.dye) && s.dye >= 0 && s.dye < 10) o.dye = s.dye; // (F7) clothes' colour
+  return o.wear || o.ench || o.on || o.pack || o.doc || o.pat || o.paint || o.dye !== undefined ? o : null;
 }
 // The same, checked over (for loading a save).
 const cleanState = (o) => {
   if (!o || typeof o !== 'object') return {};
-  return stateOf({ wear: +o.wear || 0, ench: Array.isArray(o.ench) ? o.ench.filter((e) => typeof e === 'string') : null, on: o.on === true, pack: Math.floor(+o.pack || 0), doc: o.doc, pat: o.pat, paint: Math.floor(+o.paint || 0) }) ?? {};
+  return stateOf({ wear: +o.wear || 0, ench: Array.isArray(o.ench) ? o.ench.filter((e) => typeof e === 'string') : null, on: o.on === true, pack: Math.floor(+o.pack || 0), doc: o.doc, pat: o.pat, paint: Math.floor(+o.paint || 0), dye: o.dye }) ?? {};
 };
 const idOf = (item) => (typeof item === 'object' ? item?.id ?? 0 : item);
 

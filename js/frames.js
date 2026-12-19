@@ -3,8 +3,9 @@
 // What each frame holds is kept here by position (and saved with the world); the item is drawn as a
 // flat picture in the frame, lit like the blocks around it.
 import * as THREE from 'three';
-import { BLOCKS, ITEMS, FACING_DIRS, isFrame, SHELF, FURN_TABLE, isStand, isMonitor, isLectern, isMusicBox, isBannerBlock, bannerKind, COLORS, WAYGATE } from './blocks.js';
+import { BLOCKS, ITEMS, FACING_DIRS, isFrame, SHELF, FURN_TABLE, isStand, isMonitor, isLectern, isMusicBox, isBannerBlock, bannerKind, COLORS, WAYGATE, BANNER } from './blocks.js';
 import { drawBanner } from './heraldry.js';
+import { clothBoxes, clothColour, clothSlot } from './clothes.js';
 
 // Shelves and tables show one thing standing on top of them.
 export const isDisplay = (id) => id === SHELF || id === FURN_TABLE;
@@ -211,7 +212,34 @@ export class Frames {
     }
     if (legs) { const m = mat(colourOf(legs)); for (const sd of [-1, 1]) box(0.22, 0.5, 0.26, m, sd * 0.13, 0.5, 0); box(0.5, 0.12, 0.28, m, 0, 0.74, 0); }
     if (boots) { const m = mat(colourOf(boots)); for (const sd of [-1, 1]) box(0.24, 0.16, 0.32, m, sd * 0.13, 0.16, 0.02); }
-    if (shield) { const m = mat(ITEMS[shield]?.name?.includes('Iron') ? 0xb8bcc2 : 0x9a6a3a); box(0.06, 0.5, 0.4, m, -0.5, 1.0, 0.15); }
+    if (shield) { const m = mat((ITEMS[shield]?.nameEn ?? ITEMS[shield]?.name)?.includes('Iron') ? 0xb8bcc2 : 0x9a6a3a); box(0.06, 0.5, 0.4, m, -0.5, 1.0, 0.15); }
+    // (F7) clothes over the armour, as a person wears them (the shapes are a person's: see clothes.js), turned to
+    // face the same way; a banner in the coat slot hangs behind as a cape
+    const cl = new THREE.Group(), byColour = new Map();
+    cl.rotation.y = Math.PI; g.add(cl);
+    const at = { body: [0, 0, 0], head: [0, 1.55, 0], armL: [-0.36, 1.38, 0], armR: [0.36, 1.38, 0], legL: [-0.13, 0.76, 0], legR: [0.13, 0.76, 0] };
+    for (let k = 0; k < 4; k++) {
+      const e = gear[5 + k];
+      if (!Array.isArray(e)) continue;
+      if (k === 1 && e[0] === BANNER && typeof e[1] === 'string') {
+        const cv = document.createElement('canvas'); cv.width = 20; cv.height = 40;
+        drawBanner(cv.getContext('2d'), e[1], 20, 40, COLORS.map((c) => c.rgb));
+        const tex = new THREE.CanvasTexture(cv); tex.magFilter = THREE.NearestFilter; tex.colorSpace = THREE.SRGBColorSpace;
+        const m = new THREE.MeshBasicMaterial({ color: 0xffffff, map: tex, side: THREE.DoubleSide }); m.userData.base = new THREE.Color(0xffffff); mats.push(m);
+        const geo = new THREE.PlaneGeometry(0.56, 1.12); geos.push(geo);
+        const cape = new THREE.Mesh(geo, m); cape.position.set(0, 0.86, 0.19); cape.rotation.y = Math.PI; cl.add(cape);
+        continue;
+      }
+      if (clothSlot(e[0]) !== k) continue;
+      for (const [part, size, col, pos] of clothBoxes(e[0], clothColour(e[0], e[1], COLORS))) {
+        let m = byColour.get(col);
+        if (!m) { m = mat(col); byColour.set(col, m); }
+        const geo = shadedBox(...size); geos.push(geo);
+        const b = new THREE.Mesh(geo, m), o = at[part];
+        b.position.set(o[0] + pos[0], o[1] + pos[1], o[2] + pos[2]);
+        cl.add(b);
+      }
+    }
     const [fx, fz] = FACING_DIRS[BLOCKS[id].facing];
     g.position.set(x + 0.5, y, z + 0.5);
     g.rotation.y = Math.atan2(fx, fz);
@@ -220,7 +248,7 @@ export class Frames {
   }
 
   drop(k, p) {
-    if (p.mats) { this.scene.remove(p.mesh); for (const m of p.mats) m.dispose(); for (const geo of p.geos) geo.dispose(); p.tex?.dispose(); p.disc?.material.dispose(); this.panels.delete(k); return; }
+    if (p.mats) { this.scene.remove(p.mesh); for (const m of p.mats) { m.map?.dispose(); m.dispose(); } for (const geo of p.geos) geo.dispose(); p.tex?.dispose(); p.disc?.material.dispose(); this.panels.delete(k); return; }
     this.scene.remove(p.mesh);
     if (!p.top) p.mesh.geometry.dispose(); // (sprites share one geometry)
     p.mesh.material.dispose();

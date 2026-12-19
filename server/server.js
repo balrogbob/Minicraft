@@ -109,7 +109,7 @@ class Socket {
     const n = data.length, head = n < 126 ? Buffer.from([0x80 | op, n]) : n < 65536 ? Buffer.from([0x80 | op, 126, n >> 8, n & 255]) : Buffer.concat([Buffer.from([0x80 | op, 127]), (() => { const b = Buffer.alloc(8); b.writeBigUInt64BE(BigInt(n)); return b; })()]);
     this.sock.write(Buffer.concat([head, data]));
   }
-  send(obj) { this.frame(0x1, Buffer.from(JSON.stringify(obj))); }
+  send(obj) { this.frame(0x1, Buffer.from(JSON.stringify(keyed(obj)))); }
   close(code = 1000) {
     if (this.open) { const b = Buffer.alloc(2); b.writeUInt16BE(code); this.frame(0x8, b); }
     this.sock.end(); this.closed();
@@ -130,7 +130,22 @@ let nextId = 1;
 const clean = (s, n) => String(s ?? '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, n);
 const num = (v, lo, hi) => (Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : null);
 const LOOK_KEYS = ['skin', 'hair', 'shirt', 'trousers'];
-const cleanLook = (l) => Object.fromEntries(LOOK_KEYS.map((k) => [k, Math.max(0, Math.min(31, (l?.[k] | 0)))]));
+// (F7) with the clothes worn: four [style, dye] (or 0), and a banner worn as a cape (each player's game checks them again)
+const cleanLook = (l) => {
+  const look = Object.fromEntries(LOOK_KEYS.map((k) => [k, Math.max(0, Math.min(31, (l?.[k] | 0)))]));
+  if (Array.isArray(l?.clothes)) look.clothes = [0, 1, 2, 3].map((k) => { const e = l.clothes[k]; return Array.isArray(e) ? [Math.max(0, Math.min(63, e[0] | 0)), Math.max(-1, Math.min(9, e[1] | 0))] : 0; });
+  if (typeof l?.cape === 'string' && l.cape.length <= 64) look.cape = l.cape;
+  return look;
+};
+// (F8) Messages for players go as keys, for each player's game to show in its own language: tn`...` gives the English
+// text (a String, so it can be used as one) with `k`, the key (the text with each ${...} as {0}, {1}...), and `v`,
+// the values (another tn`` among them goes as its own key and values). keyed() turns one into { text, k, v }.
+function tn(strings, ...vals) {
+  let text = strings[0], k = strings[0];
+  vals.forEach((x, i) => { text += String(x) + strings[i + 1]; k += `{${i}}${strings[i + 1]}`; });
+  return Object.assign(new String(text), { k, v: vals.map((x) => (x instanceof String && x.k ? { k: x.k, v: x.v } : x)) });
+}
+const keyed = (m) => (m && m.text instanceof String ? { ...m, text: String(m.text), ...(m.text.k ? { k: m.text.k, v: m.text.v } : {}) } : m);
 function others(id, msg) { for (const [pid, p] of players) if (pid !== id && p.hello) p.ws.send(msg); }
 function everyone(msg) { for (const p of players.values()) if (p.hello) p.ws.send(msg); }
 // The host is whoever has been here longest: their game runs the clock, the weather, things growing and the
@@ -220,131 +235,131 @@ function kick(id, p, text, ban = false) {
   setTimeout(() => p.ws.close(1008), 50);
 }
 
-const CONSOLE = { name: 'Server', console: true, state: null, ws: { send: (m) => { if (m.text) console.log(m.text); } } };
+const CONSOLE = { name: 'Server', console: true, state: null, ws: { send: (m) => { if (m.text) console.log(String(m.text)); } } };
 const say = (to, text) => to.ws.send({ t: 'note', text, sys: true });
 const COMMANDS = {
-  help: { help: '/help: what you can do', run: (me) => { for (const c of Object.values(COMMANDS)) if ((!c.op || isOp(me)) && !c.hidden) say(me, c.help); } },
-  who: { help: '/who: who is playing', run: (me) => { const l = [...players].filter(([, p]) => p.hello).map(([id, p]) => `${p.name}${isOp(p) ? ' (op)' : ''}${id === hostId ? ' (host)' : ''}`); say(me, `${l.length} playing: ${l.join(', ') || 'nobody'}`); } },
-  msg: { help: '/msg <name> <words>: say something to one player', run: (me, [who, ...rest]) => {
+  help: { help: tn`/help: what you can do`, run: (me) => { for (const c of Object.values(COMMANDS)) if ((!c.op || isOp(me)) && !c.hidden) say(me, c.help); } },
+  who: { help: tn`/who: who is playing`, run: (me) => { const l = [...players].filter(([, p]) => p.hello).map(([id, p]) => `${p.name}${isOp(p) ? ' (op)' : ''}${id === hostId ? ' (host)' : ''}`); say(me, tn`${l.length} playing: ${l.join(', ') || 'nobody'}`); } },
+  msg: { help: tn`/msg <name> <words>: say something to one player`, run: (me, [who, ...rest]) => {
     const f = find(who ?? ''), text = clean(rest.join(' '), 200);
-    if (!f || !text) return say(me, 'Who to? /msg <name> <words>');
-    if (!me.console && muteOf(me.name)) return say(me, 'You are muted');
-    f[1].ws.send({ t: 'chat', id: 0, name: `${me.name} (to you)`, text }); say(me, `(to ${f[1].name}) ${text}`);
+    if (!f || !text) return say(me, tn`Who to? /msg <name> <words>`);
+    if (!me.console && muteOf(me.name)) return say(me, tn`You are muted`);
+    f[1].ws.send({ t: 'chat', id: 0, name: `${me.name} (to you)`, text }); say(me, tn`(to ${f[1].name}) ${text}`);
   } },
-  me: { help: '/me <action>: "* Alex waves"', run: (me, args) => { const t = clean(args.join(' '), 200); if (t && !muteOf(me.name)) everyone({ t: 'note', text: `* ${me.name} ${t}` }); } },
-  kick: { op: true, help: '/kick <name> [reason]: send a player off', run: (me, [who, ...why]) => {
-    const f = find(who ?? ''); if (!f) return say(me, `Nobody called ${who ?? '?'} is here`);
+  me: { help: tn`/me <action>: "* Alex waves"`, run: (me, args) => { const t = clean(args.join(' '), 200); if (t && !muteOf(me.name)) everyone({ t: 'note', text: `* ${me.name} ${t}` }); } },
+  kick: { op: true, help: tn`/kick <name> [reason]: send a player off`, run: (me, [who, ...why]) => {
+    const f = find(who ?? ''); if (!f) return say(me, tn`Nobody called ${who ?? '?'} is here`);
     const reason = clean(why.join(' '), 120);
-    kick(f[0], f[1], `You were sent off by ${me.name}${reason ? `: ${reason}` : ''}`);
-    everyone({ t: 'note', text: `${f[1].name} was sent off${reason ? `: ${reason}` : ''}` }); adminLog(me.name, `kicked ${f[1].name}${reason ? ` (${reason})` : ''}`);
+    kick(f[0], f[1], tn`You were sent off by ${me.name}${reason ? `: ${reason}` : ''}`);
+    everyone({ t: 'note', text: tn`${f[1].name} was sent off${reason ? `: ${reason}` : ''}` }); adminLog(me.name, `kicked ${f[1].name}${reason ? ` (${reason})` : ''}`);
   } },
-  ban: { op: true, help: '/ban <name> [30m|2h|3d] [reason]: keep a player out (for good, or for a while)', run: (me, [who, ...rest]) => {
-    if (!who) return say(me, '/ban <name> [time] [reason]');
+  ban: { op: true, help: tn`/ban <name> [30m|2h|3d] [reason]: keep a player out (for good, or for a while)`, run: (me, [who, ...rest]) => {
+    if (!who) return say(me, tn`/ban <name> [time] [reason]`);
     const f = find(who), span = rules.parseSpan(rest[0]);
     if (span) rest.shift();
     const reason = clean(rest.join(' '), 120), name = f ? f[1].name : clean(who, 20);
-    if (isOp({ name }) && !me.console) return say(me, 'Operators can\'t be banned (deop them first)');
+    if (isOp({ name }) && !me.console) return say(me, tn`Operators can't be banned (deop them first)`);
     admin.bans = admin.bans.filter((b) => lower(b.name) !== lower(name));
     admin.bans.push({ name, key: f ? f[1].keyHash : admin.keys[lower(name)] ?? '', ip: f ? f[1].ip : '', why: reason, by: me.name, at: Date.now(), until: span ? Date.now() + span : 0 });
     saveAdmin();
     const time = span ? ` for ${rules.spanText(span)}` : '';
-    if (f) kick(f[0], f[1], `You were banned${time} by ${me.name}${reason ? `: ${reason}` : ''}`, true);
-    everyone({ t: 'note', text: `${name} was banned${time}${reason ? `: ${reason}` : ''}` }); if (me.console) say(me, `Banned ${name}${time}`);
+    if (f) kick(f[0], f[1], tn`You were banned${time} by ${me.name}${reason ? `: ${reason}` : ''}`, true);
+    everyone({ t: 'note', text: tn`${name} was banned${time}${reason ? `: ${reason}` : ''}` }); if (me.console) say(me, tn`Banned ${name}${time}`);
     adminLog(me.name, `banned ${name}${time}${reason ? ` (${reason})` : ''}`);
   } },
-  unban: { op: true, help: '/unban <name>', run: (me, [who]) => {
+  unban: { op: true, help: tn`/unban <name>`, run: (me, [who]) => {
     const n = admin.bans.length; admin.bans = admin.bans.filter((b) => lower(b.name) !== lower(who)); saveAdmin();
-    say(me, n === admin.bans.length ? `${who ?? '?'} isn't banned` : `${who} can come back`); if (n !== admin.bans.length) adminLog(me.name, `unbanned ${who}`);
+    say(me, n === admin.bans.length ? tn`${who ?? '?'} isn't banned` : tn`${who} can come back`); if (n !== admin.bans.length) adminLog(me.name, `unbanned ${who}`);
   } },
-  bans: { op: true, help: '/bans: who is banned', run: (me) => { banOf(''); say(me, admin.bans.length ? admin.bans.map((b) => `${b.name}${b.until ? ` (${rules.spanText(b.until - Date.now())} left)` : ''}${b.why ? `: ${b.why}` : ''}`).join('; ') : 'Nobody is banned'); } },
-  mute: { op: true, help: '/mute <name> [30m|2h|3d]: stop a player chatting', run: (me, [who, t]) => {
-    const f = find(who ?? ''), name = f ? f[1].name : clean(who, 20); if (!name) return say(me, '/mute <name> [time]');
+  bans: { op: true, help: tn`/bans: who is banned`, run: (me) => { banOf(''); say(me, admin.bans.length ? admin.bans.map((b) => `${b.name}${b.until ? ` (${rules.spanText(b.until - Date.now())} left)` : ''}${b.why ? `: ${b.why}` : ''}`).join('; ') : tn`Nobody is banned`); } },
+  mute: { op: true, help: tn`/mute <name> [30m|2h|3d]: stop a player chatting`, run: (me, [who, t]) => {
+    const f = find(who ?? ''), name = f ? f[1].name : clean(who, 20); if (!name) return say(me, tn`/mute <name> [time]`);
     const span = rules.parseSpan(t);
     admin.mutes[lower(name)] = span ? Date.now() + span : -1; saveAdmin();
-    if (f) say(f[1], `You were muted${span ? ` for ${rules.spanText(span)}` : ''}`);
-    say(me, `${name} is muted${span ? ` for ${rules.spanText(span)}` : ''}`); adminLog(me.name, `muted ${name}${span ? ` for ${rules.spanText(span)}` : ''}`);
+    if (f) say(f[1], tn`You were muted${span ? tn` for ${rules.spanText(span)}` : ''}`);
+    say(me, tn`${name} is muted${span ? tn` for ${rules.spanText(span)}` : ''}`); adminLog(me.name, `muted ${name}${span ? ` for ${rules.spanText(span)}` : ''}`);
   } },
-  unmute: { op: true, help: '/unmute <name>', run: (me, [who]) => { const f = find(who ?? ''), name = f ? f[1].name : who; delete admin.mutes[lower(name)]; saveAdmin(); if (f) say(f[1], 'You can chat again'); say(me, `${name} can chat again`); adminLog(me.name, `unmuted ${name}`); } },
-  op: { op: true, help: '/op <name>: make a player an operator', run: (me, [who]) => {
-    const f = find(who ?? ''), name = f ? f[1].name : clean(who, 20); if (!name) return say(me, '/op <name>');
+  unmute: { op: true, help: tn`/unmute <name>`, run: (me, [who]) => { const f = find(who ?? ''), name = f ? f[1].name : who; delete admin.mutes[lower(name)]; saveAdmin(); if (f) say(f[1], tn`You can chat again`); say(me, tn`${name} can chat again`); adminLog(me.name, `unmuted ${name}`); } },
+  op: { op: true, help: tn`/op <name>: make a player an operator`, run: (me, [who]) => {
+    const f = find(who ?? ''), name = f ? f[1].name : clean(who, 20); if (!name) return say(me, tn`/op <name>`);
     if (!admin.ops.some((o) => lower(o) === lower(name))) admin.ops.push(name);
-    saveAdmin(); roles(); say(me, `${name} is an operator`); if (f && f[1] !== me) say(f[1], `${me.name} made you an operator: type /help to see what you can do`); adminLog(me.name, `opped ${name}`);
+    saveAdmin(); roles(); say(me, tn`${name} is an operator`); if (f && f[1] !== me) say(f[1], tn`${me.name} made you an operator: type /help to see what you can do`); adminLog(me.name, `opped ${name}`);
   } },
-  deop: { op: true, help: '/deop <name>', run: (me, [who]) => { admin.ops = admin.ops.filter((o) => lower(o) !== lower(who)); saveAdmin(); roles(); say(me, `${who} is no longer an operator`); adminLog(me.name, `deopped ${who}`); } },
-  ops: { op: true, help: '/ops: the operators', run: (me) => say(me, admin.ops.length ? `Operators: ${admin.ops.join(', ')}` : 'No operators yet') },
-  whitelist: { op: true, help: '/whitelist on|off|add <name>|remove <name>|list: only let in the players on a list', run: (me, [what, who]) => {
+  deop: { op: true, help: tn`/deop <name>`, run: (me, [who]) => { admin.ops = admin.ops.filter((o) => lower(o) !== lower(who)); saveAdmin(); roles(); say(me, tn`${who} is no longer an operator`); adminLog(me.name, `deopped ${who}`); } },
+  ops: { op: true, help: tn`/ops: the operators`, run: (me) => say(me, admin.ops.length ? tn`Operators: ${admin.ops.join(', ')}` : tn`No operators yet`) },
+  whitelist: { op: true, help: tn`/whitelist on|off|add <name>|remove <name>|list: only let in the players on a list`, run: (me, [what, who]) => {
     const w = lower(what);
     if (w === 'on' || w === 'off') { admin.whitelist = w === 'on'; if (admin.whitelist) for (const p of players.values()) if (p.hello && !admin.allowed.some((n) => lower(n) === lower(p.name))) admin.allowed.push(p.name); }
     else if (w === 'add' && who) { if (!admin.allowed.some((n) => lower(n) === lower(who))) admin.allowed.push(clean(who, 20)); }
     else if (w === 'remove' && who) admin.allowed = admin.allowed.filter((n) => lower(n) !== lower(who));
     else if (w !== 'list') return say(me, COMMANDS.whitelist.help);
     saveAdmin();
-    say(me, `Whitelist ${admin.whitelist ? 'on' : 'off'}: ${admin.allowed.join(', ') || 'nobody on it'}`);
+    say(me, tn`Whitelist ${admin.whitelist ? tn`on` : tn`off`}: ${admin.allowed.join(', ') || tn`nobody on it`}`);
     if (w !== 'list') adminLog(me.name, `whitelist ${w}${who ? ` ${who}` : ''}`);
   } },
-  tp: { op: true, help: '/tp <name> [to name] or /tp [name] <x> <y> <z>: move a player (you, if no name)', run: (me, args) => {
+  tp: { op: true, help: tn`/tp <name> [to name] or /tp [name] <x> <y> <z>: move a player (you, if no name)`, run: (me, args) => {
     let who = me, to = null;
     const nums = args.filter((a) => /^-?\d+(\.\d+)?$/.test(a)).map(Number), names = args.filter((a) => !/^-?\d+(\.\d+)?$/.test(a));
-    if (nums.length === 3) { if (names[0]) { const f = find(names[0]); if (!f) return say(me, `Nobody called ${names[0]} is here`); who = f[1]; } to = nums; }
-    else if (names.length === 2) { const a = find(names[0]), b = find(names[1]); if (!a || !b) return say(me, 'Who? /tp <name> <to name>'); who = a[1]; to = b[1].state?.p; }
-    else if (names.length === 1) { const b = find(names[0]); if (!b) return say(me, `Nobody called ${names[0]} is here`); to = b[1].state?.p; }
+    if (nums.length === 3) { if (names[0]) { const f = find(names[0]); if (!f) return say(me, tn`Nobody called ${names[0]} is here`); who = f[1]; } to = nums; }
+    else if (names.length === 2) { const a = find(names[0]), b = find(names[1]); if (!a || !b) return say(me, tn`Who? /tp <name> <to name>`); who = a[1]; to = b[1].state?.p; }
+    else if (names.length === 1) { const b = find(names[0]); if (!b) return say(me, tn`Nobody called ${names[0]} is here`); to = b[1].state?.p; }
     else return say(me, COMMANDS.tp.help);
-    if (who.console) return say(me, 'The server has no body to move: name a player');
-    if (!to) return say(me, 'They haven\'t moved yet: try again in a moment');
+    if (who.console) return say(me, tn`The server has no body to move: name a player`);
+    if (!to) return say(me, tn`They haven't moved yet: try again in a moment`);
     const p = [num(to[0], -1e6, 1e6), num(to[1], -128, 400), num(to[2], -1e6, 1e6)];
     who.ws.send({ t: 'tp', p, by: me.name });
     adminLog(me.name, `moved ${who.name} to ${p.map(Math.round).join(' ')}`);
   } },
-  time: { op: true, help: '/time day|noon|dusk|night|midnight|dawn', run: (me, [t]) => {
+  time: { op: true, help: tn`/time day|noon|dusk|night|midnight|dawn`, run: (me, [t]) => {
     const v = { dawn: 0, day: 0.05, morning: 0.1, noon: 0.25, dusk: 0.48, evening: 0.48, night: 0.58, midnight: 0.75 }[lower(t)];
     if (v === undefined) return say(me, COMMANDS.time.help);
     toHost(me, { what: 'time', v }, `set the time to ${lower(t)}`);
   } },
-  weather: { op: true, help: '/weather clear|rain|storm', run: (me, [w]) => {
+  weather: { op: true, help: tn`/weather clear|rain|storm`, run: (me, [w]) => {
     if (!['clear', 'rain', 'storm'].includes(lower(w))) return say(me, COMMANDS.weather.help);
     toHost(me, { what: 'weather', v: lower(w) }, `set the weather to ${lower(w)}`);
   } },
-  pvp: { op: true, help: '/pvp on|off: let players hurt each other', run: (me, [w]) => {
+  pvp: { op: true, help: tn`/pvp on|off: let players hurt each other`, run: (me, [w]) => {
     if (!['on', 'off'].includes(lower(w))) return say(me, COMMANDS.pvp.help);
     setPvp(lower(w) === 'on', me.name);
   } },
-  say: { op: true, help: '/say <words>: speak as the server', run: (me, args) => { const text = clean(args.join(' '), 200); if (text) { everyone({ t: 'chat', id: 0, name: '[Server]', text }); adminLog(me.name, `said: ${text}`); } } },
-  motd: { op: true, help: '/motd <words> (or /motd off): the welcome message', run: (me, args) => {
+  say: { op: true, help: tn`/say <words>: speak as the server`, run: (me, args) => { const text = clean(args.join(' '), 200); if (text) { everyone({ t: 'chat', id: 0, name: '[Server]', text }); adminLog(me.name, `said: ${text}`); } } },
+  motd: { op: true, help: tn`/motd <words> (or /motd off): the welcome message`, run: (me, args) => {
     admin.motd = lower(args[0]) === 'off' ? '' : clean(args.join(' '), 200); saveAdmin();
-    say(me, admin.motd ? `Welcome message: ${admin.motd}` : (args.length ? 'No welcome message now' : 'There\'s no welcome message: /motd <words>'));
+    say(me, admin.motd ? tn`Welcome message: ${admin.motd}` : (args.length ? tn`No welcome message now` : tn`There's no welcome message: /motd <words>`));
     if (args.length) adminLog(me.name, `set the welcome message: ${admin.motd || 'off'}`);
   } },
-  password: { op: true, help: '/password <new> (or /password off): the password to join', run: (me, [pw]) => {
-    if (!pw) return say(me, admin.password ? 'This server has a password (/password off to drop it)' : 'Anyone can join: /password <new> to set one');
+  password: { op: true, help: tn`/password <new> (or /password off): the password to join`, run: (me, [pw]) => {
+    if (!pw) return say(me, admin.password ? tn`This server has a password (/password off to drop it)` : tn`Anyone can join: /password <new> to set one`);
     admin.password = lower(pw) === 'off' ? '' : String(pw).slice(0, 64); saveAdmin();
-    say(me, admin.password ? 'The password is set: everyone joining from now on needs it' : 'Anyone can join now'); adminLog(me.name, admin.password ? 'set the password' : 'removed the password');
+    say(me, admin.password ? tn`The password is set: everyone joining from now on needs it` : tn`Anyone can join now`); adminLog(me.name, admin.password ? 'set the password' : 'removed the password');
   } },
-  protect: { op: true, help: '/protect add <name> <radius> [x z] | remove <name> | allow <name> <player> | disallow <name> <player> | list', run: (me, [what, name, ...rest]) => {
+  protect: { op: true, help: tn`/protect add <name> <radius> [x z] | remove <name> | allow <name> <player> | disallow <name> <player> | list`, run: (me, [what, name, ...rest]) => {
     const w = lower(what), a = admin.areas.find((o) => lower(o.name) === lower(name));
     if (w === 'add') {
       const r = Math.round(+rest[0]), here = rest.length >= 3 ? [+rest[1], 0, +rest[2]] : me.state?.p;
-      if (!name || !(r >= 1 && r <= rules.MAX_RADIUS) || !here || !here.every(Number.isFinite)) return say(me, `/protect add <name> <radius 1-${rules.MAX_RADIUS}>${me.console ? ' <x> <z>' : ' (centred where you stand, or give x z)'}`);
-      if (a) return say(me, `There's already an area called ${a.name}`);
-      if (admin.areas.length >= rules.MAX_AREAS) return say(me, 'That\'s as many areas as there can be');
+      if (!name || !(r >= 1 && r <= rules.MAX_RADIUS) || !here || !here.every(Number.isFinite)) return say(me, tn`/protect add <name> <radius 1-${rules.MAX_RADIUS}>${me.console ? ' <x> <z>' : tn` (centred where you stand, or give x z)`}`);
+      if (a) return say(me, tn`There's already an area called ${a.name}`);
+      if (admin.areas.length >= rules.MAX_AREAS) return say(me, tn`That's as many areas as there can be`);
       admin.areas.push({ name: clean(name, 24), x: Math.round(here[0]), z: Math.round(here[2]), r, allow: [] });
-      say(me, `${name}: protected for ${r} blocks round ${Math.round(here[0])}, ${Math.round(here[2])}`);
-    } else if (w === 'remove') { if (!a) return say(me, `No area called ${name ?? '?'}`); admin.areas = admin.areas.filter((o) => o !== a); say(me, `${a.name} isn't protected now`); }
+      say(me, tn`${name}: protected for ${r} blocks round ${Math.round(here[0])}, ${Math.round(here[2])}`);
+    } else if (w === 'remove') { if (!a) return say(me, tn`No area called ${name ?? '?'}`); admin.areas = admin.areas.filter((o) => o !== a); say(me, tn`${a.name} isn't protected now`); }
     else if (w === 'allow' || w === 'disallow') {
-      if (!a || !rest[0]) return say(me, `/protect ${w} <area> <player>`);
+      if (!a || !rest[0]) return say(me, tn`/protect ${w} <area> <player>`);
       a.allow = (a.allow ?? []).filter((n) => lower(n) !== lower(rest[0]));
       if (w === 'allow') a.allow.push(clean(rest[0], 20));
-      say(me, `${a.name}: ${a.allow.length ? `${a.allow.join(', ')} may build there` : 'only operators may build there'}`);
-    } else if (w === 'list' || !w) { return say(me, admin.areas.length ? admin.areas.map((o) => `${o.name} (${o.r} round ${o.x}, ${o.z}${o.allow?.length ? `; ${o.allow.join(', ')}` : ''})`).join('; ') : 'No protected areas'); }
+      say(me, `${a.name}: ${a.allow.length ? tn`${a.allow.join(', ')} may build there` : tn`only operators may build there`}`);
+    } else if (w === 'list' || !w) { return say(me, admin.areas.length ? admin.areas.map((o) => `${o.name} (${o.r} round ${o.x}, ${o.z}${o.allow?.length ? `; ${o.allow.join(', ')}` : ''})`).join('; ') : tn`No protected areas`); }
     else return say(me, COMMANDS.protect.help);
     saveAdmin(); sendAreas(); adminLog(me.name, `protect ${[what, name, ...rest].join(' ')}`);
   } },
-  forget: { op: true, help: '/forget <name>: free up a name for someone playing from a new device', run: (me, [who]) => { delete admin.keys[lower(who)]; saveAdmin(); say(me, `Anyone can now join as ${who ?? '?'} (and keep the name)`); adminLog(me.name, `released the name ${who}`); } },
-  save: { op: true, help: '/save: save the world now', run: (me) => { dirty = true; saveWorld(); saveAdmin(); say(me, 'Saved'); } },
+  forget: { op: true, help: tn`/forget <name>: free up a name for someone playing from a new device`, run: (me, [who]) => { delete admin.keys[lower(who)]; saveAdmin(); say(me, tn`Anyone can now join as ${who ?? '?'} (and keep the name)`); adminLog(me.name, `released the name ${who}`); } },
+  save: { op: true, help: tn`/save: save the world now`, run: (me) => { dirty = true; saveWorld(); saveAdmin(); say(me, tn`Saved`); } },
 };
 COMMANDS.w = { ...COMMANDS.msg, hidden: true };
 function toHost(me, m, text) {
   const h = players.get(hostId);
-  if (!h?.hello) return say(me, 'Nobody is playing to change it for');
+  if (!h?.hello) return say(me, tn`Nobody is playing to change it for`);
   h.ws.send({ t: 'admin', ...m, by: me.name });
   everyone({ t: 'note', text: `${me.name} ${text}` }); adminLog(me.name, text);
 }
@@ -356,8 +371,8 @@ function setPvp(on, by) {
 function command(me, line) {
   const [word, ...args] = line.replace(/^\//, '').trim().split(/\s+/);
   const c = COMMANDS[lower(word)];
-  if (!c || (c.op && !isOp(me))) { say(me, c ? 'Only operators can do that' : `There's no /${word}: try /help`); return; }
-  try { c.run(me, args); } catch (err) { say(me, `That didn't work (${err.message})`); }
+  if (!c || (c.op && !isOp(me))) { say(me, c ? tn`Only operators can do that` : tn`There's no /${word}: try /help`); return; }
+  try { c.run(me, args); } catch (err) { say(me, tn`That didn't work (${err.message})`); }
 }
 // commands typed into the server's own window, as the server (with or without the /)
 if (process.stdin && !process.env.NO_CONSOLE) {
@@ -401,18 +416,18 @@ function handle(id, me, m) {
       me.ip = me.ws.sock?.remoteAddress ?? '';
       me.keyHash = typeof m.key === 'string' && /^[0-9a-f]{16,64}$/i.test(m.key) ? hashKey(m.key) : '';
       const ban = banOf(me.name, me.keyHash, me.ip);
-      if (ban) return deny(me, 'banned', `You are banned from this server${ban.until ? ` for ${rules.spanText(ban.until - Date.now())} more` : ''}${ban.why ? `: ${ban.why}` : ''}`);
+      if (ban) return deny(me, 'banned', tn`You are banned from this server${ban.until ? tn` for ${rules.spanText(ban.until - Date.now())} more` : ''}${ban.why ? `: ${ban.why}` : ''}`);
       const t = tries.get(me.ip);
-      if (t && t.n >= 5 && Date.now() - t.at < 600e3) return deny(me, 'password', 'Too many wrong passwords: wait ten minutes');
+      if (t && t.n >= 5 && Date.now() - t.at < 600e3) return deny(me, 'password', tn`Too many wrong passwords: wait ten minutes`);
       if (admin.password && String(m.pass ?? '') !== admin.password) {
         tries.set(me.ip, { n: (t && Date.now() - t.at < 600e3 ? t.n : 0) + 1, at: Date.now() });
-        return deny(me, 'password', m.pass ? 'That isn\'t the password' : 'This server needs a password');
+        return deny(me, 'password', m.pass ? tn`That isn't the password` : tn`This server needs a password`);
       }
       tries.delete(me.ip);
       const owner = admin.keys[lower(me.name)];
-      if (owner && owner !== me.keyHash) return deny(me, 'name', `Someone else plays here as ${me.name}: choose another name (or ask an operator to /forget it)`);
-      if (admin.whitelist && !isOp(me) && !admin.allowed.some((n) => lower(n) === lower(me.name))) return deny(me, 'whitelist', 'You aren\'t on this server\'s whitelist');
-      if ([...players.values()].some((p) => p !== me && p.hello && lower(p.name) === lower(me.name))) return deny(me, 'name', `Someone called ${me.name} is already playing`);
+      if (owner && owner !== me.keyHash) return deny(me, 'name', tn`Someone else plays here as ${me.name}: choose another name (or ask an operator to /forget it)`);
+      if (admin.whitelist && !isOp(me) && !admin.allowed.some((n) => lower(n) === lower(me.name))) return deny(me, 'whitelist', tn`You aren't on this server's whitelist`);
+      if ([...players.values()].some((p) => p !== me && p.hello && lower(p.name) === lower(me.name))) return deny(me, 'name', tn`Someone called ${me.name} is already playing`);
       if (!owner && me.keyHash) { admin.keys[lower(me.name)] = me.keyHash; saveAdmin(); }
       me.hello = true;
       const edits = Object.entries(world.edits).map(([k, v]) => { const [x, y, z] = k.split(',').map(Number); return [x, y, z, v]; });
@@ -420,7 +435,7 @@ function handle(id, me, m) {
       me.ws.send({ t: 'welcome', id, host: hostId, pvp: !!world.pvp, clock: world.clock ?? null, kv: world.kv, seed: world.seed, tall: !!world.tall, villages: world.villages === 2 ? 2 : 1, biomes: world.biomes === 2 ? 2 : 0, isles: world.isles === 1 ? 1 : 0, sea: world.sea === 1 ? 1 : 0, deep: world.deep === 1 ? 1 : 0, world: world.id, edits, drops: (cleanDrops(), [...drops.values()]), players: [...players].filter(([pid, p]) => pid !== id && p.hello).map(([pid, p]) => ({ id: pid, name: p.name, look: p.look, state: p.state })) });
       others(id, { t: 'join', id, name: me.name, look: me.look });
       role(id, me); sendAreas(me);
-      if (muteOf(me.name)) say(me, 'You are muted here');
+      if (muteOf(me.name)) say(me, tn`You are muted here`);
       if (admin.motd) say(me, admin.motd);
       console.log(`${me.name} joined (${players.size} playing)`);
       break;
@@ -454,7 +469,7 @@ function handle(id, me, m) {
       const text = clean(m.text, 200);
       if (!text) return;
       if (text.startsWith('/')) { command(me, text); return; }
-      if (muteOf(me.name)) { say(me, 'You are muted'); return; }
+      if (muteOf(me.name)) { say(me, tn`You are muted`); return; }
       console.log(`<${me.name}> ${text}`);
       for (const p of players.values()) if (p.hello) p.ws.send({ t: 'chat', id, name: me.name, text });
       break;
@@ -555,7 +570,7 @@ function handle(id, me, m) {
       const h = players.get(hostId);
       if (!h?.hello) return;
       h.ws.send({ t: 'admin', what: 'weather', v: m.v, by: me.name });
-      everyone({ t: 'note', text: `${me.name} turns a weather charm` });
+      everyone({ t: 'note', text: tn`${me.name} turns a weather charm` });
       break;
     }
     case 'vigil': { // (R5) the Unlit is beaten at the Landing: everyone there shares the win
@@ -582,7 +597,7 @@ function handle(id, me, m) {
     case 'slain': {
       const by = players.get(m.by | 0);
       if (!me.hello || !world.pvp || !by?.hello) return;
-      everyone({ t: 'note', text: `${me.name} was beaten by ${by.name}` });
+      everyone({ t: 'note', text: tn`${me.name} was beaten by ${by.name}` });
       break;
     }
     case 'look': if (me.hello) { me.look = cleanLook(m.look); others(id, { t: 'look', id, look: me.look }); } break;

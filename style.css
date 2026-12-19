@@ -8,6 +8,7 @@
   /* (next D) colours that mean good / bad, and the text size; body.cb swaps in colour-blind friendly ones */
   --good: #a8e890; --bad: #ff9a8a; --good-ring: #5fbf4a; --bad-ink: #a00;
   --ui-zoom: 1;
+  --hud-zoom: 1;
 }
 body.cb { --good: #8ec8ff; --bad: #ffb347; --good-ring: #4a9be8; --bad-ink: #a14d00; }
 
@@ -62,7 +63,7 @@ html, body {
 .btn {
   appearance: none; border: 2px solid var(--ui-border); background: var(--ui-bg); color: var(--text);
   font: inherit; font-size: 22px; border-radius: 10px; min-width: 48px; min-height: 48px;
-  padding: 0 12px; cursor: pointer; touch-action: manipulation;
+  padding: 0 12px; cursor: pointer; touch-action: manipulation; overflow-wrap: anywhere;
 }
 .btn:active { background: rgba(255,255,255,0.3); }
 .btn.small { font-size: 20px; min-width: 44px; min-height: 44px; }
@@ -267,6 +268,7 @@ body.cb .recipe .ing.missing { text-decoration: underline wavy; }
 .armour-row { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
 .armour-label { font-size: 14px; font-weight: 600; }
 #inv-armour { grid-template-columns: repeat(5, var(--slot)); }
+#inv-clothes { grid-template-columns: repeat(4, var(--slot)); }
 #inv-armour .slot:last-child { margin-left: 6px; }
 #armour-total { font-size: 13px; color: #444; }
 .empty-armour { opacity: 0.35; font-size: calc(var(--slot) * 0.45); display: flex; height: 100%; align-items: center; justify-content: center; filter: grayscale(1); }
@@ -364,14 +366,19 @@ body.cb .recipe .ing.missing { text-decoration: underline wavy; }
 .loom-copies { display: flex; flex-direction: column; gap: 6px; }
 .loom-copy { display: flex; align-items: center; gap: 6px; text-align: left; }
 .loom-copy img { width: 24px; height: 24px; image-rendering: pixelated; }
+.loom-body.hidden { display: none; }
+.loom-cloths { grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); }
+.loom-cloth { padding: 2px; border: 2px solid #6b5536; border-radius: 5px; background: #ddd; cursor: pointer; min-height: 44px; }
+.loom-cloth img { width: 100%; height: auto; display: block; image-rendering: pixelated; }
+.loom-cloth.none { opacity: 0.4; }
 @media (max-width: 520px) { .loom-body { flex-direction: column; } .loom-show { width: auto; flex-direction: row; } }
 .menu-panel { width: min(420px, 100%); }
 .menu-items { display: flex; flex-direction: column; gap: 10px; padding: 0 14px 14px; overflow: auto; }
 .look-row { display: flex; gap: 8px; }
-.look-row .btn { flex: 1; }
+.look-row .btn { flex: 1; min-width: 0; padding-left: 4px; padding-right: 4px; font-size: clamp(13px, 2.6vw, 20px); }
 #difficulty-about { margin: -4px 0 0; }
-.slider { display: flex; align-items: center; gap: 12px; font-size: 16px; }
-.slider input { flex: 1; height: 36px; }
+.slider { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 16px; }
+.slider input { flex: 1; min-width: 140px; height: 36px; }
 .slider.hidden { display: none; }
 
 #loading { background: #6fa8dc; }
@@ -578,7 +585,7 @@ body.photo.snapping #photo-bar { display: none; }
 @media (max-width: 560px) { #btn-skills .lbl { display: none; } }
 .sk-panel { width: min(640px, 100%); max-height: min(640px, 100%); display: flex; flex-direction: column; }
 #sk-total { flex: 1; font-size: 13px; color: #555; margin-left: 10px; }
-#sk-list { overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; padding: 2px; }
+#sk-list { overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 10px; padding: 2px; }
 .sk { background: rgba(0,0,0,0.05); border-radius: 6px; padding: 8px 10px; }
 .sk-head { display: flex; align-items: center; gap: 8px; }
 .sk-icon { font-size: 22px; }
@@ -713,6 +720,8 @@ body.photo.snapping #photo-bar { display: none; }
 /* text size: panels and the words on screen grow together (the hotbar and the world don't) */
 .overlay > .panel, #toast, #look-tip, #item-name, #chat-log, #ach-toast, #coords, #left-col, #boss-bar, #captions, #toggles, #skill-pop,
 #inv-tip, #split-menu { zoom: var(--ui-zoom); }
+/* (F7) the interface size: the HUD's buttons, bars and hotbar grow or shrink with it (the panels above take it too) */
+#top-left, #status, #hotbar-wrap, .btn.round, #photo-bar, #bp-bar, #bp-missing { zoom: var(--hud-zoom, 1); }
 /* a bigger text size makes the panels wider, so they switch to one column sooner (as at 760px, times the size) */
 @media (max-width: 912px), (max-height: 624px) {
   body.text-1 .panel-body, body.text-2 .panel-body { flex-direction: column; }

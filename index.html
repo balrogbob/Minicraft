@@ -100,12 +100,13 @@
             <div class="slot-grid" id="inv-grid"></div>
             <div class="slot-grid hotbar-row" id="inv-hotbar"></div>
             <div class="armour-row"><span class="armour-label">Armour &amp; shield</span><div class="slot-grid" id="inv-armour"></div><span id="armour-total"></span></div>
+            <div class="armour-row"><span class="armour-label">Clothes</span><div class="slot-grid" id="inv-clothes"></div></div>
             <ul class="hint inv-help">
               <li>Tap a slot, then tap another to move or swap.</li>
               <li>Double-tap to gather the same things into one stack.</li>
               <li>Shift-click (or press and hold) to move a stack between hotbar and backpack.</li>
               <li>Right-click (or two-finger tap) a stack to split it.</li>
-              <li>Put armour in the armour slots to wear it.</li>
+              <li>Put armour in the armour slots to wear it, and clothes over it in the clothes slots (they're for looks).</li>
             </ul>
             <p class="hint"><button class="btn small" id="btn-sort">Sort backpack</button> <button class="btn small" id="btn-quick-stack" title="Put backpack things into chests nearby that already hold the same thing">Quick-stack to chests</button></p>
             <div id="chest-search-wrap"><input type="search" id="chest-search" placeholder="🔎 Find in chests nearby…" autocomplete="off" /><div id="chest-results"></div></div>
@@ -275,7 +276,7 @@
     <div id="loom" class="overlay hidden">
       <div class="panel loom-panel" role="dialog" aria-labelledby="loom-head">
         <div class="panel-head"><h2 id="loom-head">Loom</h2><button class="btn small" id="btn-close-loom" aria-label="Close">✕</button></div>
-        <div class="loom-body">
+        <div class="loom-body" id="loom-banner">
           <div class="loom-show">
             <canvas id="loom-preview" width="80" height="160" aria-hidden="true"></canvas>
             <div id="loom-about" class="loom-about" aria-live="polite"></div>
@@ -291,6 +292,16 @@
             </div>
             <input id="loom-name" type="text" maxlength="20" spellcheck="false" placeholder="Name it (named banners show on the map)" aria-label="Name">
             <div id="loom-copy" class="loom-copies"></div>
+          </div>
+        </div>
+        <div class="loom-body hidden" id="loom-clothes">
+          <div class="loom-side">
+            <div class="loom-label">Colour</div>
+            <div id="loom-cl-colours" class="loom-swatches"></div>
+            <div id="loom-cl-held" class="loom-copies"></div>
+            <div class="loom-label">Make clothes <small id="loom-cl-cost"></small></div>
+            <div id="loom-cl-styles" class="loom-patterns loom-cloths"></div>
+            <p class="hint">Wool for each piece (flowers for a crown) and a dye for its colour; white needs no dye. Wear them in the clothes slots, beside your armour: a banner there is a cape.</p>
           </div>
         </div>
       </div>
@@ -352,8 +363,10 @@
           <label class="slider">Music <input type="range" id="music" min="0" max="100" step="5" value="50" /></label>
           <button class="btn wide" id="btn-break">Touch breaking: double-tap &amp; hold</button>
           <button class="btn wide" id="btn-tips">Tooltips: on</button>
+          <button class="btn wide" id="btn-lang">Language: Automatic</button>
           <p class="hint"><b>Accessibility</b></p>
           <button class="btn wide" id="btn-text-size">Text size: Normal</button>
+          <label class="slider"><span id="ui-scale-label">Interface size: 100%</span> <input type="range" id="ui-scale" min="75" max="150" step="5" value="100" /></label>
           <button class="btn wide" id="btn-captions">Sound captions: off</button>
           <button class="btn wide" id="btn-cb">Colour-blind friendly colours: off</button>
           <button class="btn wide" id="btn-sprint-mode">Sprint key: hold</button>
@@ -369,6 +382,8 @@
           <p class="hint"><b>Fancy graphics</b> — for strong computers; turn off any that make the game slow.</p>
           <button class="btn wide" id="btn-gfx-preset">Graphics preset: Custom</button>
           <button class="btn wide" id="btn-res">Resolution: Auto</button>
+          <button class="btn wide" id="btn-battery">Battery saver: off</button>
+          <p class="hint" id="battery-about"></p>
           <button class="btn wide" id="btn-gfx-shadows">Sun shadows: off</button>
           <button class="btn wide" id="btn-gfx-traced">Traced lighting: off</button>
           <button class="btn wide" id="btn-gfx-pathtrace">Path tracing (WebGPU): off</button>

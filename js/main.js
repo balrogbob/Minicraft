@@ -109,6 +109,34 @@ import { IRON_SPEAR, CROSSBOW, isSpear } from './blocks.js';
 import { WOLF_TREAT, WHISTLE } from './blocks.js';
 import { DRY_GRASS, DRY_BUSH, DRY_TUFT, RED_SAND, TERRA_COL } from './blocks.js';
 import { cleanPat, patProp, parsePat, makePat, drawBanner, describePat, PATTERNS, MAX_LAYERS } from './heraldry.js';
+import { CLOTHES, CLOTH_STYLES, CLOTH_SLOTS, isClothes, clothSlot, lookClothes } from './clothes.js';
+import { paintCloth } from './textures.js';
+import { t as T, tr, translating, translatePage, lang as gameLang, LANGS } from './i18n.js';
+
+// (F8) The game's names and words in the player's language (see i18n.js): block and item names and what they're
+// for, achievements, the guidebook, creatures (and what killed you), trades, enchantments, colours, banner patterns.
+// The English names are kept (`nameEn`) for the few things that go by them. Nothing to do in English.
+function localise() {
+  if (!translating()) return;
+  for (const d of [...BLOCKS, ...Object.values(ITEMS)]) {
+    if (!d) continue;
+    if (typeof d.name === 'string') { d.nameEn ??= d.name; d.name = tr(d.nameEn); }
+    if (typeof d.about === 'string') { d.aboutEn ??= d.about; d.about = tr(d.aboutEn); }
+  }
+  for (const a of ACHIEVEMENTS) { a.name = tr(a.name); a.about = tr(a.about); }
+  for (const ch of GUIDE) { ch.name = tr(ch.name); for (const g of ch.goals) { g.name = tr(g.name); g.hint = tr(g.hint); } }
+  for (const sp of Object.values(SPECIES)) for (const k of ['name', 'cause', 'poisonText']) if (typeof sp[k] === 'string') sp[k] = tr(sp[k]);
+  for (const k of Object.keys(JOB_NAMES)) JOB_NAMES[k] = tr(JOB_NAMES[k]);
+  for (const k of Object.keys(CALLS)) CALLS[k] = tr(CALLS[k]);
+  for (const list of [Object.values(ENCHANTS), Object.values(PATTERNS), COLORS, ARMOUR_PIECES, CLOTH_SLOTS]) for (const o of list) if (typeof o?.name === 'string') { o.nameEn ??= o.name; o.name = tr(o.nameEn); }
+  for (const d of [...Object.values(DIFFICULTY), ...Object.values(ENCHANTS)]) if (typeof d.about === 'string') d.about = tr(d.about);
+  for (const d of Object.values(DIFFICULTY)) if (typeof d.name === 'string') d.name = tr(d.name);
+  for (const k of SKILLS) { k.name = tr(k.name); k.how = tr(k.how); k.every.text = tr(k.every.text); for (const p of k.perks) { p.name = tr(p.name); p.text = tr(p.text); } }
+  for (const a of KEY_ACTIONS) a[1] = tr(a[1]);
+  for (const o of [GFX_NAMES, PRESET_NAMES, SHADOW_LEVELS, TRACED_LEVELS, GODRAY_LEVELS]) for (const k of Object.keys(o)) o[k] = tr(o[k]);
+}
+localise();
+translatePage(); // (index.html's own words, and plain text put on the page later)
 
 // v2 = the 16k x 16k streaming world (player state here, edited chunks in IndexedDB).
 // v1 = the old 128 x 128 world, migrated into the middle of the big world on first launch.
@@ -136,11 +164,14 @@ function writeSave(obj, slot = activeSlot) {
 }
 // Settings live apart from the world so they survive "New world".
 const settings = (() => {
-  const defaults = { farLand: true, fog: true, gfxPreset: 'custom', res: 'auto', shaftStr: 100, sunRays: 100, moonRays: 100, sens: 6, volume: 70, music: 50, viewDistance: 6, perf: false, difficulty: 'worrying', wear: true, favs: [], pins: [], slot: 0, fov: 72, keys: {}, tips: true, doubleTap: true, gfx: {}, captions: false, cbUi: false, textSize: 0, sprintToggle: false, sneakToggle: false, guided: true };
+  const defaults = { farLand: true, fog: true, gfxPreset: 'custom', res: 'auto', shaftStr: 100, sunRays: 100, moonRays: 100, sens: 6, volume: 70, music: 50, viewDistance: 6, perf: false, difficulty: 'worrying', wear: true, favs: [], pins: [], slot: 0, fov: 72, keys: {}, tips: true, doubleTap: true, gfx: {}, captions: false, cbUi: false, textSize: 0, sprintToggle: false, sneakToggle: false, guided: true, battery: 'off', uiScale: 100, lang: 'auto' };
   let s;
   try { s = { ...defaults, ...JSON.parse(localStorage.getItem(SETTINGS_KEY)) }; } catch { s = { ...defaults }; }
   s.slot = Math.max(0, Math.min(SLOT_COUNT - 1, s.slot | 0));
   s.fov = Math.max(50, Math.min(110, +s.fov || 72));
+  s.uiScale = Math.max(75, Math.min(150, Math.round((+s.uiScale || 100) / 5) * 5)); // (F7)
+  if (!['off', 'on', 'auto'].includes(s.battery)) s.battery = 'off';
+  if (s.lang !== 'auto' && !LANGS.some((l) => l.code === s.lang)) s.lang = 'auto'; // (F8)
   if (!s.keys || typeof s.keys !== 'object') s.keys = {};
   if (!Array.isArray(s.pins)) s.pins = [];
   if (!s.look || typeof s.look !== 'object') s.look = randomLook(); // (v38: how your character looks)
@@ -158,6 +189,18 @@ const settings = (() => {
   return s;
 })();
 activeSlot = settings.slot;
+// (F7) The battery saver: off, on, or auto (on while the browser says the battery is low and not charging). While it's
+// on the game runs at up to 30 fps (10 while paused or in a menu), draws a resolution level smaller, turns off what
+// the Low graphics preset turns off, loads land more gently, and moves creatures out past the fog every other frame.
+const battery = { low: false, frameAt: 0 };
+const saving = () => settings.battery === 'on' || (settings.battery === 'auto' && battery.low);
+function saverSkips(now) {
+  if (!saving()) return false;
+  const gap = paused ? 100 : 1000 / 30;
+  if (now - battery.frameAt < gap - 4) return true; // (a few ms early is fine: frames come every 16.7 or so)
+  battery.frameAt = now;
+  return false;
+}
 function saveSettings() {
   try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch { /* storage unavailable */ }
 }
@@ -177,7 +220,9 @@ const autoRes = { i: 0, cap: 0, capT: 0, timer: 4, fps: [], good: 0 };
 const autoResLevels = () => { const top = Math.min(dpr(), isPhone ? 1 : 1.5); const l = RES_LEVELS.filter((r) => r < top - 0.01); l.push(top); return l; };
 function resetAutoRes() { const l = autoResLevels(); autoRes.i = autoRes.cap = l.length - 1; autoRes.capT = 0; autoRes.fps = []; autoRes.good = 0; autoRes.timer = 4; }
 resetAutoRes();
-const renderRatio = () => settings.res === 'auto' ? autoResLevels()[Math.min(autoRes.i, autoResLevels().length - 1)] : Math.min(+settings.res, Math.max(1, dpr()));
+const fullRatio = () => settings.res === 'auto' ? autoResLevels()[Math.min(autoRes.i, autoResLevels().length - 1)] : Math.min(+settings.res, Math.max(1, dpr()));
+// (F7) the battery saver draws a level smaller
+const renderRatio = () => { const r = fullRatio(); return saving() ? [...RES_LEVELS].reverse().find((l) => l < r - 0.01) ?? r : r; };
 let appliedRatio = 0;
 function applyRes() {
   const r = renderRatio();
@@ -375,7 +420,7 @@ function findWaterLevel(dt) {
   for (const [y, v] of votes) if (v > most) { most = v; best = y; }
   gfx.waterY = best === null ? null : best + 0.875; // (the surface sits a little below the block top)
 }
-gfx.onFail = (key) => { goCustom(); settings.gfx[key] = key === 'torches' || key === 'shadows' || key === 'shafts' || key === 'traced' || key === 'godrays' ? 0 : false; saveSettings(); updateGfxLabels(); toast(`${GFX_NAMES[key]} doesn't work on this device — turned off`, 4000); };
+gfx.onFail = (key) => { goCustom(); settings.gfx[key] = key === 'torches' || key === 'shadows' || key === 'shafts' || key === 'traced' || key === 'godrays' ? 0 : false; saveSettings(); updateGfxLabels(); toast(T`${GFX_NAMES[key]} doesn't work on this device — turned off`, 4000); };
 
 const sky = new Sky(scene);
 const farLand = new FarLand(scene, null, lightUniforms.uDay); // (v41: the land past the loaded chunks)
@@ -400,18 +445,18 @@ const net = new Net({ scene, atlas, icons: icons.canvases, ITEMS, on: {
   welcome: (m) => mpWelcome(m), block: (x, y, z, id) => mpBlock(x, y, z, id), chat: (name, text, mine, sys) => addChat(name, text, mine, sys),
   role: () => renderMp(), tp: (p, by) => mpTp(p, by), admin: (m) => mpAdmin(m),
   doc: (h, v) => netDoc(h, v), tune: (m) => netTune(m),
-  host: (me, name) => { if (me && weather.timer > 1e6) weather.timer = 120 + Math.random() * 300; addChat(null, me ? 'You are now the host: your game keeps the time and weather for everyone' : `${name ?? 'Someone'} is now the host`); clockTimer = 0; renderMp(); },
+  host: (me, name) => { if (me && weather.timer > 1e6) weather.timer = 120 + Math.random() * 300; addChat(null, me ? T`You are now the host: your game keeps the time and weather for everyone` : T`${name ?? T`Someone`} is now the host`); clockTimer = 0; renderMp(); },
   clock: (c) => applyClock(c),
   kv: (ch, k, v) => applyKv(ch, k, v),
   mobs: (from, l, g) => { if (worldReady && activeSlot === MP_SLOT) mobs.netIn(from, l, g); },
   drop: (m) => netDrop(m), got: (u) => netGot(u), gone: (u) => netGone(u), beds: (n, of, go) => netBeds(n, of, go),
-  join: (name) => addChat(null, `${name} joined`), leave: (name) => addChat(null, `${name} left`), status: (st, why) => mpStatus(st, why),
-  pvp: (on, by) => { addChat(null, on ? `${by ?? 'The host'} turned PvP on: players can hurt each other` : `${by ?? 'The host'} turned PvP off`); renderMp(); },
+  join: (name) => addChat(null, T`${name} joined`), leave: (name) => addChat(null, T`${name} left`), status: (st, why) => mpStatus(st, why),
+  pvp: (on, by) => { addChat(null, on ? T`${by ?? T`The host`} turned PvP on: players can hurt each other` : T`${by ?? T`The host`} turned PvP off`); renderMp(); },
   hit: (m, r) => netHit(m, r), finale: (m) => netFinale(m), hazard: (m) => netHazard(m), vigil: (m) => netVigil(m),
   warden: (m) => netWarden(m), bell: (m) => netBell(m), // (F6)
 } });
 let viewMode = 0; // 0 first person, 1 behind you, 2 facing you
-const VIEW_NAMES = ['First person', 'Third person (behind)', 'Third person (front)'];
+const VIEW_NAMES = [T`First person`, T`Third person (behind)`, T`Third person (front)`];
 function swingArm() { swungSince = true; viewmodel.swing(); avatar.swing(); if (net.live) { const now = performance.now(); if (now - (swingArm.sent ?? 0) > 250) { swingArm.sent = now; net.send({ t: 'swing' }); } } }
 // how bright it is where you stand (for your arm, what you hold, and your character)
 function lightHere() {
@@ -477,18 +522,18 @@ let miredUntil = 0; // (gaps A) slowed by a bog lurker's mud until then (perform
 // parried (step aside), and knocks you a long way.
 mobs.onHurtPlayer = (amount, cause, from, kind, m, how = {}) => {
   if (dead) return;
-  if (dodging()) { toast('Dodged!', 500); return; }
+  if (dodging()) { toast(T`Dodged!`, 500); return; }
   if (m && !how.charge && parried(from)) {
     mobs.daze(m, PARRY_DAZE);
-    sound.place('stone'); toast('Parried!', 700); achieve('parry');
+    sound.place('stone'); toast(T`Parried!`, 700); achieve('parry');
     return;
   }
   if (SPECIES[kind]?.poisons && !shieldBlocks(from, 0)) {
     poisoned = Math.max(poisoned, SPECIES[kind].poisons);
-    toast(SPECIES[kind].poisonText ?? 'The spider\'s bite poisoned you!', 1800);
+    toast(SPECIES[kind].poisonText ?? T`The spider's bite poisoned you!`, 1800);
     renderHealth();
   }
-  if (SPECIES[kind]?.mires && !shieldBlocks(from, 0)) { miredUntil = performance.now() + SPECIES[kind].mires * 1000; toast('The bog lurker\'s mud clings to your legs!', 1600); } // (gaps A)
+  if (SPECIES[kind]?.mires && !shieldBlocks(from, 0)) { miredUntil = performance.now() + SPECIES[kind].mires * 1000; toast(T`The bog lurker's mud clings to your legs!`, 1600); } // (gaps A)
   const dx = player.pos.x - from.x, dz = player.pos.z - from.z, len = Math.hypot(dx, dz) || 1;
   const knock = how.charge ? 13 : 7;
   player.kx = (dx / len) * knock; player.kz = (dz / len) * knock;
@@ -503,7 +548,7 @@ mobs.onShoot = (origin, dir, dmg, kind) => { const a = arrows.shootThorn(origin,
 
 function giveDrops(drops) {
   for (const [id, n] of drops) {
-    if (inventory.add(id, n) > 0) toast('Inventory full: dropped at your feet');
+    if (inventory.add(id, n) > 0) toast(T`Inventory full: dropped at your feet`);
     else { toast(`+${n} ${itemName(id)}`, 1200); sound.pop(); }
   }
 }
@@ -585,7 +630,7 @@ const electricHooks = {
   alarm: (x, y, z, k) => {
     const d = Math.hypot(x + 0.5 - player.pos.x, y + 0.5 - player.pos.y, z + 0.5 - player.pos.z);
     if (d < 40) sound.alarm(Math.min(1, 1.2 - d / 40));
-    if (d < 40 && (reactorWarned -= 1) <= 0) { reactorWarned = 8; toast(`A reactor is overheating (${Math.round(k * 100)}%): cool it with water, take its rods out or give it a signal!`, 3500); }
+    if (d < 40 && (reactorWarned -= 1) <= 0) { reactorWarned = 8; toast(T`A reactor is overheating (${Math.round(k * 100)}%): cool it with water, take its rods out or give it a signal!`, 3500); }
   },
 };
 let reactorWarned = 0;
@@ -642,14 +687,14 @@ carts.onLoco = (c, what) => {
   }
   else if (what === 'hoot') sound.hoot(g);
   else if (what === 'couple') sound.place('stone');
-  else if (what === 'tender' && riding === c) toast(`The locomotive takes on coal from its tender (${c.loco.coal})`, 1500);
+  else if (what === 'tender' && riding === c) toast(T`The locomotive takes on coal from its tender (${c.loco.coal})`, 1500);
 };
 const vehicles = new Vehicles(scene); // boats and balloons
 const ripples = new Ripples(scene); // (v38: rings, wakes and spray on the water)
 const crows = new Crows(scene); // after ripe wheat (see birds.js)
 const critters = new Critters(scene, sound); // owls, bats and fireflies
 const sealife = new SeaLife(scene, sound); // (v44) fish, jellyfish, turtles and dolphins
-sealife.onSting = () => { damage(1, 'stung by a jellyfish'); toast('Ouch! A jellyfish sting'); };
+sealife.onSting = () => { damage(1, T`stung by a jellyfish`); toast(T`Ouch! A jellyfish sting`); };
 let riding = null; // the minecart you're sitting in
 const minimap = new MiniMap($('map'), atlasCanvas);
 const frames = new Frames(scene, icons); // what's shown in each item frame
@@ -758,6 +803,7 @@ const boostAt = (x, y, z) => ([[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0,
 const armour = [null, null, null, null, null]; // (the fifth is the shield)
 const armourWear = [0, 0, 0, 0, 0];
 const armourEnch = [null, null, null, null, null]; // enchantments on what you're wearing
+const clothes = [null, null, null, null]; // (F7) worn over the armour, for looks: hat, coat, legs, feet (stacks; a banner in the coat slot is a cape)
 const armourPoints = () => armour.reduce((t, id) => t + (id ? ITEMS[id].armour.points : 0), 0);
 // Each point of armour takes 4% off what creatures do to you, up to 80%.
 const armourShare = () => Math.min(0.8, armourPoints() * 0.04);
@@ -780,7 +826,7 @@ function applyViewDistance() {
   sky.distanceFog = settings.fog !== false;
   camera.far = Math.max(160, sky.fogFar + 48);
   camera.updateProjectionMatrix();
-  $('view-label').textContent = `View distance: ${r * CHUNK} blocks`;
+  $('view-label').textContent = T`View distance: ${r * CHUNK} blocks`;
 }
 
 // The old 128 x 128 world is placed here, in the middle of the big world.
@@ -788,7 +834,7 @@ const LEGACY_OFFSET = WORLD_SIZE / 2 - LEGACY_W / 2;
 
 // Rebuild a world saved by the previous version and store it as edited chunks in the big world.
 async function migrateLegacyWorld(old) {
-  $('load-text').textContent = 'Moving your world into the big world…';
+  $('load-text').textContent = T`Moving your world into the big world…`;
   await nextFrame();
   await store.clear();
   const blocks = buildLegacyWorld(old);
@@ -817,14 +863,14 @@ async function migrateLegacyWorld(old) {
 }
 
 async function boot() {
-  $('load-text').textContent = 'Opening save…';
-  if (!(await store.open())) toast('Storage is unavailable here, so this world won\'t be saved', 5000);
+  $('load-text').textContent = T`Opening save…`;
+  if (!(await store.open())) toast(T`Storage is unavailable here, so this world won't be saved`, 5000);
   store.setSlot(settings.slot);
   let save = loadSave();
   const legacy = !save && settings.slot === 0 && loadSave(LEGACY_SAVE_KEY);
   if (legacy?.seed !== undefined) save = await migrateLegacyWorld(legacy);
   await startWorld(save);
-  if (legacy?.seed !== undefined) toast('Your world now sits in the middle of a 16,384 × 16,384 block world.<br>Walk out past its edges to explore!', 7000);
+  if (legacy?.seed !== undefined) toast(T`Your world now sits in the middle of a 16,384 × 16,384 block world.<br>Walk out past its edges to explore!`, 7000);
 }
 
 async function startWorld(save, opts = {}) {
@@ -879,7 +925,7 @@ async function startWorld(save, opts = {}) {
   arrows.reset();
   lastSwing = 0;
   applyViewDistance();
-  $('load-text').textContent = 'Generating terrain…';
+  $('load-text').textContent = T`Generating terrain…`;
   setProgress(0);
   await nextFrame();
 
@@ -914,6 +960,7 @@ async function startWorld(save, opts = {}) {
     armourWear[i] = armour[i] ? Math.max(0, +save?.armourWear?.[i] || 0) : 0;
     armourEnch[i] = armour[i] && Array.isArray(save?.armourEnch?.[i]) ? save.armourEnch[i] : null;
   }
+  loadClothes(save?.clothes); // (F7)
   for (const k of Object.keys(effects)) effects[k] = Math.max(0, +save?.effects?.[k] || 0);
   caneToday = Number.isFinite(save?.caneToday) ? save.caneToday : 0;
   waypoints = Array.isArray(save?.waypoints) ? save.waypoints.filter((w) => w && [w.x, w.y, w.z].every(Number.isFinite)).map((w) => ({ x: w.x, y: w.y, z: w.z, name: String(w.name ?? 'Mark').slice(0, 16) })).slice(0, 12) : [];
@@ -1034,9 +1081,9 @@ async function startWorld(save, opts = {}) {
   worldReady = true;
   paused = false;
   renderGuided();
-  if (!save && (creative || !settings.guided)) toast(creative ? 'Creative mode: open 🎒 for every block and item. Press F (or 🕊) to fly.' : 'Hold on a tree to punch it and collect logs.<br>Tap 🎒 to craft.', 5000);
+  if (!save && (creative || !settings.guided)) toast(creative ? T`Creative mode: open 🎒 for every block and item. Press F (or 🕊) to fly.` : T`Hold on a tree to punch it and collect logs.<br>Tap 🎒 to craft.`, 5000);
   save || saveGame();
-  if (worldOver) die('This hardcore world is over.', true);
+  if (worldOver) die(T`This hardcore world is over.`, true);
 }
 
 function respawn() {
@@ -1049,7 +1096,7 @@ function respawn() {
       return;
     }
     bedSpawn = null;
-    toast('Your bed was missing, so you woke up back where you started');
+    toast(T`Your bed was missing, so you woke up back where you started`);
   }
   // otherwise open grass near the middle of the world, found from the terrain function (no chunks needed)
   const s = world.generator.findSpawn();
@@ -1141,6 +1188,7 @@ function saveGame() {
     armour: [...armour],
     armourWear: [...armourWear],
     armourEnch: [...armourEnch],
+    clothes: clothes.map((c) => c && { ...c }),
     effects: { ...effects },
     caneToday,
     weather: { raining: weather.raining, timer: Math.round(weather.timer), storm: !!weather.storm, plan: weather.planAhead().map(([r, t, st]) => [r, Math.round(t), st]) },
@@ -1179,7 +1227,7 @@ function reportError(err) {
   if (performance.now() - lastErrorShown > 4000) {
     lastErrorShown = performance.now();
     const safe = msg.replace(/[<>&]/g, (ch) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' })[ch]);
-    toast(`Something went wrong: ${safe}`, 5000);
+    toast(T`Something went wrong: ${safe}`, 5000);
   }
 }
 window.addEventListener('error', (e) => reportError(e.error ?? e.message));
@@ -1207,7 +1255,7 @@ function slotHTML(s) {
     const { c, coats } = rollerLoad(s);
     bar = `<span class="wear" title="${COLORS[c].name}: ${coats} coats"><i style="--w:${Math.round(Math.min(1, coats / ROLLER_MAX) * 100)}%;--wc:rgb(${COLORS[c].rgb.join(',')})"></i></span>`;
   }
-  return `<img src="${s.pat ? bannerIcon(s.pat) : icons[s.id]}" alt=""${s.ench?.length ? ' class="enchanted"' : ''}><span class="count">${s.count > 1 ? s.count : ''}</span>${bar}${s.loaded ? '<span class="loaded" title="Loaded">➶</span>' : ''}`;
+  return `<img src="${s.pat ? bannerIcon(s.pat) : Number.isInteger(s.dye) && isClothes(s.id) ? clothIcon(s.id, s.dye) : icons[s.id]}" alt=""${s.ench?.length ? ' class="enchanted"' : ''}><span class="count">${s.count > 1 ? s.count : ''}</span>${bar}${s.loaded ? '<span class="loaded" title="Loaded">➶</span>' : ''}`;
 }
 
 const hotbarEls = [];
@@ -1325,7 +1373,7 @@ function updateHunger(dt) {
   hunger = Math.max(0, hunger - rate * dt);
   // starving: you can only stagger along until you eat something; the cold slows you too
   player.speedMul = (hunger <= 0 ? 0.45 : 1) * (ailments.chill >= 1 ? 0.7 : 1) * (effects.swift > 0 ? 1.3 : 1) * (performance.now() < miredUntil ? 0.55 : 1) * (1 + BK.GLEAM_STEP * armour.filter(BK.isGleamArmour).length);
-  if (hunger <= 0 && !starvingWarned) { starvingWarned = true; toast('You\'re starving! Eat something to get your strength back.', 4000); }
+  if (hunger <= 0 && !starvingWarned) { starvingWarned = true; toast(T`You're starving! Eat something to get your strength back.`, 4000); }
   if (hunger > 2) starvingWarned = false;
   renderHunger();
 }
@@ -1389,16 +1437,16 @@ function die(cause, again = false) {
   paused = true;
   controls.reset();
   document.exitPointerLock?.();
-  let hint = 'You keep everything you were carrying.';
+  let hint = T`You keep everything you were carrying.`;
   if (!creative && stakes === 'grave' && !again) hint = dropGrave();
-  else if (!creative && stakes === 'grave') hint = 'What you carried waits in your grave.';
+  else if (!creative && stakes === 'grave') hint = T`What you carried waits in your grave.`;
   if (!creative && stakes === 'hardcore') {
     worldOver = true;
-    hint = 'This was a hardcore world: one life, and it\'s over. Start again, if you dare.';
+    hint = T`This was a hardcore world: one life, and it's over. Start again, if you dare.`;
     if (!again) saveGame();
   }
-  $('death-cause').textContent = cause;
-  $('death-day').textContent = `You made it to day ${day}.`;
+  $('death-cause').textContent = tr(cause);
+  $('death-day').textContent = T`You made it to day ${day}.`;
   $('death-hint').textContent = hint;
   $('btn-respawn').classList.toggle('hidden', worldOver);
   $('death-over').classList.toggle('hidden', !worldOver);
@@ -1416,14 +1464,14 @@ function dropGrave() {
     items[i].count -= n; lose -= n;
     if (items[i].count <= 0) items[i] = null;
   }
-  if (!items.some(Boolean)) return lost ? `You lost ${lost} coins.` : 'You had nothing on you to lose.';
+  if (!items.some(Boolean)) return lost ? T`You lost ${lost} coins.` : T`You had nothing on you to lose.`;
   inventory.slots.fill(null);
   inventory.onChange();
   const g = { x: null, y: null, z: null, items, day };
   graves.push(g);
   while (graves.length > 20) graves.shift(); // (the oldest crumble away)
   placeGrave(g, player.pos);
-  return `Everything you carried lies in your grave${g.x === null ? '' : ' where you fell'}${lost ? `, but for ${lost} coins, lost for good` : ''}. Find it (it's on your map) and tap it to get it all back.`;
+  return T`Everything you carried lies in your grave${g.x === null ? '' : ' where you fell'}${lost ? `, but for ${lost} coins, lost for good` : ''}. Find it (it's on your map) and tap it to get it all back.`;
 }
 // Put a grave's stone near `at`: on open ground (air, water or a plant, with something solid under it), as close as can
 // be. If there's nowhere (a fall into the void, or deep in lava) it waits, and goes where you wake up.
@@ -1450,7 +1498,7 @@ function placeGrave(g, at) {
 // Tap a grave: yours gives back everything in it (what won't fit falls at your feet) and crumbles away.
 function openGrave(x, y, z) {
   const i = graves.findIndex((g) => g.x === x && g.y === y && g.z === z);
-  if (i < 0) { toast('Someone\'s grave. Whatever they lost waits here for them.'); return; }
+  if (i < 0) { toast(T`Someone's grave. Whatever they lost waits here for them.`); return; }
   const g = graves[i];
   graves.splice(i, 1);
   waypoints = waypoints.filter((w) => !(w.x === x && w.y === y && w.z === z));
@@ -1459,7 +1507,7 @@ function openGrave(x, y, z) {
   for (const st of g.items) if (st) inventory.addItem(st);
   inventory.onChange();
   sound.pop();
-  toast('You gather up everything that was yours.', 2600);
+  toast(T`You gather up everything that was yours.`, 2600);
   achieve('grave');
 }
 
@@ -1475,7 +1523,7 @@ function respawnPlayer() {
   $('death').classList.add('hidden');
   paused = false;
   renderHealth(); renderHunger(); renderAir();
-  for (const g of graves) if (g.x === null && placeGrave(g, player.pos)) toast('Your things were found, and laid in a grave beside where you woke', 3200);
+  for (const g of graves) if (g.x === null && placeGrave(g, player.pos)) toast(T`Your things were found, and laid in a grave beside where you woke`, 3200);
   saveGame();
 }
 
@@ -1503,7 +1551,7 @@ function updateHealth(dt, wasGround, prevY) {
       const back = Math.min(24, Math.sqrt(2 * 28 * Math.max(0, fall)) * 0.85);
       const v = controls.down ? 0 : Math.max(back, controls.jump ? pad : 0);
       if (v > 2) { player.vel.y = v; player.onGround = false; sound.place('wool'); }
-    } else if (fall > 3.5 && hurt > 0 && !guarded('fall')) damage(hurt, 'You fell from a high place.'); // (padded boots: no fall damage)
+    } else if (fall > 3.5 && hurt > 0 && !guarded('fall')) damage(hurt, T`You fell from a high place.`); // (padded boots: no fall damage)
   }
   // drowning
   const charm = inventory.count(BK.TIDE_CHARM) > 0; // (next Ca: carried, it makes you half as quick again in water, and your breath last three times as long)
@@ -1513,7 +1561,7 @@ function updateHealth(dt, wasGround, prevY) {
     // a diving helmet: breath lasts five times as long, and an air pump near you keeps it topped up
     if (sky.diving && airPumpNear(dt)) air = Math.min(MAX_AIR, air + dt * 2);
     else air = Math.max(0, air - dt / (sky.diving ? 5 : 1) / (charm ? 3 : 1));
-    if (air <= 0 && (timers.drown += dt) >= 1) { timers.drown = 0; damage(2, 'You drowned.'); }
+    if (air <= 0 && (timers.drown += dt) >= 1) { timers.drown = 0; damage(2, T`You drowned.`); }
   } else {
     air = Math.min(MAX_AIR, air + dt * 5);
     timers.drown = 0;
@@ -1521,21 +1569,21 @@ function updateHealth(dt, wasGround, prevY) {
   renderAir();
   // cactus spines: a point every half second while you're up against one
   if (touchingPrickly()) {
-    if ((timers.cactus = (timers.cactus ?? 0) - dt) <= 0) { timers.cactus = 0.5; damage(1, 'You hugged a cactus.'); }
+    if ((timers.cactus = (timers.cactus ?? 0) - dt) <= 0) { timers.cactus = 0.5; damage(1, T`You hugged a cactus.`); }
   } else timers.cactus = 0;
   // lava burns: 3 points every half second
   if (player.inLava && !(effects.fire > 0) && !guarded('fire')) {
-    if ((timers.lava -= dt) <= 0) { timers.lava = hazmatSuit() ? 1 : 0.5; damage(3, 'You tried to swim in lava.'); } // (a hazmat suit holds it off for longer)
+    if ((timers.lava -= dt) <= 0) { timers.lava = hazmatSuit() ? 1 : 0.5; damage(3, T`You tried to swim in lava.`); } // (a hazmat suit holds it off for longer)
   } else timers.lava = 0;
   // starving
   if (hunger <= 0) {
-    if ((timers.starve += dt) >= 4) { timers.starve = 0; if (health > 1) damage(1, 'You starved.'); }
+    if ((timers.starve += dt) >= 4) { timers.starve = 0; if (health > 1) damage(1, T`You starved.`); }
   } else timers.starve = 0;
   // food poisoning
   if (poisoned > 0) {
     poisoned = Math.max(0, poisoned - dt);
-    if ((timers.poison += dt) >= 2) { timers.poison = 0; if (health > 1) damage(1, 'Food poisoning.'); }
-    if (poisoned === 0) { renderHealth(); toast('You feel better', 1500); }
+    if ((timers.poison += dt) >= 2) { timers.poison = 0; if (health > 1) damage(1, T`Food poisoning.`); }
+    if (poisoned === 0) { renderHealth(); toast(T`You feel better`, 1500); }
   }
   $('sick').classList.toggle('show', poisoned > 0);
   // healing
@@ -1554,7 +1602,7 @@ const FULL_DRAW = 1; // seconds to draw the bow all the way
 // Silver arrows are used first when you have them.
 function shootArrow(power) {
   const silver = inventory.count(SILVER_ARROW) > 0;
-  if (!silver && inventory.count(ARROW) <= 0) { toast('You need arrows'); return; }
+  if (!silver && inventory.count(ARROW) <= 0) { toast(T`You need arrows`); return; }
   if (!(Math.random() < skillPerk('ranged', 'saveArrow'))) inventory.remove(silver ? SILVER_ARROW : ARROW, 1); // (Fletcher)
   arrows.shoot(player.eye, player.lookDir(), power, silver);
 }
@@ -1572,7 +1620,7 @@ function useRod(id) {
   const at = fishing.state?.pos?.clone(), baited = fishing.baited;
   if (!fishing.reel()) return;
   const [what, n, msg] = catchAt(at ?? player.pos, baited);
-  if (inventory.add(what, n) > 0) { toast('Inventory full: your catch dropped at your feet'); return; }
+  if (inventory.add(what, n) > 0) { toast(T`Inventory full: your catch dropped at your feet`); return; }
   toast(msg, 1800);
   achieve('fish');
   sound.pop();
@@ -1585,14 +1633,14 @@ function catchAt(pos, baited = false) {
   const x = Math.floor(pos.x), z = Math.floor(pos.z), r = Math.random() * (baited ? 0.95 : 1);
   const gen = world.generator, biome = gen.biomeAt(x, z);
   if (r < 0.05) { const [id, n] = TREASURE[Math.floor(Math.random() * TREASURE.length)]; return [id, n, `Treasure! You fished up ${n > 1 ? n + ' × ' : ''}${itemName(id).toLowerCase()}`]; }
-  if (r < 0.12 && !baited) { const id = Math.random() < 0.6 ? OLD_BOOT : STICK; return [id, 1, `You fished up ${id === OLD_BOOT ? 'an old boot' : 'a soggy stick'}`]; }
+  if (r < 0.12 && !baited) { const id = Math.random() < 0.6 ? OLD_BOOT : STICK; return [id, 1, T`You fished up ${id === OLD_BOOT ? 'an old boot' : 'a soggy stick'}`]; }
   let id = RAW_FISH;
   const f = Math.random();
   if (biome === 'tundra' && f < 0.6) id = ICEFISH;
   else if (gen.isRiver(x, z) && f < 0.6) id = SALMON;
   else if (biome === 'desert' && f < 0.3) id = PUFFERFISH;
   else if (biome !== 'desert' && f < 0.06) id = PUFFERFISH;
-  return [id, 1, `You caught ${id === RAW_FISH ? 'a fish' : id === PUFFERFISH ? 'a pufferfish' : 'a ' + itemName(id).replace('Raw ', '').toLowerCase()}!`];
+  return [id, 1, T`You caught ${id === RAW_FISH ? 'a fish' : id === PUFFERFISH ? 'a pufferfish' : 'a ' + itemName(id).replace('Raw ', '').toLowerCase()}!`];
 }
 
 // Where the line leaves the rod: a little to the right of and below your eye.
@@ -1604,9 +1652,9 @@ function updateFishing(dt) {
   rodTip.copy(player.eye).addScaledVector(look, 0.7);
   rodTip.x += Math.cos(player.yaw) * 0.3; rodTip.z -= Math.sin(player.yaw) * 0.3; rodTip.y -= 0.12;
   const ev = fishing.update(dt, world, rodTip, Math.max(lightUniforms.uDay.value, 0.3));
-  if (ev === 'bite') toast('Something\'s biting! Tap to reel in', 1200);
-  else if (ev === 'escaped') toast('It got away…', 1200);
-  else if (ev === 'snapped') toast('You walked too far: the line reeled back in', 1800);
+  if (ev === 'bite') toast(T`Something's biting! Tap to reel in`, 1200);
+  else if (ev === 'escaped') toast(T`It got away…`, 1200);
+  else if (ev === 'snapped') toast(T`You walked too far: the line reeled back in`, 1800);
 }
 
 // ---------- inventory / crafting UI ----------
@@ -1627,8 +1675,12 @@ function buildInventoryGrid() {
   for (let i = 9; i < SLOTS; i++) make(i, $('inv-grid'));
   for (let i = 0; i < 9; i++) make(i, $('inv-hotbar'));
   for (let k = 0; k < 5; k++) make(ARMOUR_SLOT + k, $('inv-armour'));
+  for (let k = 0; k < 4; k++) make(CLOTHES_SLOT + k, $('inv-clothes'));
 }
-const ARMOUR_SLOT = 100; // the armour slots count as 100..103 in the inventory panel
+const ARMOUR_SLOT = 100; // the armour slots count as 100..104 in the inventory panel
+const CLOTHES_SLOT = 110; // (F7) and the clothes slots 110..113
+// what's in a slot of the inventory panel, the worn ones included
+const panelStack = (i) => (i >= CLOTHES_SLOT ? clothes[i - CLOTHES_SLOT] : i >= ARMOUR_SLOT ? (armour[i - ARMOUR_SLOT] && { id: armour[i - ARMOUR_SLOT], count: 1, wear: armourWear[i - ARMOUR_SLOT], ench: armourEnch[i - ARMOUR_SLOT] }) : inventory.slots[i]);
 
 // ---------- tooltips ----------
 // In the inventory: the name (and a few details) of the slot under the mouse, or the one you tapped.
@@ -1637,8 +1689,9 @@ let tipSlot = -1;
 function itemTipHTML(s) {
   const def = ITEMS[s.id];
   const bits = [];
-  if (s.doc) bits.push(escapeHtml(docTitle(s) || 'Someone\'s work'));
+  if (s.doc) bits.push(escapeHtml(docTitle(s) || T`Someone's work`));
   if (s.id === BANNER) bits.push(escapeHtml(describePat(bannerPat(s), COLOUR_NAMES)));
+  if (isClothes(s.id) && Number.isInteger(s.dye)) bits.push(COLOUR_NAMES[s.dye] ?? '');
   if (def?.about) bits.push(def.about);
   if (foodValue(s.id)) bits.push(`${foodValue(s.id)} food`);
   if (def?.tool) bits.push(`${def.tool.type === 'pick' ? 'pickaxe' : def.tool.type}${def.tool.tier ? `, tier ${def.tool.tier}` : ''}`);
@@ -1648,7 +1701,7 @@ function itemTipHTML(s) {
   if (chargeCap(s.id)) bits.push(`${Math.round(chargeLeft(s) / chargeCap(s.id) * 100)}% charged${s.on ? ' · switched on' : ''}`);
   const ench = (s.ench ?? []).map((k) => ENCHANTS[k]?.name).filter(Boolean);
   const uses = usedIn(s.id), names = [...new Set(uses.map((o) => itemName(o)))];
-  const usedTxt = names.length ? `Used in: ${names.slice(0, 6).join(', ')}${names.length > 6 ? ` and ${names.length - 6} more` : ''}` : '';
+  const usedTxt = names.length ? T`Used in: ${names.slice(0, 6).join(', ')}${names.length > 6 ? ` and ${names.length - 6} more` : ''}` : '';
   return `<b>${itemName(s.id)}</b>${s.count > 1 ? ` × ${s.count}` : ''}` +
     (ench.length ? `<span class="ench">${ench.join(', ')}</span>` : '') + (bits.length ? `<span>${bits.join(' · ')}</span>` : '') +
     (usedTxt ? `<span class="used-in">${usedTxt}</span>` : '');
@@ -1656,7 +1709,7 @@ function itemTipHTML(s) {
 function showSlotTip(i) {
   const tip = $('inv-tip');
   tipSlot = i;
-  const s = i < 0 ? null : i >= ARMOUR_SLOT ? (armour[i - ARMOUR_SLOT] && { id: armour[i - ARMOUR_SLOT], count: 1, wear: armourWear[i - ARMOUR_SLOT], ench: armourEnch[i - ARMOUR_SLOT] }) : inventory.slots[i];
+  const s = i < 0 ? null : panelStack(i);
   if (!settings.tips || !s || !invEls[i]) { tip.classList.remove('show'); return; }
   tip.innerHTML = itemTipHTML(s);
   tip.classList.add('show');
@@ -1671,7 +1724,7 @@ function placeTip(tip, el) {
   tip.style.left = Math.max(4, Math.min(window.innerWidth - w - 4, r.left + r.width / 2 - w / 2)) / z + 'px';
   tip.style.top = (r.top - h - 6 < 4 ? r.bottom + 6 : r.top - h - 6) / z + 'px';
 }
-const uiZoom = () => TEXT_SIZES[settings.textSize]?.[1] ?? 1;
+const uiZoom = () => (TEXT_SIZES[settings.textSize]?.[1] ?? 1) * settings.uiScale / 100; // (F7: text size times the interface size)
 let hoverTipEl = null;
 document.addEventListener('mouseover', (e) => {
   const el = e.target.closest?.('[data-tip], #station .slot[data-area]');
@@ -1694,9 +1747,9 @@ function lookName() {
   if (targetCart) {
     const c = targetCart.cart, l = c.loco;
     if (l) return `Locomotive${l.burn > 0 || l.coal > 0 ? ` (coal: ${l.coal}${l.burn > 0 ? ` + ${Math.ceil(l.burn)}s` : ''})` : ' (no coal)'}${c.towed?.length ? `, pulling ${c.towed.length}` : ''}`;
-    return (c.store ? 'Storage Cart' : 'Minecart') + (c.tow ? ' (coupled)' : '');
+    return (c.store ? T`Storage Cart` : T`Minecart`) + (c.tow ? ' (coupled)' : '');
   }
-  if (targetVehicle) return targetVehicle.v.kind === 'boat' ? (targetVehicle.v.sail ? 'Sailing Ship (sneak and tap to open the hold)' : targetVehicle.v.store ? 'Chest Boat (sneak and tap to open)' : targetVehicle.v.fast ? 'Polymer Boat' : 'Boat') : 'Hot-Air Balloon';
+  if (targetVehicle) return targetVehicle.v.kind === 'boat' ? (targetVehicle.v.sail ? T`Sailing Ship (sneak and tap to open the hold)` : targetVehicle.v.store ? T`Chest Boat (sneak and tap to open)` : targetVehicle.v.fast ? T`Polymer Boat` : T`Boat`) : 'Hot-Air Balloon';
   if (targetMob) {
     const m = targetMob.mob;
     const name = m.spec.name ?? (m.kind === 'villager' ? villagerLabel(m) : capital(m.kind));
@@ -1736,15 +1789,18 @@ function onInvSlot(i) {
   }
   lastInvTap = { i, t: now };
   if (picked < 0) {
-    if (i >= ARMOUR_SLOT ? armour[i - ARMOUR_SLOT] : inventory.slots[i]) picked = i;
+    if (panelStack(i)) picked = i;
   } else if (picked === i) {
+    picked = -1;
+  } else if (i >= CLOTHES_SLOT || picked >= CLOTHES_SLOT) {
+    swapClothes(i, picked); // (F7)
     picked = -1;
   } else if (i >= ARMOUR_SLOT || picked >= ARMOUR_SLOT) {
     // between the backpack and an armour slot: only the right piece goes in each slot
     const [k, s] = i >= ARMOUR_SLOT ? [i - ARMOUR_SLOT, picked] : [picked - ARMOUR_SLOT, i];
     if (s >= ARMOUR_SLOT) { picked = -1; renderInventory(); return; }
     const item = inventory.slots[s];
-    if (item && armourPiece(item.id) !== k) toast(k === 4 ? 'That isn\'t a shield' : `That isn't ${ARMOUR_PIECES[k].name.toLowerCase()} armour`);
+    if (item && armourPiece(item.id) !== k) toast(k === 4 ? T`That isn't a shield` : T`That isn't ${ARMOUR_PIECES[k].name.toLowerCase()} armour`);
     else {
       const worn = armour[k], wornWear = armourWear[k], wornEnch = armourEnch[k];
       armour[k] = item?.id ?? null;
@@ -1773,7 +1829,7 @@ function wearHeld() {
   inventory.slots[inventory.selected] = worn ? { id: worn, count: 1, ...(wornWear ? { wear: wornWear } : {}), ...(wornEnch ? { ench: wornEnch } : {}) } : null;
   inventory.onChange();
   sound.pop();
-  toast(k === 4 ? `Carrying ${itemName(held.id).toLowerCase()}: it stops hits from in front of you` : `Wearing ${itemName(held.id).toLowerCase()} · armour ${Math.round(armourShare() * 100)}%`, 1800);
+  toast(k === 4 ? T`Carrying ${itemName(held.id).toLowerCase()}: it stops hits from in front of you` : T`Wearing ${itemName(held.id).toLowerCase()} · armour ${Math.round(armourShare() * 100)}%`, 1800);
 }
 
 // Is a block of this kind (a crafting table or butter churn) within reach?
@@ -1798,10 +1854,16 @@ function renderInventory() {
     el.innerHTML = armour[k] ? slotHTML({ id: armour[k], count: 1, wear: armourWear[k], ench: armourEnch[k] }) : `<span class="empty-armour">${['⛑', '👕', '👖', '👢', '🛡'][k]}</span>`;
     el.classList.toggle('picked', ARMOUR_SLOT + k === picked);
   }
-  $('armour-total').textContent = armourPoints() ? `blocks ${Math.round(armourShare() * 100)}% of creature damage` : '';
+  for (let k = 0; k < 4; k++) {
+    const el = invEls[CLOTHES_SLOT + k];
+    el.innerHTML = clothes[k] ? slotHTML(clothes[k]) : `<span class="empty-armour">${CLOTH_SLOTS[k].icon}</span>`;
+    el.title = clothes[k] ? '' : CLOTH_SLOTS[k].name;
+    el.classList.toggle('picked', CLOTHES_SLOT + k === picked);
+  }
+  $('armour-total').textContent = armourPoints() ? T`blocks ${Math.round(armourShare() * 100)}% of creature damage` : '';
   const hasTable = openedAt === TABLE || nearBlock(TABLE);
   const hasChurn = openedAt === CHURN || nearBlock(CHURN);
-  $('table-status').textContent = `— crafting table ${hasTable ? '✓' : '✗'} · butter churn ${hasChurn ? '✓' : '✗'}`;
+  $('table-status').textContent = T`— crafting table ${hasTable ? '✓' : '✗'} · butter churn ${hasChurn ? '✓' : '✗'}`;
   const list = $('recipes');
   list.innerHTML = '';
   const query = $('recipe-search').value.trim().toLowerCase();
@@ -1827,21 +1889,21 @@ function renderInventory() {
     const ings = r.in.map(([id, n]) => {
       const miss = countOf(id) < n ? ' missing' : '';
       const first = idsOf(id)[0];
-      return `<span class="ing${miss}" data-tip="${first}" data-tip-or="${idsOf(id).length > 1 ? idsOf(id).map(itemName).join(' or ') : ''}"><img src="${icons[first]}" alt="">${n}</span>`;
+      return `<span class="ing${miss}" data-tip="${first}" data-tip-or="${idsOf(id).length > 1 ? idsOf(id).map(itemName).join(T` or `) : ''}"><img src="${icons[first]}" alt="">${n}</span>`;
     }).join('');
     // tools are needed but not used up
     const tools = (r.tools ?? []).map((id) => {
       const miss = inventory.count(id) > 0 ? '' : ' missing';
-      return `<span class="ing tool${miss}" data-tip="${id}" data-tip-or="${itemName(id)} (not used up)"><img src="${icons[id]}" alt="">kept</span>`;
+      return `<span class="ing tool${miss}" data-tip="${id}" data-tip-or="${T`${itemName(id)} (not used up)`}"><img src="${icons[id]}" alt="">${T`kept`}</span>`;
     }).join('');
-    const also = (r.also ?? []).map(([id]) => ` + ${itemName(id)} back`).join('');
-    const where = r.churn ? ' (churn)' : r.table ? ' 🛠' : '';
+    const also = (r.also ?? []).map(([id]) => T` + ${itemName(id)} back`).join('');
+    const where = r.churn ? T` (churn)` : r.table ? ' 🛠' : '';
     row.innerHTML = `${ings}${tools}<span class="arrow">→</span><img class="outimg" src="${icons[r.out[0]]}" alt="" data-tip="${r.out[0]}">` +
       `<span class="name">${r.out[1] > 1 ? r.out[1] + ' × ' : ''}${itemName(r.out[0])}${also}${where}</span>`;
     const star = document.createElement('button');
     star.className = 'fav' + (fav ? ' on' : '');
     star.textContent = fav ? '★' : '☆';
-    star.title = fav ? 'Remove from favourites' : 'Add to favourites';
+    star.title = fav ? T`Remove from favourites` : T`Add to favourites`;
     star.addEventListener('click', () => {
       const k = recipeKey(r);
       settings.favs = fav ? settings.favs.filter((f) => f !== k) : [...settings.favs, k];
@@ -1854,12 +1916,12 @@ function renderInventory() {
     const pin = document.createElement('button');
     pin.className = 'pinb' + (pinned ? ' on' : '');
     pin.textContent = '📌';
-    pin.title = pinned ? 'Unpin from the screen' : 'Pin to the screen';
+    pin.title = pinned ? T`Unpin from the screen` : T`Pin to the screen`;
     pin.addEventListener('click', () => togglePin(r));
     row.appendChild(pin);
     const btn = document.createElement('button');
     btn.className = 'btn';
-    btn.textContent = 'Craft';
+    btn.textContent = T`Craft`;
     btn.disabled = !canMake;
     btn.addEventListener('click', () => {
       if (!r.in.every(([id, n]) => countOf(id) >= n) || (r.secret && !knowsOldWays())) return;
@@ -1870,13 +1932,13 @@ function renderInventory() {
       const cap = chargeCap(r.out[0]);
       let lost = cap ? inventory.addItem({ id: r.out[0], count: 1, ...(charge < cap ? { wear: cap - charge } : {}) }) : inventory.add(r.out[0], r.out[1]);
       for (const [id, n] of r.also ?? []) lost += inventory.add(id, n);
-      if (lost) toast('Inventory full: dropped at your feet');
+      if (lost) toast(T`Inventory full: dropped at your feet`);
       sound.pop();
     });
     row.appendChild(btn);
     list.appendChild(row);
   });
-  if (!count) list.innerHTML = `<p class="hint">${query ? `Nothing matches "${query.replace(/[<>&"]/g, '')}".` : favOnly ? 'No favourites yet: tap the ☆ beside a recipe.' : 'Nothing you can make right now.'}</p>`;
+  if (!count) list.innerHTML = `<p class="hint">${query ? T`Nothing matches "${query.replace(/[<>&"]/g, '')}".` : favOnly ? T`No favourites yet: tap the ☆ beside a recipe.` : T`Nothing you can make right now.`}</p>`;
 }
 
 // Pinned recipes: up to three, shown at the side of the screen with how many of each thing you have
@@ -1887,7 +1949,7 @@ function togglePin(r) {
   if (settings.pins.includes(k)) settings.pins = settings.pins.filter((p) => p !== k);
   else {
     settings.pins = [...settings.pins, k].slice(-MAX_PINS);
-    toast(`Pinned: ${itemName(r.out[0])}`, 1200);
+    toast(T`Pinned: ${itemName(r.out[0])}`, 1200);
   }
   saveSettings();
   renderPins();
@@ -2004,7 +2066,7 @@ function stationSlot(area, i) {
 
 function openStation(x, y, z, cart = null) {
   const t = !cart && treasures.find((tr) => tr.placed && !tr.found && tr.x === x && tr.y === y && tr.z === z);
-  if (t) { t.found = true; toast('You found the buried treasure!', 2500); sound.ding?.(); achieve('treasure'); }
+  if (t) { t.found = true; toast(T`You found the buried treasure!`, 2500); sound.ding?.(); achieve('treasure'); }
   const kind = cart ? 'chest' : stationKind(world.get(x, y, z));
   const nIn = cart ? cart.store.inputs.length : STATION_KINDS[kind].inputs;
   if (!cart) stations.get(x, y, z, kind);
@@ -2014,7 +2076,7 @@ function openStation(x, y, z, cart = null) {
   controls.reset();
   document.exitPointerLock?.();
   const K = STATION_KINDS[kind];
-  $('station-title').textContent = cart ? cart.title ?? 'Storage Cart' : K.name;
+  $('station-title').textContent = cart ? cart.title ?? T`Storage Cart` : K.name;
   $('station').classList.toggle('storage', !!K.storage);
   // build the slots for this kind of station
   const make = (parent, area, i) => {
@@ -2049,46 +2111,46 @@ function openStation(x, y, z, cart = null) {
   // what it can make
   const shownRecipes = K.crafter ? [crafterRecipe(x, y, z)].filter(Boolean) : K.recipes;
   $('st-recipes').innerHTML = shownRecipes.map((r) => {
-    const ing = r.in.map(([id, n]) => `<span class="ing" title="${idsOf(id).map(itemName).join(' or ')}"><img src="${icons[idsOf(id)[0]]}" alt="">${n}</span>`).join('');
-    const tools = (r.tools ?? []).map((id) => `<span class="ing tool" title="${itemName(id)} (not used up)"><img src="${icons[id]}" alt="">kept</span>`).join('');
-    const side = (r.side ?? []).map(([id, p]) => `<span class="ing side" title="${itemName(id)}: ${Math.round(p * 100)}% of the time"><img src="${icons[id]}" alt="">${Math.round(p * 100)}%</span>`).join('');
+    const ing = r.in.map(([id, n]) => `<span class="ing" title="${idsOf(id).map(itemName).join(T` or `)}"><img src="${icons[idsOf(id)[0]]}" alt="">${n}</span>`).join('');
+    const tools = (r.tools ?? []).map((id) => `<span class="ing tool" title="${T`${itemName(id)} (not used up)`}"><img src="${icons[id]}" alt="">${T`kept`}</span>`).join('');
+    const side = (r.side ?? []).map(([id, p]) => `<span class="ing side" title="${T`${itemName(id)}: ${Math.round(p * 100)}% of the time`}"><img src="${icons[id]}" alt="">${Math.round(p * 100)}%</span>`).join('');
     return `<div class="recipe">${ing}${tools}<span class="arrow">→</span>` + (r.out ? `<img class="outimg" src="${icons[r.out[0]]}" alt="" data-tip="${r.out[0]}">` +
       `<span class="name">${r.out[1] > 1 ? r.out[1] + ' × ' : ''}${itemName(r.out[0])}</span>` : '') + (side ? `<span class="sides">${r.out ? '+ ' : ''}${side}</span>` : '') + '</div>';
-  }).join('') + (kind === 'charger' ? '<p class="hint">Put in a battery, or anything that runs on one (a portable lamp, jackhammer, jetpack, drill, chainsaw, hover boots, goggles or magnet ring): ' +
-    'it charges while it has electricity. Join it to a generator with electrum wire, or set it right beside one.</p>'
-    : kind === 'reactor' ? `<p class="hint">Put fuel rods in: each burns for ${ROD_LIFE / 60} minutes (an enriched rod twice as long), making ${REACTOR_POWER} power, and heats the reactor. ` +
-    'A burnt-out rod is left spent: nuclear waste, so keep it in a lead-lined chest. Water, ice or packed ice touching it (each face counts) cools it. If it gets too hot it melts down, so keep plenty of water round it, take rods out, or give it a ' +
-    'signal (a lever, or a power meter set to signal a shortfall) to push its control rods in and stop it.</p>'
-    : K.holder ? `<p class="hint">${kind === 'planter' ? 'Put saplings, seeds or vegetables in (or feed them in with a hopper): it plants one on the grass or dirt in front of it whenever there\'s room.'
-    : 'Put empty buckets in for milking yaks, and wheat to feed the animals (their coats grow back faster). Wheat, seeds or berries also feed pairs of animals so they have young. What it gets comes out of its back, into a chest, hopper or belt.'}</p>`
-    : kind === 'winepress' || kind === 'cheesepress' ? `<p class="hint">It needs no fuel or power. Lay what it makes down in an oak barrel to age: ${kind === 'winepress' ? 'grape juice becomes wine, apple juice cider and berry juice berry wine in a day, and finer still three days later' : 'curds become cheese in a day, and aged cheese three days later'}.</p>`
-    : kind === 'bottler' ? `<p class="hint">Pipe water or lava into it with a liquid sink or supplier pipe: it fills the buckets put in it (lava goes in lead buckets). It holds ${logistics.bottlerText(x, y, z)}.</p>`
-    : kind === 'polypress' ? '<p class="hint">Turn it with a shaft. Sawdust and hide glue (leather rendered in an oven) make polymer pellets; two pellets press into a sheet.</p>'
-    : kind === 'beehouse' ? '<p class="hint">Put in a princess and a drone (catch them from a wild hive with a bee scoop), and up to two frames for more combs. ' +
-      'The princess becomes a queen and works through her life filling the trays with combs, then leaves a new princess and some drones. ' +
-      'Each of them takes after one parent or the other, but two different species can now and then breed a new one. ' +
-      'Each species needs its own flowers nearby and its own time and place to work: see its tip. Spin the combs in a comb centrifuge.</p>'
-    : kind === 'compost' ? '<p class="hint">It needs no fuel or power: scraps just rot down, given time. Tap a crop or sapling with fertiliser to grow it a step.</p>'
-    : kind === 'fishtrap' ? '<p class="hint">Sink it in water and put worms in for bait: every so often something swims in. Collect the catch from the trays (or put a hopper under it).</p>'
-    : kind === 'sieve' ? '<p class="hint">It needs no fuel or power: you shake it by hand. What it sifts out (shown as a chance) collects in the trays on the right: keep them emptied (a hopper underneath does it), or things that don\'t fit are lost, and once they\'re full it stops.</p>'
-    : kind === 'washer' ? '<p class="hint">Times are at 1x speed. Drive it with a shaft like the rock crusher, and give it water: a source or flowing water touching any side. ' +
-      'Clean dust smelts one for one (dirty dust only three for four). The washings sometimes give an extra dust, a trace of another metal, and sludge (4 make clay).</p>'
-    : kind === 'pcrafter' ? '<p class="hint">Hang item frames on it (up to four) showing what to make: it makes the first, and steps on ' +
-    'to the next each time it gets a signal (a lever, button, item counter...). Fill it with hoppers or belts and empty it with a hopper underneath.</p>'
-    : K.crafter ? '<p class="hint">Hang an item frame on it showing what to make. Whenever the ingredients are inside, ' +
-    'it makes one, a second at a time, into the output slot: fill it with hoppers or belts and empty it with a hopper underneath.</p>'
-    : K.electric ? '<p class="hint">Times are at 1x speed: it runs at 2x with all the electricity it wants. Join it to a generator ' +
-    'with electrum wire or cable (or set it right beside one). ' + (kind === 'esmelter' ? 'It needs no fuel.</p>'
-    : kind === 'arc' ? 'It needs no fuel, smelts twice as fast as the electric smelter, and makes invar and starsteel (from meteoric iron), which no fire is hot enough for.</p>'
-    : kind === 'freezer' ? 'Water buckets come back empty. Packed ice cools a reactor better than water, and doesn\'t melt.</p>'
-    : kind === 'centrifuge' ? 'Enriched uranium makes fuel rods that burn twice as long. Spent rods slowly give back a little uranium (and stop being waste).</p>'
-    : 'It gets half as much again out of everything as the rock crusher, and sometimes one more.</p>')
-    : K.powered ? '<p class="hint">Times are at 1x speed. Drive it with a water wheel or windmill by turning a shaft or gear ' +
-    'against any face; gear it up for more speed.' + (kind === 'crusher' ? ' Ore dust smelts into ingots, so crushing ore doubles what you get.' : '') + '</p>'
-    : '<p class="hint">Fuel, in items cooked per piece: log or planks 1, stick ½, coal or charcoal 10, ' +
-    'slime fuel 40, lava bucket 100 (their buckets are left in the fuel slot). Fuel is only used while something is cooking.' +
-    (K.speed ? ' A blast smelter works twice as fast on the same fuel.' : '') +
-    (K.water ? ' It needs water: tap it with a water bucket (or leave it out in the rain). Every two teas use a level.' : '') + '</p>');
+  }).join('') + (kind === 'charger' ? T`<p class="hint">Put in a battery, or anything that runs on one (a portable lamp, jackhammer, jetpack, drill, chainsaw, hover boots, goggles or magnet ring): ` +
+    T`it charges while it has electricity. Join it to a generator with electrum wire, or set it right beside one.</p>`
+    : kind === 'reactor' ? T`<p class="hint">Put fuel rods in: each burns for ${ROD_LIFE / 60} minutes (an enriched rod twice as long), making ${REACTOR_POWER} power, and heats the reactor. ` +
+    T`A burnt-out rod is left spent: nuclear waste, so keep it in a lead-lined chest. Water, ice or packed ice touching it (each face counts) cools it. If it gets too hot it melts down, so keep plenty of water round it, take rods out, or give it a ` +
+    T`signal (a lever, or a power meter set to signal a shortfall) to push its control rods in and stop it.</p>`
+    : K.holder ? `<p class="hint">${kind === 'planter' ? T`Put saplings, seeds or vegetables in (or feed them in with a hopper): it plants one on the grass or dirt in front of it whenever there's room.`
+    : T`Put empty buckets in for milking yaks, and wheat to feed the animals (their coats grow back faster). Wheat, seeds or berries also feed pairs of animals so they have young. What it gets comes out of its back, into a chest, hopper or belt.`}</p>`
+    : kind === 'winepress' || kind === 'cheesepress' ? T`<p class="hint">It needs no fuel or power. Lay what it makes down in an oak barrel to age: ${kind === 'winepress' ? T`grape juice becomes wine, apple juice cider and berry juice berry wine in a day, and finer still three days later` : T`curds become cheese in a day, and aged cheese three days later`}.</p>`
+    : kind === 'bottler' ? T`<p class="hint">Pipe water or lava into it with a liquid sink or supplier pipe: it fills the buckets put in it (lava goes in lead buckets). It holds ${logistics.bottlerText(x, y, z)}.</p>`
+    : kind === 'polypress' ? T`<p class="hint">Turn it with a shaft. Sawdust and hide glue (leather rendered in an oven) make polymer pellets; two pellets press into a sheet.</p>`
+    : kind === 'beehouse' ? T`<p class="hint">Put in a princess and a drone (catch them from a wild hive with a bee scoop), and up to two frames for more combs. ` +
+      T`The princess becomes a queen and works through her life filling the trays with combs, then leaves a new princess and some drones. ` +
+      T`Each of them takes after one parent or the other, but two different species can now and then breed a new one. ` +
+      T`Each species needs its own flowers nearby and its own time and place to work: see its tip. Spin the combs in a comb centrifuge.</p>`
+    : kind === 'compost' ? T`<p class="hint">It needs no fuel or power: scraps just rot down, given time. Tap a crop or sapling with fertiliser to grow it a step.</p>`
+    : kind === 'fishtrap' ? T`<p class="hint">Sink it in water and put worms in for bait: every so often something swims in. Collect the catch from the trays (or put a hopper under it).</p>`
+    : kind === 'sieve' ? T`<p class="hint">It needs no fuel or power: you shake it by hand. What it sifts out (shown as a chance) collects in the trays on the right: keep them emptied (a hopper underneath does it), or things that don't fit are lost, and once they're full it stops.</p>`
+    : kind === 'washer' ? T`<p class="hint">Times are at 1x speed. Drive it with a shaft like the rock crusher, and give it water: a source or flowing water touching any side. ` +
+      T`Clean dust smelts one for one (dirty dust only three for four). The washings sometimes give an extra dust, a trace of another metal, and sludge (4 make clay).</p>`
+    : kind === 'pcrafter' ? T`<p class="hint">Hang item frames on it (up to four) showing what to make: it makes the first, and steps on ` +
+    T`to the next each time it gets a signal (a lever, button, item counter...). Fill it with hoppers or belts and empty it with a hopper underneath.</p>`
+    : K.crafter ? T`<p class="hint">Hang an item frame on it showing what to make. Whenever the ingredients are inside, ` +
+    T`it makes one, a second at a time, into the output slot: fill it with hoppers or belts and empty it with a hopper underneath.</p>`
+    : K.electric ? T`<p class="hint">Times are at 1x speed: it runs at 2x with all the electricity it wants. Join it to a generator ` +
+    T`with electrum wire or cable (or set it right beside one). ` + (kind === 'esmelter' ? T`It needs no fuel.</p>`
+    : kind === 'arc' ? T`It needs no fuel, smelts twice as fast as the electric smelter, and makes invar and starsteel (from meteoric iron), which no fire is hot enough for.</p>`
+    : kind === 'freezer' ? T`Water buckets come back empty. Packed ice cools a reactor better than water, and doesn't melt.</p>`
+    : kind === 'centrifuge' ? T`Enriched uranium makes fuel rods that burn twice as long. Spent rods slowly give back a little uranium (and stop being waste).</p>`
+    : T`It gets half as much again out of everything as the rock crusher, and sometimes one more.</p>`)
+    : K.powered ? T`<p class="hint">Times are at 1x speed. Drive it with a water wheel or windmill by turning a shaft or gear ` +
+    T`against any face; gear it up for more speed.` + (kind === 'crusher' ? T` Ore dust smelts into ingots, so crushing ore doubles what you get.` : '') + '</p>'
+    : T`<p class="hint">Fuel, in items cooked per piece: log or planks 1, stick ½, coal or charcoal 10, ` +
+    T`slime fuel 40, lava bucket 100 (their buckets are left in the fuel slot). Fuel is only used while something is cooking.` +
+    (K.speed ? T` A blast smelter works twice as fast on the same fuel.` : '') +
+    (K.water ? T` It needs water: tap it with a water bucket (or leave it out in the rain). Every two teas use a level.` : '') + '</p>');
   $('station').classList.remove('hidden');
   renderStation();
 }
@@ -2105,7 +2167,7 @@ function renderStation() {
   const st = currentStation();
   if (!st) return;
   const ups = upgradeStacks(st);
-  $('st-upgrades').textContent = ups.length ? `Upgrades: ${ups.map((u) => `${itemName(u.id).replace(' Upgrade', '').toLowerCase()} × ${u.count}`).join(', ')}` : '';
+  $('st-upgrades').textContent = ups.length ? T`Upgrades: ${ups.map((u) => `${itemName(u.id).replace(' Upgrade', '').toLowerCase()} × ${u.count}`).join(', ')}` : '';
   for (const el of $('station').querySelectorAll('.slot')) {
     const area = el.dataset.area, i = +el.dataset.i;
     el.innerHTML = slotHTML(stationSlot(area, i).get());
@@ -2113,13 +2175,13 @@ function renderStation() {
   }
   const K = STATION_KINDS[st.kind];
   if (K.storage) {
-    $('st-status').textContent = `${st.inputs.filter(Boolean).length} of ${st.inputs.length} slots used`;
+    $('st-status').textContent = T`${st.inputs.filter(Boolean).length} of ${st.inputs.length} slots used`;
     if (K.ages) {
       // a barrel: how the first thing that's ageing is coming along
       const i = st.inputs.findIndex((s) => s && AGING[s.id]);
       const s = st.inputs[i], cellar = inCellar(world, openStationAt.x, openStationAt.y, openStationAt.z);
-      $('st-status').textContent = s ? `${itemName(s.id)} → ${itemName(AGING[s.id][0])}: ${Math.floor(Math.min(1, (st.age?.[i] ?? 0) / (AGING[s.id][1] * DAY_LENGTH)) * 100)}% (${AGING[s.id][1]} day${AGING[s.id][1] > 1 ? 's' : ''} in all)${cellar ? ', faster in the cellar' : ''}`
-        : `Lay down grape, apple or berry juice, or curds, to age: juice becomes wine (or cider) in a day, then something finer after three more; curds become cheese, then aged cheese. ${cellar ? 'This barrel is in a cellar: things age faster here' : 'A barrel where no daylight reaches (a cellar) ages things faster'}`;
+      $('st-status').textContent = s ? T`${itemName(s.id)} → ${itemName(AGING[s.id][0])}: ${Math.floor(Math.min(1, (st.age?.[i] ?? 0) / (AGING[s.id][1] * DAY_LENGTH)) * 100)}% (${AGING[s.id][1]} day${AGING[s.id][1] > 1 ? 's' : ''} in all)${cellar ? T`, faster in the cellar` : ''}`
+        : T`Lay down grape, apple or berry juice, or curds, to age: juice becomes wine (or cider) in a day, then something finer after three more; curds become cheese, then aged cheese. ${cellar ? T`This barrel is in a cellar: things age faster here` : T`A barrel where no daylight reaches (a cellar) ages things faster`}`;
     }
     return;
   }
@@ -2128,8 +2190,8 @@ function renderStation() {
   if (st.kind === 'charger') {
     const s = st.inputs[0], { x, y, z } = openStationAt;
     $('st-progress').style.width = s && chargeCap(s.id) ? `${chargeLeft(s) / chargeCap(s.id) * 100}%` : '0%';
-    $('st-status').textContent = !s ? `Put a battery in. ${electric.statusAt(x, y, z)}` : !s.wear ? `${itemName(s.id)}: fully charged` :
-      `${itemName(s.id)}: ${Math.floor(chargeLeft(s) / chargeCap(s.id) * 100)}% charged. ${electric.statusAt(x, y, z)}`;
+    $('st-status').textContent = !s ? T`Put a battery in. ${electric.statusAt(x, y, z)}` : !s.wear ? T`${itemName(s.id)}: fully charged` :
+      T`${itemName(s.id)}: ${Math.floor(chargeLeft(s) / chargeCap(s.id) * 100)}% charged. ${electric.statusAt(x, y, z)}`;
     return;
   }
   if (st.kind === 'beehouse') {
@@ -2144,49 +2206,49 @@ function renderStation() {
     return;
   }
   if (K.holder) {
-    $('st-status').textContent = st.kind === 'ranch' ? `${machines.drillStatus(openStationAt.x, openStationAt.y, openStationAt.z)}` : `${st.inputs.filter(Boolean).reduce((t, s) => t + s.count, 0)} saplings to plant`;
+    $('st-status').textContent = st.kind === 'ranch' ? `${machines.drillStatus(openStationAt.x, openStationAt.y, openStationAt.z)}` : T`${st.inputs.filter(Boolean).reduce((t, s) => t + s.count, 0)} saplings to plant`;
     return;
   }
   if (K.crafter) {
     const want = crafterRecipe(openStationAt.x, openStationAt.y, openStationAt.z);
-    $('st-status').textContent = !want ? 'Hang an item frame on it showing what to make' : r ? `Making ${itemName(want.out[0]).toLowerCase()}…` : `Put in what ${itemName(want.out[0]).toLowerCase()} needs`;
+    $('st-status').textContent = !want ? T`Hang an item frame on it showing what to make` : r ? T`Making ${itemName(want.out[0]).toLowerCase()}…` : T`Put in what ${itemName(want.out[0]).toLowerCase()} needs`;
     return;
   }
   const sideFull = !r && (st.side ?? []).length && st.side.every(Boolean) && K.recipes.some((q) => q.side && q.in.every(([id, n]) => stations.count(st, id) >= n));
   if (st.kind === 'sieve') {
-    $('st-status').textContent = r ? `Sifting ${itemName(r.in[0][0]).toLowerCase()}…` : sideFull ? 'The trays are full: take what\'s been sifted out' : 'Put gravel or dirt in';
+    $('st-status').textContent = r ? T`Sifting ${itemName(r.in[0][0]).toLowerCase()}…` : sideFull ? T`The trays are full: take what's been sifted out` : T`Put gravel or dirt in`;
     return;
   }
   if (st.kind === 'fishtrap') {
     const wet = wetAt(world, openStationAt.x, openStationAt.y, openStationAt.z);
-    $('st-status').textContent = !wet ? 'It needs to be in water' : r ? 'Baited: waiting for a bite…' : sideFull ? 'The trays are full: take out the catch' : 'Put worms in for bait';
+    $('st-status').textContent = !wet ? T`It needs to be in water` : r ? T`Baited: waiting for a bite…` : sideFull ? T`The trays are full: take out the catch` : T`Put worms in for bait`;
     return;
   }
   if (st.kind === 'washer' && !wetAt(world, openStationAt.x, openStationAt.y, openStationAt.z)) {
-    $('st-status').textContent = `It needs water touching it. ${kinetics.statusAt(openStationAt.x, openStationAt.y, openStationAt.z)}`;
+    $('st-status').textContent = T`It needs water touching it. ${kinetics.statusAt(openStationAt.x, openStationAt.y, openStationAt.z)}`;
     return;
   }
-  if (sideFull) { $('st-status').textContent = 'The by-product slots are full: empty them to carry on'; return; }
+  if (sideFull) { $('st-status').textContent = T`The by-product slots are full: empty them to carry on`; return; }
   if (K.passive) {
-    $('st-status').textContent = r ? `Rotting down into ${itemName(r.out[0]).toLowerCase()}…` : 'Put plant scraps in: sawdust, leaves, seeds, saplings, wheat, cane, berries or flowers';
+    $('st-status').textContent = r ? T`Rotting down into ${itemName(r.out[0]).toLowerCase()}…` : T`Put plant scraps in: sawdust, leaves, seeds, saplings, wheat, cane, berries or flowers`;
     return;
   }
   if (STATION_KINDS[st.kind].powered) {
     const { x, y, z } = openStationAt;
     const power = K.electric ? electric.statusAt(x, y, z) : kinetics.statusAt(x, y, z);
     const verb = STATION_KINDS[st.kind].verb;
-    $('st-status').textContent = r && st.speed > 0 ? `${verb} ${itemName(idsOf(r.in[0][0])[0]).toLowerCase()}… ${power}` : `${r ? '' : 'Put something in. '}${power}`;
+    $('st-status').textContent = r && st.speed > 0 ? `${verb} ${itemName(idsOf(r.in[0][0])[0]).toLowerCase()}… ${power}` : `${r ? '' : T`Put something in. `}${power}`;
     return;
   }
   if (K.water && !(BLOCKS[world.get(openStationAt.x, openStationAt.y, openStationAt.z)]?.water > 0)) {
-    $('st-status').textContent = 'The cauldron is dry: tap it with a water bucket, or leave it out in the rain';
+    $('st-status').textContent = T`The cauldron is dry: tap it with a water bucket, or leave it out in the rain`;
     return;
   }
   $('st-flame').style.opacity = st.burn > 0 ? String(0.35 + 0.65 * (st.burn / (st.burnMax || 1))) : '0.12';
-  const fuelLeft = st.burn > 1e-9 ? ` (fuel for ${+st.burn.toFixed(1)} more)` : '';
+  const fuelLeft = st.burn > 1e-9 ? T` (fuel for ${+st.burn.toFixed(1)} more)` : '';
   const hot = !r && stations.tooHotFor(st);
-  $('st-status').textContent = r ? (st.burn > 1e-9 || (st.fuel && isFuel(st.fuel.id)) ? `Making ${itemName(r.out[0]).toLowerCase()}…${fuelLeft}` : 'Needs fuel') :
-    hot ? `${itemName(hot.out[0])} needs more heat: smelt it in a blast smelter` : `Put ingredients in${fuelLeft}`;
+  $('st-status').textContent = r ? (st.burn > 1e-9 || (st.fuel && isFuel(st.fuel.id)) ? T`Making ${itemName(r.out[0]).toLowerCase()}…${fuelLeft}` : T`Needs fuel`) :
+    hot ? T`${itemName(hot.out[0])} needs more heat: smelt it in a blast smelter` : T`Put ingredients in${fuelLeft}`;
 }
 
 // Chest buttons: move everything in the backpack (not the hotbar) into the chest, or take it all out.
@@ -2245,7 +2307,7 @@ function quickStack() {
   }
   sound.pop();
   inventory.onChange();
-  toast(moved ? `Stacked ${moved} item${moved > 1 ? 's' : ''} into ${chests} chest${chests > 1 ? 's' : ''} nearby` : 'No chest nearby holds any of the things in your backpack');
+  toast(moved ? T`Stacked ${moved} item${moved > 1 ? 's' : ''} into ${chests} chest${chests > 1 ? 's' : ''} nearby` : T`No chest nearby holds any of the things in your backpack`);
   return moved;
 }
 $('btn-quick-stack').addEventListener('click', () => { picked = -1; quickStack(); });
@@ -2254,7 +2316,7 @@ $('btn-chest-match').addEventListener('click', () => {
   if (!st) return;
   const n = stackInto(st.inputs);
   sound.pop(); inventory.onChange(); renderStation();
-  if (!n) toast('Nothing in your backpack matches what\'s in here');
+  if (!n) toast(T`Nothing in your backpack matches what's in here`);
 });
 $('btn-chest-in').addEventListener('click', () => chestMove(true));
 $('btn-chest-out').addEventListener('click', () => chestMove(false));
@@ -2281,7 +2343,7 @@ function onStationSlot(area, i) {
     if (got) {
       const left = inventory.addItem(got);
       slot.set(left ? { id: got.id, count: left } : null);
-      if (left) toast('Inventory full: dropped at your feet'); else sound.pop();
+      if (left) toast(T`Inventory full: dropped at your feet`); else sound.pop();
     }
     renderStation();
     return;
@@ -2298,9 +2360,9 @@ function onStationSlot(area, i) {
   const a = from.get(), b = to.get();
   if (!a || area === 'out' || area === 'side') { renderStation(); return; } // nothing can be put into the result slots
   const K = STATION_KINDS[st.kind];
-  if (area === 'in' && openStationAt.cart?.backpack && isBackpack(a.id)) { toast('A backpack won\'t go inside a backpack'); renderStation(); return; }
-  if (area === 'in' && K?.accepts && !K.accepts.includes(a.id)) { toast(`The ${K.name.toLowerCase()} won't take ${itemName(a.id).toLowerCase()}`); renderStation(); return; }
-  if (area === 'fuel' && !isFuel(a.id)) { toast(`${itemName(a.id)} won't burn`); renderStation(); return; }
+  if (area === 'in' && openStationAt.cart?.backpack && isBackpack(a.id)) { toast(T`A backpack won't go inside a backpack`); renderStation(); return; }
+  if (area === 'in' && K?.accepts && !K.accepts.includes(a.id)) { toast(T`The ${K.name.toLowerCase()} won't take ${itemName(a.id).toLowerCase()}`); renderStation(); return; }
+  if (area === 'fuel' && !isFuel(a.id)) { toast(T`${itemName(a.id)} won't burn`); renderStation(); return; }
   if (fromArea === 'fuel' && b && !isFuel(b.id)) { renderStation(); return; }
   if (b && b.id === a.id && !a.pack && !b.pack) {
     const k = Math.min(a.count, maxStack(a.id) - b.count);
@@ -2327,7 +2389,7 @@ function gatherInto(list, i, sources) {
     s.count += k; t.count -= k; got += k;
     if (!t.count) src[j] = null;
   }
-  if (got) { sound.pop(); toast(`Gathered ${got} more ${itemName(s.id).toLowerCase()}`, 1200); }
+  if (got) { sound.pop(); toast(T`Gathered ${got} more ${itemName(s.id).toLowerCase()}`, 1200); }
   return got;
 }
 // Put the stack from[i] into `slots` (topping up stacks first, then empty slots). Returns how many went.
@@ -2365,8 +2427,8 @@ function quickMoveStation(area, i) {
   if (area === 'inv') {
     const a = inventory.slots[i];
     if (!a) return;
-    if (openStationAt.cart?.backpack && isBackpack(a.id)) { toast('A backpack won\'t go inside a backpack'); return; }
-    if (K.accepts && !K.accepts.includes(a.id)) { toast(`The ${K.name.toLowerCase()} won't take ${itemName(a.id).toLowerCase()}`); return; }
+    if (openStationAt.cart?.backpack && isBackpack(a.id)) { toast(T`A backpack won't go inside a backpack`); return; }
+    if (K.accepts && !K.accepts.includes(a.id)) { toast(T`The ${K.name.toLowerCase()} won't take ${itemName(a.id).toLowerCase()}`); return; }
     const ingredient = (K.recipes ?? []).some?.((r) => (r.in ?? []).some(([ing]) => (Array.isArray(ing) ? ing : [ing]).includes(a.id)));
     if (!K.storage && !K.crafter && !K.powered && !K.holder && isFuel(a.id) && !(st.fuel && st.fuel.id !== a.id) && !ingredient) {
       // fuel into the fuel slot
@@ -2380,7 +2442,7 @@ function quickMoveStation(area, i) {
     const left = inventory.addItem(a);
     moved = a.count - left;
     slot.set(left ? { ...a, count: left } : null);
-    if (left) toast('Inventory full: dropped at your feet');
+    if (left) toast(T`Inventory full: dropped at your feet`);
   }
   if (moved) sound.pop();
   inventory.onChange();
@@ -2437,7 +2499,7 @@ document.addEventListener('click', (e) => { if (performance.now() < noClickUntil
 function openSplit(el, w) {
   const s = w?.slot.get();
   if (!s) return;
-  if (s.count < 2) { toast('There\'s only one of those'); return; }
+  if (s.count < 2) { toast(T`There's only one of those`); return; }
   splitting = w;
   noClickUntil = performance.now() + 500;
   $('inv-tip').classList.remove('show');
@@ -2471,7 +2533,7 @@ function doSplit(n) {
     w.done();
     return;
   }
-  toast('There\'s no empty slot to split it into');
+  toast(T`There's no empty slot to split it into`);
 }
 $('split-range').addEventListener('input', (e) => { $('split-n').textContent = e.target.value; });
 $('btn-split-half').addEventListener('click', () => doSplit(Math.floor((splitting?.slot.get()?.count ?? 0) / 2)));
@@ -2512,7 +2574,7 @@ function netHit(m, r) {
   if (dead || activeSlot !== MP_SLOT) return;
   const from = r?.pos ?? player.pos;
   if (shieldBlocks(from, m.dmg)) return;
-  damage(armoured(m.dmg), `Beaten by ${m.name}`);
+  damage(armoured(m.dmg), T`Beaten by ${m.name}`);
   player.kx += m.k?.[0] ?? 0; player.kz += m.k?.[1] ?? 0;
   if (player.onGround) player.vel.y = Math.max(player.vel.y, 4);
   if (dead) net.send({ t: 'slain', by: m.id });
@@ -2532,7 +2594,7 @@ function hitMob() {
     if (hasEnch(held, 'flame') && !m.spec.burns) m.burning = 4;
     const wasDying = !!m.dying;
     giveDrops(mobs.hurt(m, tidalHit(m, dmg), player.pos)); // ((F6) a tidal hammer)
-    if (mobs.blocked) { toast(`It hides behind its slab: get round its side, or parry its swing`, 1500); wearOutHeld(1); return; }
+    if (mobs.blocked) { toast(T`It hides behind its slab: get round its side, or parry its swing`, 1500); wearOutHeld(1); return; }
     if (!wasDying) foughtSkill('melee', m, dmg);
     wearOutHeld(1);
     return;
@@ -2554,7 +2616,7 @@ function hitMob() {
   }
   // (E6) a whistle or a treat, used on your own wolf, opens its training and orders
   if (targetMob.mob.kind === 'wolf' && targetMob.mob.tame && (inventory.heldId() === WHISTLE || inventory.heldId() === WOLF_TREAT)) {
-    if (targetMob.mob.puppet) toast('That wolf answers to someone else', 1500); else openWolfPanel(targetMob.mob);
+    if (targetMob.mob.puppet) toast(T`That wolf answers to someone else`, 1500); else openWolfPanel(targetMob.mob);
     return;
   }
   const wasTame = targetMob.mob.tame;
@@ -2565,7 +2627,7 @@ function hitMob() {
   if (r.ride) { mountMob(targetMob.mob); return; }
   for (const [id, n] of r.take) inventory.remove(id, n);
   for (const [id, n] of r.give) {
-    if (inventory.add(id, n) > 0) toast('Inventory full: dropped at your feet');
+    if (inventory.add(id, n) > 0) toast(T`Inventory full: dropped at your feet`);
     else { toast(`+${n} ${itemName(id)}`, 1200); sound.pop(); }
   }
   if (r.give.some(([id]) => id === BK.STAR_MOTE) && r.take.some(([id]) => id === BK.GLASS_JAR)) achieve('starjar'); // (R6)
@@ -2575,7 +2637,7 @@ function hitMob() {
 // Raw sugar cane: a heart of health and half a point of food. Eating five or more in a day
 // (they're counted from sunrise) gives you food poisoning.
 function eatCane() {
-  if (hunger > MAX_HUNGER - 1 && health >= MAX_HEALTH) { toast('You\'re not hungry'); return; }
+  if (hunger > MAX_HUNGER - 1 && health >= MAX_HEALTH) { toast(T`You're not hungry`); return; }
   hunger = Math.min(MAX_HUNGER, hunger + 1);
   health = Math.min(MAX_HEALTH, health + 2);
   inventory.consumeHeld();
@@ -2583,9 +2645,9 @@ function eatCane() {
   caneToday++;
   if (caneToday >= 5) {
     poisoned = Math.max(poisoned, 20);
-    toast('Too much raw sugar cane! You have food poisoning.', 2500);
+    toast(T`Too much raw sugar cane! You have food poisoning.`, 2500);
   } else {
-    toast(`Ate raw sugar cane (${caneToday} today${caneToday === 4 ? ': any more and you\'ll feel sick' : ''})`, 1800);
+    toast(T`Ate raw sugar cane (${caneToday} today${caneToday === 4 ? T`: any more and you'll feel sick` : ''})`, 1800);
   }
   renderHunger();
   renderHealth();
@@ -2593,12 +2655,12 @@ function eatCane() {
 
 // (v35) A bandage heals 4 hearts and cures food poisoning.
 function useBandage() {
-  if (health >= MAX_HEALTH && !poisoned) { toast('You don\'t need a bandage', 1500); return; }
+  if (health >= MAX_HEALTH && !poisoned) { toast(T`You don't need a bandage`, 1500); return; }
   inventory.consumeHeld();
   health = Math.min(MAX_HEALTH, health + 8);
   poisoned = 0;
   sound.pop();
-  toast('You bandage yourself up', 1500);
+  toast(T`You bandage yourself up`, 1500);
   renderHealth();
 }
 function eat(id) {
@@ -2609,18 +2671,18 @@ function eat(id) {
     inventory.add(BUCKET, 1);
     poisoned = 20;
     sound.gulp();
-    toast('Yuck! You have food poisoning.', 2500);
+    toast(T`Yuck! You have food poisoning.`, 2500);
     renderHealth();
     return;
   }
-  if (hunger > MAX_HUNGER - 1) { toast('You\'re not hungry'); return; } // (hunger drains constantly, so never exactly full)
+  if (hunger > MAX_HUNGER - 1) { toast(T`You're not hungry`); return; } // (hunger drains constantly, so never exactly full)
   hunger = Math.min(MAX_HUNGER, hunger + foodValue(id) * (1 + skillPerk('cooking', 'filling')));
   inventory.consumeHeld();
-  if (ITEMS[id]?.risky && Math.random() < ITEMS[id].risky) { poisoned = Math.max(poisoned, 15); toast('Ugh! That wasn\'t cooked: you have food poisoning.', 2500); renderHealth(); } // (v34: raw chicken)
+  if (ITEMS[id]?.risky && Math.random() < ITEMS[id].risky) { poisoned = Math.max(poisoned, 15); toast(T`Ugh! That wasn't cooked: you have food poisoning.`, 2500); renderHealth(); } // (v34: raw chicken)
   if (foodValue(id) >= 6) {
     const was = effects.fed > 0;
     effects.fed = Math.max(effects.fed, foodValue(id) * 20); // a hearty meal keeps you going: the better the meal, the longer
-    if (!was) toast(`${ITEMS[id]?.bottle ? "Drank" : "Ate"} ${itemName(id).toLowerCase()}: you feel well fed`, 1600);
+    if (!was) toast(T`${ITEMS[id]?.bottle ? T`Drank` : T`Ate`} ${itemName(id).toLowerCase()}: you feel well fed`, 1600);
     achieve('eat');
   }
   const meal = ITEMS[id]?.meal;
@@ -2630,13 +2692,13 @@ function eat(id) {
     if (meal[0] === 'heal') { poisoned = 0; renderHealth(); }
     if (meal[0] === 'warm') ailments.chill = 0;
     if (meal[0] === 'cool') ailments.heat = 0;
-    toast(`${itemName(id)}: you ${ITEMS[id].about}`, 1800);
+    toast(T`${itemName(id)}: you ${ITEMS[id].about}`, 1800);
   }
-  if (ITEMS[id]?.bottle && inventory.add(GLASS_BOTTLE, 1)) toast('Inventory full: dropped at your feet');
+  if (ITEMS[id]?.bottle && inventory.add(GLASS_BOTTLE, 1)) toast(T`Inventory full: dropped at your feet`);
   if (ITEMS[id]?.honey) { inventory.add(GLASS_BOTTLE, 1); health = Math.min(MAX_HEALTH, health + 2); renderHealth(); }
-  if (id === PUFFERFISH) { poisoned = Math.max(poisoned, 15); toast('Ugh! The pufferfish was poisonous.', 2500); renderHealth(); }
+  if (id === PUFFERFISH) { poisoned = Math.max(poisoned, 15); toast(T`Ugh! The pufferfish was poisonous.`, 2500); renderHealth(); }
   sound.eat();
-  toast(`${ITEMS[id]?.bottle ? "Drank" : "Ate"} ${itemName(id).toLowerCase()}`, 1000);
+  toast(`${ITEMS[id]?.bottle ? T`Drank` : T`Ate`} ${itemName(id).toLowerCase()}`, 1000);
   renderHunger();
 }
 
@@ -2696,7 +2758,7 @@ function dyeBlock(x, y, z, c) {
     signs.setColor(x, y, z, c);
     inventory.consumeHeld();
     sound.pop();
-    toast(`The writing is ${COLORS[c].name.toLowerCase()} now`, 1500);
+    toast(T`The writing is ${COLORS[c].name.toLowerCase()} now`, 1500);
     return true;
   }
   if (id === WOOL || (id > DYED_WOOL && id <= DYED_WOOL + 9)) to = dyedWool(c);
@@ -2721,17 +2783,17 @@ function lampDaysLeft(x, y, z) {
 function useLamp(x, y, z, held) {
   const fuel = BLOCKS[world.get(x, y, z)].fuel;
   if (held?.id === SLIME_FUEL) {
-    if (fuel >= MAX_LAMP_FUEL) { toast('This lamp is already full'); return; }
+    if (fuel >= MAX_LAMP_FUEL) { toast(T`This lamp is already full`); return; }
     world.setBlock(x, y, z, BLOCKS[world.get(x, y, z)].lampBase + fuel + 1);
     if (!fuel) lamps.set(lampKey(x, y, z), DAY_LENGTH);
     inventory.consumeHeld();
     inventory.add(BUCKET, 1);
     sound.pour();
-    toast(`Lamp fuel: ${fuel + 1} of ${MAX_LAMP_FUEL}`, 1500);
+    toast(T`Lamp fuel: ${fuel + 1} of ${MAX_LAMP_FUEL}`, 1500);
     return;
   }
-  if (!fuel) toast('This lamp is empty. Tap it holding slime fuel to fill it.', 2500);
-  else toast(`Lamp fuel: ${fuel} of ${MAX_LAMP_FUEL} (about ${lampDaysLeft(x, y, z).toFixed(1)} days left)`, 2500);
+  if (!fuel) toast(T`This lamp is empty. Tap it holding slime fuel to fill it.`, 2500);
+  else toast(T`Lamp fuel: ${fuel} of ${MAX_LAMP_FUEL} (about ${lampDaysLeft(x, y, z).toFixed(1)} days left)`, 2500);
 }
 
 // Lamps burn one unit of fuel per in-game day, but only while their part of the world is loaded.
@@ -2751,12 +2813,12 @@ function tickLamps(dt) {
 // Sleep from evening until sunrise (and remember this bed as where you respawn).
 const canSleepNow = () => sky.time > 0.46 || weather.raining;
 function useBed(x, y, z) {
-  if (inHush(x)) { toast('There\'s no night in the Hush to sleep through, and no rest: a bed here does nothing', 3000); return; } // (R3)
+  if (inHush(x)) { toast(T`There's no night in the Hush to sleep through, and no rest: a bed here does nothing`, 3000); return; } // (R3)
   bedSpawn = { x, y, z };
-  if (!canSleepNow()) { toast('Respawn point set. You can only sleep in the evening, at night or through a storm.', 2500); return; }
+  if (!canSleepNow()) { toast(T`Respawn point set. You can only sleep in the evening, at night or through a storm.`, 2500); return; }
   const lurking = mobs.mobs.some((m) => m.spec.hostile && !m.dying &&
     Math.hypot(m.pos.x - player.pos.x, m.pos.z - player.pos.z) < 12 && Math.abs(m.pos.y - player.pos.y) < 6);
-  if (lurking) { toast('You can\'t sleep now: something is lurking nearby', 2500); return; }
+  if (lurking) { toast(T`You can't sleep now: something is lurking nearby`, 2500); return; }
   bedDown();
 }
 // Lie down (in a bed, or a tavern's room) and sleep. Playing together, the night passes when everyone's in bed (v39).
@@ -2764,7 +2826,7 @@ function bedDown() {
   if (mpOn() && net.remotes.size) {
     inBed = { x: player.pos.x, z: player.pos.z };
     net.send({ t: 'bed', on: true });
-    toast('You lie down. The night passes when everyone is in bed (move to get up).', 3000);
+    toast(T`You lie down. The night passes when everyone is in bed (move to get up).`, 3000);
     return;
   }
   goToSleep();
@@ -2783,15 +2845,15 @@ function netBeds(n, of, go) {
     goToSleep();
     return;
   }
-  if (inBed && n < of) toast(`In bed: ${n} of ${of} sleeping`, 1800);
-  else if (!inBed && n > 0) addChat(null, `${n} of ${of} in bed: sleep to pass the night`);
+  if (inBed && n < of) toast(T`In bed: ${n} of ${of} sleeping`, 1800);
+  else if (!inBed && n > 0) addChat(null, T`${n} of ${of} in bed: sleep to pass the night`);
 }
 function tickBed() {
   if (!inBed) return;
   if (!net.live || Math.hypot(player.pos.x - inBed.x, player.pos.z - inBed.z) > 1.5 || !canSleepNow()) {
     inBed = null;
     if (net.live) net.send({ t: 'bed', on: false });
-    toast('You get up', 1200);
+    toast(T`You get up`, 1200);
   }
 }
 // Sleeping through a storm in the daytime: you nap a few hours and wake to clear skies.
@@ -2815,7 +2877,7 @@ async function napThroughStorm() {
   await new Promise((r) => setTimeout(r, 300));
   $('sleep').classList.remove('show');
   sound.wake();
-  toast('You nap until the storm blows over', 2500);
+  toast(T`You nap until the storm blows over`, 2500);
   paused = false;
 }
 async function sleepUntilMorning() {
@@ -2841,7 +2903,7 @@ async function sleepUntilMorning() {
   await new Promise((r) => setTimeout(r, 400));
   $('sleep').classList.remove('show');
   sound.wake();
-  toast(together ? 'Good morning!' : `Good morning! Day ${day}`, 2500);
+  toast(together ? T`Good morning!` : T`Good morning! Day ${day}`, 2500);
   paused = false;
 }
 
@@ -2857,7 +2919,7 @@ function wearTool(id) {
   if (s.wear >= maxWear(id)) {
     inventory.slots[best] = null;
     sound.breakBlock('stone');
-    toast(`Your ${itemName(id).toLowerCase()} broke!`, 2000);
+    toast(T`Your ${itemName(id).toLowerCase()} broke!`, 2000);
     if (best === inventory.selected) inventory.refill(id);
   }
   inventory.onChange();
@@ -2875,7 +2937,7 @@ function wearOutHeld(n) {
   if (s.wear >= maxWear(s.id)) {
     inventory.slots[inventory.selected] = null;
     sound.breakBlock('stone');
-    toast(`Your ${itemName(s.id).toLowerCase()} broke!${inventory.refill(s.id) ? ' You take out another.' : ''}`, 2000);
+    toast(T`Your ${itemName(s.id).toLowerCase()} broke!${inventory.refill(s.id) ? T` You take out another.` : ''}`, 2000);
   }
   inventory.onChange();
 }
@@ -2886,7 +2948,7 @@ function wearArmour(k = -1, n = 1) {
     if (armourEnch[i]?.includes('sturdy') && Math.random() < 0.5) continue;
     armourWear[i] += n;
     if (armourWear[i] >= maxWear(armour[i])) {
-      toast(`Your ${itemName(armour[i]).toLowerCase()} fell apart!`, 2000);
+      toast(T`Your ${itemName(armour[i]).toLowerCase()} fell apart!`, 2000);
       sound.breakBlock('stone');
       armour[i] = null; armourWear[i] = 0; armourEnch[i] = null;
     }
@@ -2901,7 +2963,7 @@ function shieldBlocks(from, amount) {
   if ((dx * look.x + dz * look.z) / (len * lookLen) < 0.35) return false; // from the side or behind
   wearArmour(4, Math.max(1, Math.ceil(amount)));
   sound.place('stone');
-  toast('Blocked!', 600);
+  toast(T`Blocked!`, 600);
   return true;
 }
 // ---------- battery-powered things ----------
@@ -2937,10 +2999,10 @@ function toolHeld() {
 let nightSight = false; // wearing night-vision goggles with charge
 const MAGNET_REACH = 8; // blocks a magnet ring pulls things from
 function switchMagnet(s) {
-  if (!s.on && !hasCharge(s)) { toast('The magnet ring is flat: charge it in a battery charger', 2000); return; }
+  if (!s.on && !hasCharge(s)) { toast(T`The magnet ring is flat: charge it in a battery charger`, 2000); return; }
   s.on = !s.on;
   sound.click();
-  toast(s.on ? 'Magnet ring on: it pulls loose things to you' : 'Magnet ring off', 1500);
+  toast(s.on ? T`Magnet ring on: it pulls loose things to you` : T`Magnet ring off`, 1500);
   inventory.onChange();
 }
 
@@ -2955,17 +3017,17 @@ function tickPads(dt) {
   if ((padTime += dt) < PAD_WAIT) return;
   const to = machines.padPartner(x, y, z);
   const warn = (msg) => { if (padWarned !== k) { padWarned = k; toast(msg, 2500); } };
-  if (!to) { warn('This teleport pad isn\'t paired: put down another one'); return; }
+  if (!to) { warn(T`This teleport pad isn't paired: put down another one`); return; }
   const [px, py, pz] = to;
-  if (!world.chunkAt(px, pz, py) || !BLOCKS[world.get(px, py, pz)]?.pad) { warn('The other pad is too far away (its part of the world isn\'t loaded)'); return; }
-  if (world.isSolid(px, py + 1, pz) || world.isSolid(px, py + 2, pz)) { warn('There\'s no room to stand on the other pad'); return; }
-  if (!electric.drawPad(x, y, z, PAD_PLAYER)) { warn(`The pad needs charging: ${Math.round(electric.padCharge(x, y, z) * 100)}%`); return; }
+  if (!world.chunkAt(px, pz, py) || !BLOCKS[world.get(px, py, pz)]?.pad) { warn(T`The other pad is too far away (its part of the world isn't loaded)`); return; }
+  if (world.isSolid(px, py + 1, pz) || world.isSolid(px, py + 2, pz)) { warn(T`There's no room to stand on the other pad`); return; }
+  if (!electric.drawPad(x, y, z, PAD_PLAYER)) { warn(T`The pad needs charging: ${Math.round(electric.padCharge(x, y, z) * 100)}%`); return; }
   player.pos.set(px + 0.5, py + 0.13, pz + 0.5);
   player.vel.set(0, 0, 0);
   fallTop = null;
   padArrived = `${px},${py},${pz}`; padTime = 0;
   sound.ding();
-  toast('Whoosh!', 1000);
+  toast(T`Whoosh!`, 1000);
 }
 
 // A low hum from the machines turning and the electricity flowing near you.
@@ -3126,8 +3188,8 @@ function tickLift(dt) {
   for (let ty = y + dir; Math.abs(ty - y) <= LIFT_REACH && ty >= world.minY && ty < H - 2; ty += dir) {
     if (BLOCKS[world.get(x, ty, z)]?.lift && !world.isSolid(x, ty + 1, z) && !world.isSolid(x, ty + 2, z)) { to = ty; break; }
   }
-  if (to === null) { warn(dir > 0 ? 'There\'s no lift above this one to go up to' : 'There\'s no lift below this one to go down to'); return dir < 0; }
-  if (!(electric.speedAt(x, y, z) > 0)) { warn(`The lift has no power. ${electric.statusAt(x, y, z)}`); return dir < 0; }
+  if (to === null) { warn(dir > 0 ? T`There's no lift above this one to go up to` : T`There's no lift below this one to go down to`); return dir < 0; }
+  if (!(electric.speedAt(x, y, z) > 0)) { warn(T`The lift has no power. ${electric.statusAt(x, y, z)}`); return dir < 0; }
   lift = { from: k, x, z, toY: to };
   electric.timer = 0;
   sound.click();
@@ -3146,7 +3208,7 @@ function throwGrapple() {
     const x = eye.x + d.x * t, y = eye.y + d.y * t, z = eye.z + d.z * t;
     if (world.isSolid(Math.floor(x), Math.floor(y), Math.floor(z))) { hit = { x: eye.x + d.x * (t - 0.3), y: eye.y + d.y * (t - 0.3), z: eye.z + d.z * (t - 0.3), cell: [Math.floor(x), Math.floor(y), Math.floor(z)] }; break; }
   }
-  if (!hit) { toast('The hook found nothing to catch on', 1200); sound.click(); return; }
+  if (!hit) { toast(T`The hook found nothing to catch on`, 1200); sound.click(); return; }
   releaseGrapple();
   const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
   const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0xd8c8a0 }));
@@ -3208,13 +3270,13 @@ function tickGrapple(dt) {
 function meltdown(x, y, z) {
   stations.map.delete(`${x},${y},${z}`);
   if (openStationAt && openStationAt.x === x && openStationAt.y === y && openStationAt.z === z && !openStationAt.cart) closeStation();
-  explode(x, y, z, 5.5, 'You were too close to a reactor when it melted down.');
+  explode(x, y, z, 5.5, T`You were too close to a reactor when it melted down.`);
   world.setBlock(x, y, z, LAVA);
   for (let i = 0; i < 8; i++) {
     const lx = x + Math.round((Math.random() - 0.5) * 6), lz = z + Math.round((Math.random() - 0.5) * 6);
     for (let ly = y + 1; ly > y - 6; ly--) if (world.get(lx, ly, lz) === AIR && world.isSolid(lx, ly - 1, lz)) { world.setBlock(lx, ly, lz, LAVA); break; }
   }
-  if (Math.hypot(x - player.pos.x, z - player.pos.z) < 80) toast('A reactor has melted down!', 4000);
+  if (Math.hypot(x - player.pos.x, z - player.pos.z) < 80) toast(T`A reactor has melted down!`, 4000);
 }
 
 // The spanner: tap a machine to turn it round (the next way it can face, or its axle onto the next axis);
@@ -3238,7 +3300,7 @@ function spannerTurn(x, y, z) {
       if (BLOCKS[k]?.kinetic && k !== id) next = k;
     }
   }
-  if (!next) { toast(`The ${d.name.toLowerCase()} only goes one way round`, 1500); return true; }
+  if (!next) { toast(T`The ${d.name.toLowerCase()} only goes one way round`, 1500); return true; }
   world.setBlock(x, y, z, next);
   logic.near(world, x, y, z);
   signalChanged(x, y, z);
@@ -3320,20 +3382,20 @@ function fertilise(x, y, z) {
   // fertiliser on soil (or on a crop growing in it) freshens worn-out ground
   const soilY = [GRASS, DIRT].includes(id) ? y : y - 1;
   const freshened = world.restSoil(x, soilY, z);
-  if (freshened && (soilY === y || !grows)) { toast('The soil is fresh again', 1500); sound.place('grass'); return true; }
+  if (freshened && (soilY === y || !grows)) { toast(T`The soil is fresh again`, 1500); sound.place('grass'); return true; }
   if (grows === 'pumpkin') {
-    if (!world.growPumpkin(x, y, z)) { toast('A pumpkin vine needs open grass or dirt beside it, and no pumpkin there already', 2000); return false; }
+    if (!world.growPumpkin(x, y, z)) { toast(T`A pumpkin vine needs open grass or dirt beside it, and no pumpkin there already`, 2000); return false; }
     sound.place('grass'); return true;
   }
-  if (!grows || grows === 'fill' || grows === 'honey' || grows === 'patina') { toast('Fertiliser helps crops and saplings grow', 1500); return false; }
+  if (!grows || grows === 'fill' || grows === 'honey' || grows === 'patina') { toast(T`Fertiliser helps crops and saplings grow`, 1500); return false; }
   if (grows === 'tree') world.growTree(x, y, z);
   else if (grows === 'up') {
     let top = y;
     while (world.get(x, top + 1, z) === SUGAR_CANE) top++;
-    if (top - y >= 2 || world.get(x, top + 1, z) !== AIR) { toast('That sugar cane is as tall as it grows', 1500); return false; }
+    if (top - y >= 2 || world.get(x, top + 1, z) !== AIR) { toast(T`That sugar cane is as tall as it grows`, 1500); return false; }
     world.setBlock(x, top + 1, z, SUGAR_CANE);
   } else world.setBlock(x, y, z, grows);
-  if (world.get(x, y, z) === id && grows === 'tree') { toast('There isn\'t room for that sapling to grow', 1500); return false; }
+  if (world.get(x, y, z) === id && grows === 'tree') { toast(T`There isn't room for that sapling to grow`, 1500); return false; }
   sound.place('grass');
   return true;
 }
@@ -3348,10 +3410,10 @@ function openBackpack(s) {
 }
 
 function switchHandLamp(s) {
-  if (!s.on && !hasCharge(s)) { toast('The portable lamp is flat: charge it in a battery charger', 2000); return; }
+  if (!s.on && !hasCharge(s)) { toast(T`The portable lamp is flat: charge it in a battery charger`, 2000); return; }
   s.on = !s.on;
   sound.click();
-  toast(s.on ? 'Portable lamp on: it lights your way wherever you carry it' : 'Portable lamp off', 1500);
+  toast(s.on ? T`Portable lamp on: it lights your way wherever you carry it` : T`Portable lamp off`, 1500);
   inventory.onChange();
 }
 // Mending: worn things mend themselves a little at a time while you carry (or wear) them.
@@ -3378,7 +3440,7 @@ function tickGlider(dt) {
     for (let d = 1; d <= 24 && y0 - d > 0; d++) {
       const id = world.get(x, y0 - d, z);
       if (id === AIR || BLOCKS[id]?.chimney) continue;
-      const def = BLOCKS[id], hot = id === FIRE || id === LAVA || (def?.lit && (def.station || def.hearth || def.engine || def.name === "Cooking Pot"));
+      const def = BLOCKS[id], hot = id === FIRE || id === LAVA || (def?.lit && (def.station || def.hearth || def.engine || (def.nameEn ?? def.name) === "Cooking Pot"));
       if (hot) { lift = 6.5 * (1 - (d - 1) / 26); break; }
       if (world.isWater(x, y0 - d, z)) break;
       const sandy = id === SAND || id === SANDSTONE;
@@ -3394,7 +3456,7 @@ function tickBatteryGear(dt) {
   tickZaps(dt);
   // the jetpack (worn in place of a chestplate) thrusts while you hold jump in the air
   const jet = armour[1] === JETPACK ? { id: JETPACK, ...(armourWear[1] ? { wear: armourWear[1] } : {}) } : null;
-  if (jet && player.thrusting && !drawCharge(jet, CHARGE_USE.jetpack * dt)) toast('Your jetpack has run flat', 1500);
+  if (jet && player.thrusting && !drawCharge(jet, CHARGE_USE.jetpack * dt)) toast(T`Your jetpack has run flat`, 1500);
   if (jet) armourWear[1] = jet.wear ?? 0;
   player.jetpack = !!jet && hasCharge(jet);
   tickGlider(dt);
@@ -3403,7 +3465,7 @@ function tickBatteryGear(dt) {
   let shine = 0;
   if (lamp) {
     if (drawCharge(lamp, CHARGE_USE.lamp * dt)) shine = 0.95;
-    else { lamp.on = false; toast('Your portable lamp has run flat', 2000); inventory.onChange(); }
+    else { lamp.on = false; toast(T`Your portable lamp has run flat`, 2000); inventory.onChange(); }
   }
   // (next Cb2) a Delver's Helmet's headlamp: on by itself wherever it's dark, shining a little ahead of you
   let hx = player.pos.x, hy = player.pos.y + 1.4, hz = player.pos.z;
@@ -3417,7 +3479,7 @@ function tickBatteryGear(dt) {
   lightUniforms.uHand.value.set(hx, hy, hz, shine);
   // hover boots slow any fall (hold sneak to drop), while they have charge
   const boots = armour[3] === HOVER_BOOTS ? { id: HOVER_BOOTS, ...(armourWear[3] ? { wear: armourWear[3] } : {}) } : null;
-  if (boots && player.hovering && !drawCharge(boots, CHARGE_USE.hover * dt)) toast('Your hover boots have run flat', 1500);
+  if (boots && player.hovering && !drawCharge(boots, CHARGE_USE.hover * dt)) toast(T`Your hover boots have run flat`, 1500);
   if (boots) armourWear[3] = boots.wear ?? 0;
   player.hover = !!boots && hasCharge(boots);
   // night-vision goggles let you see in the dark, using a little charge all the time you wear them
@@ -3438,23 +3500,23 @@ function tickBatteryGear(dt) {
       it.ground = false;
       pulling = true;
     }
-    if (pulling && !drawCharge(ring, CHARGE_USE.magnet * dt)) { ring.on = false; toast('Your magnet ring has run flat', 2000); inventory.onChange(); }
+    if (pulling && !drawCharge(ring, CHARGE_USE.magnet * dt)) { ring.on = false; toast(T`Your magnet ring has run flat`, 2000); inventory.onChange(); }
   }
   // (redraw the charge bars now and then while things are using it)
   if ((jet && player.thrusting) || lamp || (boots && player.hovering) || goggles || pulling) { if ((chargeShown -= dt) <= 0) { chargeShown = 1; inventory.onChange(); } }
 }
 function useAnvil() {
   const s = inventory.held();
-  if (!s || !maxWear(s.id)) { toast('Hold a worn tool, weapon, piece of armour or shield and tap the anvil to repair it', 2500); return; }
-  if (!s.wear) { toast(`Your ${itemName(s.id).toLowerCase()} doesn't need repairing`); return; }
+  if (!s || !maxWear(s.id)) { toast(T`Hold a worn tool, weapon, piece of armour or shield and tap the anvil to repair it`, 2500); return; }
+  if (!s.wear) { toast(T`Your ${itemName(s.id).toLowerCase()} doesn't need repairing`); return; }
   const mat = ITEMS[s.id].repair;
-  if (inventory.count(mat) < 1) { toast(`You need ${itemName(mat).toLowerCase()} to repair this`); return; }
+  if (inventory.count(mat) < 1) { toast(T`You need ${itemName(mat).toLowerCase()} to repair this`); return; }
   inventory.remove(mat, 1);
   s.wear = Math.max(0, Math.round(s.wear - maxWear(s.id) * 0.5));
   if (!s.wear) delete s.wear;
   inventory.onChange();
   sound.place('stone');
-  toast(`Repaired with ${itemName(mat).toLowerCase()}: ${Math.round(100 - ((s.wear ?? 0) / maxWear(s.id)) * 100)}% as good as new`, 2000);
+  toast(T`Repaired with ${itemName(mat).toLowerCase()}: ${Math.round(100 - ((s.wear ?? 0) / maxWear(s.id)) * 100)}% as good as new`, 2000);
 }
 
 // ---------- teas ----------
@@ -3466,9 +3528,9 @@ function drinkTea(id) {
   if (kind === 'heal') { poisoned = 0; ailments.chill = 0; ailments.heat = 0; renderHealth(); } // a healing tea cures what ails you
   if (kind === 'warm') ailments.chill = 0;
   inventory.consumeHeld();
-  if (inventory.add(GLASS_BOTTLE, 1)) toast('Inventory full: dropped at your feet');
+  if (inventory.add(GLASS_BOTTLE, 1)) toast(T`Inventory full: dropped at your feet`);
   sound.gulp();
-  toast(`${itemName(id)}: you ${ITEMS[id].about}`, 2000);
+  toast(T`${itemName(id)}: you ${ITEMS[id].about}`, 2000);
 }
 function tickEffects(dt) {
   for (const k of Object.keys(effects)) effects[k] = Math.max(0, effects[k] - dt);
@@ -3514,9 +3576,9 @@ function tickRadiation(dt) {
   if (radLevel < 0.05) { radDose = Math.max(0, radDose - dt); return; }
   if (Math.random() < Math.min(0.9, radLevel * dt * 6)) sound.geiger();
   if (hazmatSuit()) return;
-  if (!radWarned) { radWarned = true; toast('Your skin prickles: radiation from spent fuel rods! Shut them away in a lead-lined chest, or wear a hazmat suit.', 4000); }
+  if (!radWarned) { radWarned = true; toast(T`Your skin prickles: radiation from spent fuel rods! Shut them away in a lead-lined chest, or wear a hazmat suit.`, 4000); }
   radDose += radLevel * dt;
-  if (radDose >= 6) { radDose = 0; damage(1, 'You were poisoned by radiation.'); }
+  if (radDose >= 6) { radDose = 0; damage(1, T`You were poisoned by radiation.`); }
 }
 
 // ---------- tesla coils and electric fences ----------
@@ -3580,7 +3642,7 @@ function tickZaps(dt) {
       const dx = player.pos.x - at[0], dz = player.pos.z - at[1], len = Math.hypot(dx, dz) || 1;
       player.kx = dx / len * 7; player.kz = dz / len * 7;
       sound.zap(0.6);
-      damage(1, 'You touched an electric fence.');
+      damage(1, T`You touched an electric fence.`);
     }
   }
 }
@@ -3599,8 +3661,8 @@ function tickAilments(dt) {
   ailments.heat = Math.max(0, ailments.heat + (hot && !shaded ? dt / 50 : -dt / 15));
   for (const k of ['chill', 'heat']) {
     if (ailments[k] < 1) { timers[k] = 0; if (ailments[k] < 0.5) warned[k] = false; continue; }
-    if (!warned[k]) { warned[k] = true; toast(k === 'chill' ? 'You\'re chilled to the bone! Find warmth, wrap up, or drink honey tea.' : 'Heatstroke! Get out of the sun, cover your head, or drink a healing tea.', 3500); }
-    if ((timers[k] = (timers[k] ?? 0) + dt) >= (k === 'chill' ? 8 : 10)) { timers[k] = 0; if (health > 1) damage(1, k === 'chill' ? 'You froze.' : 'Heatstroke.'); }
+    if (!warned[k]) { warned[k] = true; toast(k === 'chill' ? T`You're chilled to the bone! Find warmth, wrap up, or drink honey tea.` : T`Heatstroke! Get out of the sun, cover your head, or drink a healing tea.`, 3500); }
+    if ((timers[k] = (timers[k] ?? 0) + dt) >= (k === 'chill' ? 8 : 10)) { timers[k] = 0; if (health > 1) damage(1, k === 'chill' ? T`You froze.` : T`Heatstroke.`); }
   }
   ailments.chill = Math.min(1.5, ailments.chill); ailments.heat = Math.min(1.5, ailments.heat);
 }
@@ -3693,10 +3755,10 @@ function tickBoss(dt) {
   const pcx = Math.floor(player.pos.x / CHUNK), pcz = Math.floor(player.pos.z / CHUNK);
   for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
     const d = world.generator.dungeonAt(pcx + dx, pcz + dz);
-    if (d && world.get(d.x, d.y, d.z) === SPENT_SHRINE) { stirShrine(d.x, d.y, d.z, BOSS_SHRINE, 'The Mossback King'); continue; }
+    if (d && world.get(d.x, d.y, d.z) === SPENT_SHRINE) { stirShrine(d.x, d.y, d.z, BOSS_SHRINE, T`The Mossback King`); continue; }
     if (!d || world.get(d.x, d.y, d.z) !== BOSS_SHRINE) continue;
     if (Math.hypot(d.x + 0.5 - player.pos.x, d.z + 0.5 - player.pos.z) > 9 || Math.abs(d.y - player.pos.y) > 5) continue;
-    raiseBoss(d.x, d.y, d.z, 'mossking', BOSS_SHRINE, SPENT_SHRINE, 'The Mossback King');
+    raiseBoss(d.x, d.y, d.z, 'mossking', BOSS_SHRINE, SPENT_SHRINE, T`The Mossback King`);
   }
   // the lairs: a desert tomb, a frozen crypt, a fortress deep down by the lava
   for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
@@ -3712,10 +3774,10 @@ function tickBoss(dt) {
   if (player.pos.y < 0) for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
     const L = world.generator.hallAt(pcx + dx, pcz + dz);
     if (!L) continue;
-    if (world.get(L.x, L.y, L.z) === BK.HALL_SHRINE + 1) { stirShrine(L.x, L.y, L.z, BK.HALL_SHRINE, 'The Hollow Warden'); continue; }
+    if (world.get(L.x, L.y, L.z) === BK.HALL_SHRINE + 1) { stirShrine(L.x, L.y, L.z, BK.HALL_SHRINE, T`The Hollow Warden`); continue; }
     if (world.get(L.x, L.y, L.z) !== BK.HALL_SHRINE) continue;
     if (Math.hypot(L.x + 0.5 - player.pos.x, L.z + 0.5 - player.pos.z) > 7 || Math.abs(L.y - player.pos.y) > 4) continue;
-    raiseBoss(L.x, L.y, L.z, 'hollowwarden', BK.HALL_SHRINE, BK.HALL_SHRINE + 1, 'The Hollow Warden');
+    raiseBoss(L.x, L.y, L.z, 'hollowwarden', BK.HALL_SHRINE, BK.HALL_SHRINE + 1, T`The Hollow Warden`);
   }
 }
 function raiseBoss(x, y, z, kind, shrine, spent, name) {
@@ -3727,7 +3789,7 @@ function raiseBoss(x, y, z, kind, shrine, spent, name) {
   riseLevel(m, risen[k]?.level ?? 0, name);
   if (settings.difficulty !== 'peaceful') m.angry = 1e6;
   sound.boom(0.4);
-  toast(`${m.bossName} rises from the shrine!`, 3000);
+  toast(T`${m.bossName} rises from the shrine!`, 3000);
 }
 mobs.onDefeat = (m) => {
   achieve(m.spec.boss ? 'boss' : 'fight');
@@ -3741,7 +3803,7 @@ mobs.onDefeat = (m) => {
   if (world.get(x, y, z) === shrine) world.setBlock(x, y, z, spent);
   risen[m.shrine] = { day, level: Math.min(8, (m.level ?? 0) + 1) };
   giveDrops(risenSpoils(m.level ?? 0));
-  toast(`${m.bossName ?? 'The Mossback King'} is defeated! The shrine falls quiet (for a year).`, 4000);
+  toast(T`${m.bossName ?? T`The Mossback King`} is defeated! The shrine falls quiet (for a year).`, 4000);
   if (!finale && Object.values(LAIRS).some((L) => L.boss === m.kind)) startFinale(true);
 };
 
@@ -3753,14 +3815,14 @@ mobs.onDefeat = (m) => {
 // Steps: 0 the relics, 1 the key, 2 go to the Starfall, 3 set the key after dark, 4 the fight, 5 done.
 let finale = null; // { step, spot: {x, y, z} | null, built }
 const FINALE_RELICS = [SUN_SCARAB, FROST_HEART, EMBER_CORE];
-const FINALE_STEPS = ['Bring together the three guardians\' relics', 'Make a Star Key at a crafting table', 'Find the Starfall', 'Set the Star Key in the altar, after dark', 'Defeat the Gloam', 'The star burns again'];
+const FINALE_STEPS = [T`Bring together the three guardians' relics`, T`Make a Star Key at a crafting table`, T`Find the Starfall`, T`Set the Star Key in the altar, after dark`, T`Defeat the Gloam`, T`The star burns again`];
 const STARFALL_R = 11;
 function startFinale(loud) {
   if (finale) return;
   finale = { step: 0, spot: null, built: false };
   if (!loud) return;
   sound.ding(0.4);
-  toast('As the guardian falls, a whisper: "There were three of us, set to keep the dark from the fallen star. Bring our three hearts together..." (It\'s in your quest log, J)', 6500);
+  toast(T`As the guardian falls, a whisper: "There were three of us, set to keep the dark from the fallen star. Bring our three hearts together..." (It's in your quest log, J)`, 6500);
 }
 // Where the star came down: the same place for everyone in a world, 500 to 900 blocks out from the middle of it,
 // on dry land and clear of villages.
@@ -3822,15 +3884,15 @@ function summonGloam(at) {
   m.angry = 1e6;
   m.altar = { x: s.x, y: s.y, z: s.z };
   Object.assign(m, { volley: 4, blink: 7, wave: 8, brood: 5 });
-  riseLevel(m, finale?.step === 5 ? finale.level ?? 1 : 0, 'The Gloam'); // (back again, a year on: stronger)
+  riseLevel(m, finale?.step === 5 ? finale.level ?? 1 : 0, T`The Gloam`); // (back again, a year on: stronger)
   sound.boom(0.6);
-  toast(`The stars go out, one by one. Something vast unfolds from the dark: ${m.bossName ?? 'the Gloam'}!`, 4000);
+  toast(T`The stars go out, one by one. Something vast unfolds from the dark: ${m.bossName ?? T`the Gloam`}!`, 4000);
   return m;
 }
 function useStarAltar(x, y, z, tid, held) {
-  if (tid === STAR_ALTAR + 2) { toast('The star burns quietly, warm to the touch.', 2200); return; }
-  if (tid === STAR_ALTAR && held?.id !== STAR_KEY) { toast('An altar of fused stone, cold and dark. There\'s a hollow in the top, the size of a key: the Star Key.', 2600); return; }
-  if (!sky.isNight) { toast('The altar is cold. Whatever waits here only wakes after dark.', 2400); return; }
+  if (tid === STAR_ALTAR + 2) { toast(T`The star burns quietly, warm to the touch.`, 2200); return; }
+  if (tid === STAR_ALTAR && held?.id !== STAR_KEY) { toast(T`An altar of fused stone, cold and dark. There's a hollow in the top, the size of a key: the Star Key.`, 2600); return; }
+  if (!sky.isNight) { toast(T`The altar is cold. Whatever waits here only wakes after dark.`, 2400); return; }
   if (gloamAnywhere()) return;
   if (tid === STAR_ALTAR) {
     inventory.consumeHeld();
@@ -3850,15 +3912,15 @@ function tickFinale(dt) {
     if (finale.step === 0 && FINALE_RELICS.every((id) => inventory.count(id))) {
       finale.step = 1;
       sound.pop();
-      toast('The three relics hum when they\'re together. Make a Star Key of them at a crafting table.', 4000);
+      toast(T`The three relics hum when they're together. Make a Star Key of them at a crafting table.`, 4000);
     }
     if (finale.step === 1 && inventory.count(STAR_KEY)) {
       finale.step = 2;
       finale.spot ??= starfallSpot();
       const s = finale.spot;
-      if (!places.some((p) => p.kind === 'starfall')) places.push({ kind: 'starfall', x: s.x, z: s.z, name: 'The Starfall' });
+      if (!places.some((p) => p.kind === 'starfall')) places.push({ kind: 'starfall', x: s.x, z: s.z, name: T`The Starfall` });
       sound.ding(0.6);
-      toast(`The Star Key tugs ${wayTo(player.pos.x, player.pos.z, s.x, s.z)}, towards the place the star fell. It's on your world map.`, 5000);
+      toast(T`The Star Key tugs ${wayTo(player.pos.x, player.pos.z, s.x, s.z)}, towards the place the star fell. It's on your world map.`, 5000);
     }
     if (finale.step === 2) {
       const s = finale.spot;
@@ -3868,7 +3930,7 @@ function tickFinale(dt) {
         else if (!finale.built) buildStarfall(s);
         finale.built = true;
         finale.step = 3;
-        toast('The Starfall: a crater of fused stone and star glass. Set the Star Key in the altar in the middle, after dark.', 5000);
+        toast(T`The Starfall: a crater of fused stone and star glass. Set the Star Key in the altar in the middle, after dark.`, 5000);
       }
     }
     if (finale.step === 4 && !gloamAnywhere()) finale.step = 3; // (it sank back: wake it again)
@@ -3898,7 +3960,7 @@ function tickGloam(g, dt) {
   // the fight lost (or walked away from): the Gloam sinks back, and waits at the altar for the next night
   if (!nearCrater(s, 48)) {
     g.dying = 0.01;
-    if (Math.hypot(player.pos.x - s.x, player.pos.z - s.z) < 200) toast('The Gloam sinks back into the dark. It will wait at the altar.', 3000);
+    if (Math.hypot(player.pos.x - s.x, player.pos.z - s.z) < 200) toast(T`The Gloam sinks back into the dark. It will wait at the altar.`, 3000);
     return;
   }
   g.volley ??= 4; g.blink ??= 7; g.wave ??= 8; g.brood ??= 5; // (taken over from another game)
@@ -3938,7 +4000,7 @@ function tickGloam(g, dt) {
     sound.boom(0.5);
     const dx = player.pos.x - g.pos.x, dz = player.pos.z - g.pos.z, d = Math.hypot(dx, dz);
     if (d < 5 && player.onGround) {
-      damage(armoured(6 * (difficulty().dmg ?? 1)), 'The Gloam beat the ground, and you with it.');
+      damage(armoured(6 * (difficulty().dmg ?? 1)), T`The Gloam beat the ground, and you with it.`);
       player.vel.x += (dx / (d || 1)) * 9; player.vel.z += (dz / (d || 1)) * 9; player.vel.y = 6; player.onGround = false;
     }
   }
@@ -3958,7 +4020,7 @@ function netFinale(m) {
   for (const k of mobs.mobs) if (k.spec.finale && !k.dying && Math.hypot(k.pos.x - s.x, k.pos.z - s.z) < 40) k.dying = 0.4;
   if (net.isHost) { sky.time = Math.max(sky.time, 0.97); sendClock('finale'); }
   if (dead || Math.hypot(player.pos.x - s.x, player.pos.z - s.z) > 64) return; // (only those who were there)
-  toast(`${m.name ?? 'A friend'} strikes the last blow!`, 2500);
+  toast(T`${m.name ?? T`A friend`} strikes the last blow!`, 2500);
   starRekindled(s, new THREE.Vector3(s.x + 0.5, s.y + 1, s.z + 0.5), Math.min(8, Math.max(0, m.lv | 0)));
 }
 function starRekindled(s, at, level = 0) {
@@ -3966,12 +4028,12 @@ function starRekindled(s, at, level = 0) {
     finale.level = Math.min(8, Math.max(finale.level ?? 1, level) + 1); finale.won = day; finale.dim = false;
     giveDrops([[COIN, 100], ...risenSpoils(Math.max(1, level))]);
     sound.levelUp?.() ?? sound.ding(1);
-    toast('The star burns again. The Gloam will be back, a year from now, and stronger.', 4000);
+    toast(T`The star burns again. The Gloam will be back, a year from now, and stronger.`, 4000);
     if (!mpOn() || net.isHost) { sky.time = Math.max(sky.time, 0.97); if (mpOn()) sendClock('finale'); }
     return;
   }
   finale = { step: 4, built: true, ...(finale ?? {}), spot: s ?? finale?.spot ?? null };
-  if (s && !places.some((p) => p.kind === 'starfall')) places.push({ kind: 'starfall', x: s.x, z: s.z, name: 'The Starfall' });
+  if (s && !places.some((p) => p.kind === 'starfall')) places.push({ kind: 'starfall', x: s.x, z: s.z, name: T`The Starfall` });
   for (const k of mobs.mobs) if (k.spec.hostile && !k.spec.boss && !k.dying && !k.puppet && k.pos.distanceTo(player.pos) < 40) k.dying = 0.4; // (the dark lifts)
   finale.step = 5; finale.level = 1; finale.won = day; finale.dim = false;
   mobs.calmer = true;
@@ -4008,11 +4070,11 @@ function finaleCard(el) {
   const c = document.createElement('div');
   c.className = 'qs-card';
   c.innerHTML = '<div class="qs-head"><span class="qicon">✦</span><b></b></div><div class="qs-from"></div><div class="qs-prog"></div><div class="qs-way"></div>';
-  c.querySelector('b').textContent = `The Fallen Star (step ${st + 1} of 5)`;
-  c.querySelector('.qs-from').textContent = 'A whisper from a beaten guardian · reward: the star\'s own light';
+  c.querySelector('b').textContent = T`The Fallen Star (step ${st + 1} of 5)`;
+  c.querySelector('.qs-from').textContent = T`A whisper from a beaten guardian · reward: the star's own light`;
   c.querySelector('.qs-prog').textContent = st === 0 ? `${FINALE_STEPS[0]}: ${FINALE_RELICS.map((id) => `${itemName(id)} ${inventory.count(id) ? '✓' : '✗'}`).join(', ')}` : FINALE_STEPS[st];
-  if (s && st >= 2) { const d = Math.hypot(s.x - player.pos.x, s.z - player.pos.z); c.querySelector('.qs-way').textContent = d < 24 ? 'It\'s right here' : `${Math.round(d)} blocks ${wayTo(player.pos.x, player.pos.z, s.x, s.z)}`; }
-  else if (st === 0) c.querySelector('.qs-way').textContent = 'The guardians sleep in desert tombs, frozen crypts and fire fortresses (on your map once you know of them)';
+  if (s && st >= 2) { const d = Math.hypot(s.x - player.pos.x, s.z - player.pos.z); c.querySelector('.qs-way').textContent = d < 24 ? T`It's right here` : T`${Math.round(d)} blocks ${wayTo(player.pos.x, player.pos.z, s.x, s.z)}`; }
+  else if (st === 0) c.querySelector('.qs-way').textContent = T`The guardians sleep in desert tombs, frozen crypts and fire fortresses (on your map once you know of them)`;
   el.appendChild(c);
 }
 
@@ -4027,7 +4089,7 @@ function tickHazards(dt) {
     fireTimer = 0;
     for (const m of mobs.mobs) {
       if (m.dying) continue;
-      if (m.spec.burns && m.pos.distanceTo(player.pos) < 2.6 && !(effects.fire > 0) && !guarded('fire')) damage(armoured(2), 'The Ember Lord burned you to a crisp.');
+      if (m.spec.burns && m.pos.distanceTo(player.pos) < 2.6 && !(effects.fire > 0) && !guarded('fire')) damage(armoured(2), T`The Ember Lord burned you to a crisp.`);
       if (m.burning > 0 && !m.puppet) {
         m.burning -= 1;
         if (m.spec.hostile) giveDrops(mobs.hurt(m, 2, m.pos.clone().add(new THREE.Vector3(0, 0, 0.01))));
@@ -4059,7 +4121,7 @@ function tickHazards(dt) {
     if (a) a.trap = true;
     fired++;
   }
-  if (fired) toast('Click! Darts fly from the walls!', 1200);
+  if (fired) toast(T`Click! Darts fly from the walls!`, 1200);
 }
 
 // ---------- the enchanting altar ----------
@@ -4084,7 +4146,7 @@ function openAltar(x, y, z) {
   controls.reset();
   document.exitPointerLock?.();
   sound.chime?.() ?? sound.pop();
-  $('trade-title').textContent = 'Enchanting Altar';
+  $('trade-title').textContent = T`Enchanting Altar`;
   $('trade').classList.remove('hidden');
   renderEnchants();
 }
@@ -4093,9 +4155,9 @@ function renderEnchants() {
   list.innerHTML = '';
   const held = inventory.held();
   const opts = held ? Object.entries(ENCHANTS).filter(([, e]) => e.on(held.id)) : [];
-  const shelfNote = altarShelves ? ` (${altarShelves} bookshelves nearby)` : ' Bookshelves round the altar make it cheaper, and teach it more.';
-  $('trade-hint').textContent = (!held ? 'Hold a tool, weapon or piece of armour to enchant it.' :
-    !opts.length ? `${itemName(held.id)} can't be enchanted.` : `Enchant your ${itemName(held.id).toLowerCase()}:`) + shelfNote;
+  const shelfNote = altarShelves ? ` (${altarShelves} bookshelves nearby)` : T` Bookshelves round the altar make it cheaper, and teach it more.`;
+  $('trade-hint').textContent = (!held ? T`Hold a tool, weapon or piece of armour to enchant it.` :
+    !opts.length ? T`${itemName(held.id)} can't be enchanted.` : T`Enchant your ${itemName(held.id).toLowerCase()}:`) + shelfNote;
   for (const [key, e] of opts) {
     const row = document.createElement('div');
     row.className = 'recipe';
@@ -4103,10 +4165,10 @@ function renderEnchants() {
     const have = cost.every(([id, n]) => inventory.count(id) >= n);
     const done = hasEnch(held, key);
     row.innerHTML = cost.map(([id, n]) => `<span class="ing${inventory.count(id) >= n ? '' : ' missing'}" title="${itemName(id)}"><img src="${icons[id]}" alt="">${n}</span>`).join('') +
-      `<span class="arrow">→</span><span class="name"><b>${e.name}</b>: ${e.about}${locked ? ` <i>(needs ${e.shelves} bookshelves round the altar)</i>` : ''}</span>`;
+      `<span class="arrow">→</span><span class="name"><b>${e.name}</b>: ${e.about}${locked ? T` <i>(needs ${e.shelves} bookshelves round the altar)</i>` : ''}</span>`;
     const btn = document.createElement('button');
     btn.className = 'btn';
-    btn.textContent = done ? 'Done' : 'Enchant';
+    btn.textContent = done ? T`Done` : T`Enchant`;
     btn.disabled = done || locked || !have || held.count > 1;
     btn.addEventListener('click', () => {
       const h = inventory.held();
@@ -4115,7 +4177,7 @@ function renderEnchants() {
       h.ench = [...(h.ench ?? []), key];
       inventory.onChange();
       sound.levelUp?.() ?? sound.pop();
-      toast(`${itemName(h.id)} is now ${e.name}`, 1800);
+      toast(T`${itemName(h.id)} is now ${e.name}`, 1800);
       achieve('enchant');
       renderEnchants();
     });
@@ -4138,9 +4200,9 @@ function mountMob(m) {
   m.sitting = false;
   player.vel.set(0, 0, 0);
   sound.mob(m.kind, 0.8);
-  if (m.spec.horse) { achieve('horse'); toast(`Steer with the joystick (or WASD), jump to leap. Tap to get off. ${horseStats(m)}`, 3000); }
-  else if (m.kind === 'driftback') toast('It drifts the way you face: look up to rise, down to sink. Tap to get off (mind where you are!)', 3500);
-  else toast('Steer with the joystick (or WASD). Tap to get off.', 2500);
+  if (m.spec.horse) { achieve('horse'); toast(T`Steer with the joystick (or WASD), jump to leap. Tap to get off. ${horseStats(m)}`, 3000); }
+  else if (m.kind === 'driftback') toast(T`It drifts the way you face: look up to rise, down to sink. Tap to get off (mind where you are!)`, 3500);
+  else toast(T`Steer with the joystick (or WASD). Tap to get off.`, 2500);
 }
 function dismount() {
   if (!ridingMob) return;
@@ -4152,7 +4214,7 @@ function dismount() {
   // get off a horse near a stable and it goes in and waits there
   if (m.spec.horse) {
     const st = stableNear(m.pos.x, m.pos.y, m.pos.z, 12);
-    if (st) { stableHorse(m, st); toast('Your horse settles in at the stable', 1800); }
+    if (st) { stableHorse(m, st); toast(T`Your horse settles in at the stable`, 1800); }
     else m.sitting = true;
   }
 }
@@ -4204,10 +4266,10 @@ function useStable(x, y, z) {
   }
   const here = mine.filter((m) => m.stable === key);
   sound.mob('horse', 0.8);
-  if (!here.length) { toast('No horses here. Saddle a horse you\'ve won over, ride it here and get off nearby.', 3000); return; }
+  if (!here.length) { toast(T`No horses here. Saddle a horse you've won over, ride it here and get off nearby.`, 3000); return; }
   const feed = mangers.get(key) ?? 0;
-  toast(`${called ? `${called} horse${called > 1 ? 's' : ''} came home. ` : ''}At this stable: ${here.map((m) => `${HORSE_COATS[m.coat] ?? 'mottled'} (${horseStats(m).toLowerCase()}${m.rested > 0 ? ', rested' : ''})`).join('; ')}. ` +
-    (feed ? `The manger holds ${feed} wheat.` : 'The manger is empty: tap the stable with wheat or a hay bale.'), 4500);
+  toast(T`${called ? T`${called} horse${called > 1 ? 's' : ''} came home. ` : ''}At this stable: ${here.map((m) => `${HORSE_COATS[m.coat] ?? 'mottled'} (${horseStats(m).toLowerCase()}${m.rested > 0 ? ', rested' : ''})`).join('; ')}. ` +
+    (feed ? T`The manger holds ${feed} wheat.` : T`The manger is empty: tap the stable with wheat or a hay bale.`), 4500);
 }
 function followMount() {
   if (!mobs.mobs.includes(ridingMob)) { ridingMob = null; return; }
@@ -4237,28 +4299,30 @@ mobs.onTraderSpawn = (m) => {
   const pool = [...TRADES];
   m.trades = [];
   for (let i = 0; i < 4 && pool.length; i++) m.trades.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
-  toast('A wandering trader has turned up nearby', 3000);
+  toast(T`A wandering trader has turned up nearby`, 3000);
 };
+// (F7) the clothes of each trade, which its workers sell
+const jobCloth = (key, coins) => [[COIN, coins], [CLOTHES + CLOTH_STYLES.findIndex((st) => st.key === key), 1]];
 // Villagers each have a trade, and offer three swaps from its list.
 const VILLAGER_TRADES = {
-  farmer: [[[LOG, 8], [BREAD, 4]], [[COBBLE, 24], [CAKE, 1]], [[STICK, 16], [WHEAT, 12]], [[FEATHER, 6], [BUTTER, 2]], [[BERRIES, 10], [COOKIE, 6]], [[COAL, 6], [FLOUR, 6]], [[COIN, 4], [CAKE, 1]], [[COIN, 2], [BREAD, 3]], [[COIN, 2], [CARROT, 4]], [[COIN, 2], [POTATO, 4]], [[COIN, 3], [PUMPKIN_SEEDS, 3]], [[COIN, 3], [GRAPES, 4]], [[COIN, 2], [ONION, 4]], [[COIN, 2], [BEANS, 6]], [[COIN, 2], [TOMATO, 4]], [[COIN, 2], [HERBS, 4]]],
-  smith: [[[COAL, 12], [IRON_INGOT, 3]], [[LOG, 16], [STEEL_INGOT, 1]], [[GOLD_INGOT, 1], [STAINLESS_INGOT, 1]], [[COBBLE, 32], [COPPER_INGOT, 4]], [[LEATHER, 4], [IRON_SHIELD, 1]], [[CRYSTAL_SHARD, 4], [TUNGSTEN_INGOT, 1]], [[COIN, 6], [STEEL_INGOT, 2]], [[COIN, 5], [IRON_INGOT, 4]]],
-  fisher: [[[STICK, 12], [BAKED_FISH, 3]], [[STRING, 4], [WROD, 1]], [[WHEAT, 16], [SALMON, 4]], [[COAL, 8], [BAKED_SALMON, 3]], [[BREAD, 4], [ROD, 1]], [[OLD_BOOT, 2], [LEATHER, 3]], [[COIN, 3], [BAKED_SALMON, 3]]],
-  cleric: [[[GOLD_INGOT, 1], [HEAL_TEA, 2]], [[BERRIES, 8], [NIGHT_TEA, 1]], [[HONEYCOMB, 3], [HASTE_TEA, 1]], [[SILVER_INGOT, 2], [CRYSTAL_SHARD, 4]], [[PAPER, 6], [FIRE_TEA, 1]], [[GLOW_MUSHROOM, 4], [NIGHT_TEA, 1]], [[COIN, 5], [HEAL_TEA, 1]]],
+  farmer: [[[LOG, 8], [BREAD, 4]], [[COBBLE, 24], [CAKE, 1]], [[STICK, 16], [WHEAT, 12]], [[FEATHER, 6], [BUTTER, 2]], [[BERRIES, 10], [COOKIE, 6]], [[COAL, 6], [FLOUR, 6]], [[COIN, 4], [CAKE, 1]], [[COIN, 2], [BREAD, 3]], [[COIN, 2], [CARROT, 4]], [[COIN, 2], [POTATO, 4]], [[COIN, 3], [PUMPKIN_SEEDS, 3]], [[COIN, 3], [GRAPES, 4]], [[COIN, 2], [ONION, 4]], [[COIN, 2], [BEANS, 6]], [[COIN, 2], [TOMATO, 4]], [[COIN, 2], [HERBS, 4]], jobCloth('straw', 3)],
+  smith: [[[COAL, 12], [IRON_INGOT, 3]], [[LOG, 16], [STEEL_INGOT, 1]], [[GOLD_INGOT, 1], [STAINLESS_INGOT, 1]], [[COBBLE, 32], [COPPER_INGOT, 4]], [[LEATHER, 4], [IRON_SHIELD, 1]], [[CRYSTAL_SHARD, 4], [TUNGSTEN_INGOT, 1]], [[COIN, 6], [STEEL_INGOT, 2]], [[COIN, 5], [IRON_INGOT, 4]], jobCloth('smithapron', 4)],
+  fisher: [[[STICK, 12], [BAKED_FISH, 3]], [[STRING, 4], [WROD, 1]], [[WHEAT, 16], [SALMON, 4]], [[COAL, 8], [BAKED_SALMON, 3]], [[BREAD, 4], [ROD, 1]], [[OLD_BOOT, 2], [LEATHER, 3]], [[COIN, 3], [BAKED_SALMON, 3]], jobCloth('fisherboots', 4)],
+  cleric: [[[GOLD_INGOT, 1], [HEAL_TEA, 2]], [[BERRIES, 8], [NIGHT_TEA, 1]], [[HONEYCOMB, 3], [HASTE_TEA, 1]], [[SILVER_INGOT, 2], [CRYSTAL_SHARD, 4]], [[PAPER, 6], [FIRE_TEA, 1]], [[GLOW_MUSHROOM, 4], [NIGHT_TEA, 1]], [[COIN, 5], [HEAL_TEA, 1]], jobCloth('clericrobe', 6)],
   // (v50) the trades of the new villages' workshops and market
   blacksmith: [[[COIN, 6], [metalSword(ironAt), 1]], [[COIN, 5], [metalTool(ironAt, 'pick'), 1]], [[COIN, 4], [metalTool(ironAt, 'axe'), 1]], [[COIN, 2], [metalTool(ironAt, 'shovel'), 1]],
     [[COIN, 5], [armourId(2, 0), 1]], [[COIN, 8], [armourId(2, 1), 1]], [[COIN, 7], [armourId(2, 2), 1]], [[COIN, 4], [armourId(2, 3), 1]], [[COIN, 6], [IRON_SHIELD, 1]],
-    [[COIN, 10], [metalSword(ironAt + 1), 1]], [[COAL, 12], [IRON_INGOT, 3]]],
+    [[COIN, 10], [metalSword(ironAt + 1), 1]], [[COAL, 12], [IRON_INGOT, 3]], jobCloth('smithapron', 4), jobCloth('tabard', 6)],
   railsmith: [[[COIN, 2], [RAIL, 8]], [[IRON_INGOT, 2], [RAIL, 12]], [[COIN, 4], [POWERED_RAIL, 4]], [[COIN, 3], [DETECTOR_RAIL, 2]], [[COIN, 3], [SWITCH_RAIL, 2]],
     [[COIN, 5], [MINECART, 1]], [[COIN, 7], [STORAGE_CART, 1]], [[COIN, 6], [RAIL_STATION, 1]], [[COIN, 4], [ROPE_BRIDGE, 4]], [[COIN, 18], [LOCOMOTIVE, 1]]],
   mechanic: [[[COIN, 3], [kineticId('shaft', 1), 4]], [[COIN, 4], [kineticId('gear', 1), 2]], [[COIN, 5], [kineticId('large', 1), 1]], [[COIN, 4], [GEARBOX, 1]],
-    [[COIN, 4], [DRIVE_BELT, 4]], [[COIN, 5], [SPANNER, 1]], [[COIN, 10], [CRUSHER, 1]], [[COIN, 9], [SAW, 1]], [[COIN, 8], [MILLSTONE, 1]], [[COPPER_INGOT, 6], [kineticId('gear', 1), 2]]],
+    [[COIN, 4], [DRIVE_BELT, 4]], [[COIN, 5], [SPANNER, 1]], [[COIN, 10], [CRUSHER, 1]], [[COIN, 9], [SAW, 1]], [[COIN, 8], [MILLSTONE, 1]], [[COPPER_INGOT, 6], [kineticId('gear', 1), 2]], jobCloth('goggles', 5)],
   cook: [[[COIN, 2], [BAKED_POTATO, 3]], [[COIN, 3], [PUMPKIN_PIE, 1]], [[COIN, 5], [APPLE_PIE, 1]], [[COIN, 4], [FISH_PIE, 1]], [[COIN, 3], [MUSHROOM_STEW, 1]],
-    [[COIN, 3], [FISH_SOUP, 1]], [[COIN, 3], [CHEESE, 2]], [[WHEAT, 12], [BREAD, 4]], [[COIN, 3], [BERRY_JAM, 2]], [[POTATO, 8], [BAKED_POTATO, 6]]],
+    [[COIN, 3], [FISH_SOUP, 1]], [[COIN, 3], [CHEESE, 2]], [[WHEAT, 12], [BREAD, 4]], [[COIN, 3], [BERRY_JAM, 2]], [[POTATO, 8], [BAKED_POTATO, 6]], jobCloth('chef', 3)],
   // (next Ca) on a harbour isle: buys what the sea gives up, sells what you need to sail it (the first two always)
   harbourmaster: [[[PEARL, 1], [COIN, 4]], [[COIN, 6], [BK.SEA_CHART, 1]], [[BK.PEARL_NECKLACE, 1], [COIN, 32]], [[BK.SERPENT_SCALE, 2], [COIN, 7]],
     [[COIN, 3], [BK.SAILCLOTH, 2]], [[COIN, 4], [BK.GRILLED_OYSTER, 4]], [[COIN, 2], [BK.COCONUT, 3]], [[COIN, 5], [BK.PALM_SAPLING, 2]], [[BK.OYSTER, 8], [COIN, 3]],
-    [[COIN, 28], [BK.SAILING_SHIP, 1]], [[COIN, 6], [DIVING_HELMET, 1]], [[COIN, 5], [FLIPPERS, 1]]],
+    [[COIN, 28], [BK.SAILING_SHIP, 1]], [[COIN, 6], [DIVING_HELMET, 1]], [[COIN, 5], [FLIPPERS, 1]], jobCloth('navycoat', 8)],
 };
 const PROFESSION_NAMES = JOB_NAMES;
 // What a villager is called when you look at it: its job, or "Guard", or "Child".
@@ -4271,7 +4335,7 @@ mobs.grownOf = (v) => { markHomes(v); return villageGrowth.get(villageKey(v))?.g
 mobs.onGrownUp = (m) => {
   const g = villageEntry(m.home);
   if (!(g.grown ??= []).includes(m.folk)) g.grown.push(m.folk);
-  if (Math.hypot(m.pos.x - player.pos.x, m.pos.z - player.pos.z) < 32) toast(`One of the children of ${m.home.name} has grown up, and become the village's new ${PROFESSION_NAMES[m.profession].toLowerCase()}`, 3500);
+  if (Math.hypot(m.pos.x - player.pos.x, m.pos.z - player.pos.z) < 32) toast(T`One of the children of ${m.home.name} has grown up, and become the village's new ${PROFESSION_NAMES[m.profession].toLowerCase()}`, 3500);
 };
 // (v50 stage 4) Night raids (see mobs.tickRaid): the better a village does, the more it tempts the creatures of
 // the night; never on a festival day.
@@ -4282,16 +4346,16 @@ mobs.onRaidStart = (r) => {
   sound.horn(Math.max(0.3, 1 - d / 120));
   for (let k = 0; k < 4; k++) setTimeout(() => sound.ding(0.7), 1600 + k * 450); // (and the village bell rings the alarm)
   const dir = POINT_NAMES[pointOf(r.from[0] - r.v.x, r.from[1] - r.v.z)];
-  toast(`A horn sounds out of the dark ${dir ? `to the ${dir} ` : ''}of ${r.v.name}: night creatures are coming! Help the guards hold the village`, 4500);
+  toast(T`A horn sounds out of the dark ${dir ? T`to the ${dir} ` : ''}of ${r.v.name}: night creatures are coming! Help the guards hold the village`, 4500);
 };
-mobs.onRaidWave = (r, made) => { if (r.wave > 1 && made && raidHeard(r)) { sound.horn(0.6); toast(`Another wave of creatures is coming at ${r.v.name}!`, 2500); } };
-mobs.onGuardDown = (g) => { if (Math.hypot(g.pos.x - player.pos.x, g.pos.z - player.pos.z) < 48) toast(`A guard of ${g.home.name} has been wounded, and carried off to be patched up`, 2600); };
+mobs.onRaidWave = (r, made) => { if (r.wave > 1 && made && raidHeard(r)) { sound.horn(0.6); toast(T`Another wave of creatures is coming at ${r.v.name}!`, 2500); } };
+mobs.onGuardDown = (g) => { if (Math.hypot(g.pos.x - player.pos.x, g.pos.z - player.pos.z) < 48) toast(T`A guard of ${g.home.name} has been wounded, and carried off to be patched up`, 2600); };
 mobs.onRaidEnd = (r, won) => {
   if (won === null) return;
-  if (!won) { if (r.wave > 0 && raidHeard(r)) toast(`The last of the creatures slink away from ${r.v.name} into the dark`, 2600); return; }
+  if (!won) { if (r.wave > 0 && raidHeard(r)) toast(T`The last of the creatures slink away from ${r.v.name} into the dark`, 2600); return; }
   const coins = 3 * r.waves + r.beaten;
   sound.ding(0.8);
-  toast(`The raid on ${r.v.name} is beaten off! The villagers come out to thank you`, 3500);
+  toast(T`The raid on ${r.v.name} is beaten off! The villagers come out to thank you`, 3500);
   giveDrops([[COIN, coins]]);
   addRep(r.v, 3 + r.waves);
   achieve('defend');
@@ -4306,23 +4370,23 @@ function villageHint() {
   const v = world.generator.nearestVillage(player.pos.x, player.pos.z, 8);
   if (!v) return '';
   const dx = v.x - player.pos.x, dz = v.z - player.pos.z, d = Math.hypot(dx, dz);
-  if (d < 48) return ` You're right by ${v.name}.`;
-  return ` There's a village called ${v.name} about ${Math.round(d / 50) * 50} blocks ${POINT_NAMES[pointOf(dx, dz)]} of here.`;
+  if (d < 48) return T` You're right by ${v.name}.`;
+  return T` There's a village called ${v.name} about ${Math.round(d / 50) * 50} blocks ${POINT_NAMES[pointOf(dx, dz)]} of here.`;
 }
-const POINT_NAMES = { N: 'north', NE: 'north-east', E: 'east', SE: 'south-east', S: 'south', SW: 'south-west', W: 'west', NW: 'north-west' };
+const POINT_NAMES = { N: T`north`, NE: T`north-east`, E: T`east`, SE: T`south-east`, S: T`south`, SW: T`south-west`, W: T`west`, NW: T`north-west` };
 let tradingWith = null;
 function openTrade(m) {
   if (!m.trades) (m.spec.villager ? mobs.onVillagerSpawn : m.spec.quiet ? mobs.onQuietSpawn : mobs.onTraderSpawn)(m);
   if (m.spec.villager) {
-    $('trade-title').textContent = m.role === 'guard' ? `Guard of ${m.home?.name ?? 'the village'}` : `${PROFESSION_NAMES[m.profession] ?? 'Villager'} of ${m.home?.name ?? m.isleName ?? 'the village'}`;
-    $('trade-hint').textContent = m.role === 'guard' ? '"Want to learn to hold a blade, or a bow? I\'ll teach you, for a few coins."'
-      : m.profession === 'harbourmaster' ? '"Pearls, scales, anything the sea gives up: I\'ll buy it. And if you\'re sailing on, you\'ll want a chart."' : tradeGreeting(m.home);
+    $('trade-title').textContent = m.role === 'guard' ? T`Guard of ${m.home?.name ?? T`the village`}` : T`${PROFESSION_NAMES[m.profession] ?? T`Villager`} of ${m.home?.name ?? m.isleName ?? T`the village`}`;
+    $('trade-hint').textContent = m.role === 'guard' ? T`"Want to learn to hold a blade, or a bow? I'll teach you, for a few coins."`
+      : m.profession === 'harbourmaster' ? T`"Pearls, scales, anything the sea gives up: I'll buy it. And if you're sailing on, you'll want a chart."` : tradeGreeting(m.home);
   } else if (m.spec.quiet) {
-    $('trade-title').textContent = 'The Quiet One';
-    $('trade-hint').textContent = 'It says nothing. It only holds out pictures: what it wants, and what it will give for it.';
+    $('trade-title').textContent = T`The Quiet One`;
+    $('trade-hint').textContent = T`It says nothing. It only holds out pictures: what it wants, and what it will give for it.`;
   } else {
-    $('trade-title').textContent = 'Wandering Trader';
-    $('trade-hint').textContent = `"Rare things from far away! I'll take what you have plenty of.${villageHint()}" The trader moves on after a while.`;
+    $('trade-title').textContent = T`Wandering Trader`;
+    $('trade-hint').textContent = T`"Rare things from far away! I'll take what you have plenty of.${villageHint()}" The trader moves on after a while.`;
   }
   tradingWith = m;
   paused = true;
@@ -4341,14 +4405,14 @@ function renderTrades() {
     const row = document.createElement('div');
     const teaches = special === 'Trainer' && ITEMS[oid].skillBook;
     row.className = teaches ? 'recipe special trainer' : special ? 'recipe special' : 'recipe';
-    if (teaches) row.title = `A lesson in ${SKILL[teaches].name.toLowerCase()}: worth half a level (taught up to level ${TRAIN_MAX})`;
-    else if (special) row.title = `Only for ${special === 'Hero' ? 'heroes' : 'friends'} of ${tradingWith.home.name}`;
+    if (teaches) row.title = T`A lesson in ${SKILL[teaches].name.toLowerCase()}: worth half a level (taught up to level ${TRAIN_MAX})`;
+    else if (special) row.title = T`Only for ${special === 'Hero' ? 'heroes' : 'friends'} of ${tradingWith.home.name}`;
     const have = inventory.count(gid) >= gn;
-    row.innerHTML = `<span class="ing${have ? '' : ' missing'}" title="${itemName(gid)}"><img src="${icons[gid]}" alt="">${gn}</span>` +
-      `<span class="arrow">→</span><img class="outimg" src="${icons[oid]}" alt="" title="${itemName(oid)}"><span class="name">${on > 1 ? on + ' × ' : ''}${tradingWith.spec.quiet ? '' : itemName(oid)}${teaches ? ` <small class="teach">📖 teaches ${SKILL[teaches].name.toLowerCase()}</small>` : special ? ` <small>★ ${special}</small>` : ''}</span>`;
+    row.innerHTML = `<span class="ing${have ? '' : T` missing`}" title="${itemName(gid)}"><img src="${icons[gid]}" alt="">${gn}</span>` +
+      `<span class="arrow">→</span><img class="outimg" src="${icons[oid]}" alt="" title="${itemName(oid)}"><span class="name">${on > 1 ? on + ' × ' : ''}${tradingWith.spec.quiet ? '' : itemName(oid)}${teaches ? T` <small class="teach">📖 teaches ${SKILL[teaches].name.toLowerCase()}</small>` : special ? ` <small>★ ${special}</small>` : ''}</span>`;
     const btn = document.createElement('button');
     btn.className = 'btn';
-    btn.textContent = 'Trade';
+    btn.textContent = T`Trade`;
     btn.disabled = !have || inventory.room(oid) < on;
     btn.addEventListener('click', () => {
       if (inventory.count(gid) < gn) return;
@@ -4415,7 +4479,7 @@ machines.farmHooks = { treeAbove: (x, y, z) => treeAbove(x, y, z), catchAt: (pos
 mobs.onWorldKill = (m, drops) => {
   for (const [id, n] of drops) loose.spawn({ id, count: n }, { x: m.pos.x, y: m.pos.y + 0.3, z: m.pos.z }, { x: (Math.random() - 0.5) * 2, y: 3, z: (Math.random() - 0.5) * 2 }, 0);
 };
-mobs.onBred = (baby) => { if (Math.hypot(baby.pos.x - player.pos.x, baby.pos.z - player.pos.z) < 24) toast(`A young ${baby.kind} is born!`, 2200); };
+mobs.onBred = (baby) => { if (Math.hypot(baby.pos.x - player.pos.x, baby.pos.z - player.pos.z) < 24) toast(T`A young ${baby.kind} is born!`, 2200); };
 machines.onBlockChanged = (x, y, z) => { logic.near(world, x, y, z); dropUnsupported(x, y, z); };
 machines.signalAt = signalAt;
 // (v30) stock sensors switch like other switches; a power junction getting a signal (not from the network's own sensors) pauses it
@@ -4462,27 +4526,27 @@ function signalChanged(x, y, z) {
 // A drive belt: tap a shaft or gear, then another on a parallel axle, to link them.
 let beltStart = null;
 function useDriveBelt() {
-  if (!target || !BLOCKS[target.id].kinetic) { toast('Tap a shaft or gear, then another one, to link them with the drive belt'); beltStart = null; return; }
+  if (!target || !BLOCKS[target.id].kinetic) { toast(T`Tap a shaft or gear, then another one, to link them with the drive belt`); beltStart = null; return; }
   const here = [target.x, target.y, target.z];
-  if (!beltStart || beltStart.join() === here.join()) { beltStart = here; sound.click(); toast('Now tap the shaft or gear to link it to (up to 8 blocks away)', 2500); return; }
+  if (!beltStart || beltStart.join() === here.join()) { beltStart = here; sound.click(); toast(T`Now tap the shaft or gear to link it to (up to 8 blocks away)`, 2500); return; }
   const why = kinetics.canBelt(beltStart, here);
   if (why) { toast(why, 2500); beltStart = null; return; }
   kinetics.addBelt(beltStart, here);
   beltStart = null;
   inventory.consumeHeld();
   sound.place('wool');
-  toast('Linked with a drive belt', 1500);
+  toast(T`Linked with a drive belt`, 1500);
 }
 
 // Tap a logic block: a delay block goes on to its next setting, a latch flips over, and the others say
 // what they're doing.
 function useLogic(x, y, z, d) {
   sound.click();
-  if (d.logic === 'delay') { toast(`Delay block: passes its signal on after ${logic.cycleDelay(x, y, z)} s`, 2000); return; }
-  if (d.logic === 'latch') { setSwitch(x, y, z, !d.on); toast(`Latch: ${d.on ? 'off' : 'on'} (flips each time its signal comes on)`, 2000); return; }
-  if (d.logic === 'inverter') { toast(`Inverter: ${d.on ? 'on: it gets no signal' : 'off: it gets a signal'}`, 2000); return; }
-  if (d.electric) { toast(`Electrum wire: ${d.on ? 'carrying a signal' : 'no signal'}. ${electric.statusAt(x, y, z)}`, 2500); return; }
-  toast(`Copper wire: ${d.on ? 'carrying a signal' : 'no signal'}`, 1500);
+  if (d.logic === 'delay') { toast(T`Delay block: passes its signal on after ${logic.cycleDelay(x, y, z)} s`, 2000); return; }
+  if (d.logic === 'latch') { setSwitch(x, y, z, !d.on); toast(T`Latch: ${d.on ? T`off` : T`on`} (flips each time its signal comes on)`, 2000); return; }
+  if (d.logic === 'inverter') { toast(T`Inverter: ${d.on ? T`on: it gets no signal` : T`off: it gets a signal`}`, 2000); return; }
+  if (d.electric) { toast(T`Electrum wire: ${d.on ? T`carrying a signal` : T`no signal`}. ${electric.statusAt(x, y, z)}`, 2500); return; }
+  toast(T`Copper wire: ${d.on ? T`carrying a signal` : T`no signal`}`, 1500);
 }
 
 // Buttons pop back out; pressure plates go down under you, animals and creatures, and up again after.
@@ -4535,15 +4599,15 @@ function tiltCamera(x, y, z, id) {
   const d = BLOCKS[id], tilt = (d.tilt + 1) % 3;
   world.setBlock(x, y, z, CAMERA + (d.floor ? 12 : 0) + tilt * 4 + d.facing);
   sound.click();
-  toast(['Camera looking straight ahead', 'Camera tilted down', 'Camera tilted well down'][tilt], 1200);
+  toast([T`Camera looking straight ahead`, T`Camera tilted down`, T`Camera tilted well down`][tilt], 1200);
 }
 // ...and a monitor to watch the next camera (the nearest first), or switch it off after the last one
 function tuneMonitor(x, y, z) {
   const on = screens.nextCamera(x, y, z);
   sound.click();
-  if (!on) { toast(screens.cameras.size ? 'Monitor off' : 'No cameras nearby: put up a security camera first', 1800); return; }
+  if (!on) { toast(screens.cameras.size ? T`Monitor off` : T`No cameras nearby: put up a security camera first`, 1800); return; }
   const [cx, cy, cz] = on.at;
-  toast(`Camera ${on.index} of ${on.count} (${Math.round(Math.hypot(cx - x, cz - z))} blocks ${pointName(cx - x, cz - z)}${cy !== y ? `, ${Math.abs(cy - y)} ${cy > y ? 'up' : 'down'}` : ''})`, 2200);
+  toast(T`Camera ${on.index} of ${on.count} (${Math.round(Math.hypot(cx - x, cz - z))} blocks ${pointName(cx - x, cz - z)}${cy !== y ? `, ${Math.abs(cy - y)} ${cy > y ? 'up' : 'down'}` : ''})`, 2200);
 }
 function useFrame(x, y, z, held) {
   const item = frames.get(x, y, z);
@@ -4552,7 +4616,7 @@ function useFrame(x, y, z, held) {
     giveDrops([[item, 1]]);
     return;
   }
-  if (!held) { toast('Tap the frame holding something to show it here. On a hopper, it only lets matching things through.', 3500); return; }
+  if (!held) { toast(T`Tap the frame holding something to show it here. On a hopper, it only lets matching things through.`, 3500); return; }
   frames.set(x, y, z, held.id);
   inventory.consumeHeld();
   sound.place('wood');
@@ -4563,8 +4627,8 @@ function useFrame(x, y, z, held) {
 function useDisplay(x, y, z, held) {
   const item = frames.get(x, y, z);
   if (item) { frames.remove(x, y, z); giveDrops([[item, 1]]); return; }
-  if (world.get(x, y + 1, z) !== AIR) { toast('There\'s no room on top of it', 1500); return; }
-  if (held.wear || held.ench || held.pack || held.on) { toast('Only plain things stand on a shelf', 1500); return; }
+  if (world.get(x, y + 1, z) !== AIR) { toast(T`There's no room on top of it`, 1500); return; }
+  if (held.wear || held.ench || held.pack || held.on) { toast(T`Only plain things stand on a shelf`, 1500); return; }
   frames.set(x, y, z, held.id);
   inventory.consumeHeld();
   sound.place('wood');
@@ -4579,7 +4643,7 @@ function usePot(x, y, z, id, held) {
     return true;
   }
   const j = POT_PLANTS.indexOf(held?.id ?? -1);
-  if (j <= 0) { if (!held || !isBlock(held.id)) { toast('Tap the pot holding a flower, sapling, glowcap or cactus to plant it', 2500); return true; } return false; }
+  if (j <= 0) { if (!held || !isBlock(held.id)) { toast(T`Tap the pot holding a flower, sapling, glowcap or cactus to plant it`, 2500); return true; } return false; }
   world.setBlock(x, y, z, FLOWER_POT + j);
   inventory.consumeHeld();
   sound.place('grass');
@@ -4587,13 +4651,13 @@ function usePot(x, y, z, id, held) {
 }
 // Sit on a chair: you face the way it faces until you move or jump.
 function sitOn(x, y, z) {
-  if (world.isSolid(x, y + 1, z)) { toast('There\'s no room to sit there', 1500); return; }
+  if (world.isSolid(x, y + 1, z)) { toast(T`There's no room to sit there`, 1500); return; }
   seated = { x, y, z };
   const [dx, dz] = FACING_DIRS[BLOCKS[world.get(x, y, z)].facing];
   player.yaw = Math.atan2(-dx, -dz);
   player.vel.set(0, 0, 0);
   sound.place('wood');
-  toast('Move or jump to get up', 1500);
+  toast(T`Move or jump to get up`, 1500);
 }
 function standUp() {
   const s = seated;
@@ -4700,19 +4764,19 @@ function waterInSight() {
 }
 function openBoatChest(v) {
   sound.click();
-  openStation(0, 0, 0, { store: v.store, title: 'Chest Boat' });
+  openStation(0, 0, 0, { store: v.store, title: T`Chest Boat` });
 }
 function putVehicle(kind, chest = false, fast = false) {
   if (kind === 'boat') {
     const w = waterInSight();
-    if (!w) { toast('Put a boat on water', 1500); return false; }
+    if (!w) { toast(T`Put a boat on water`, 1500); return false; }
     let y = w[1];
     while (world.isWater(w[0], y + 1, w[2])) y++;
     vehicles.add('boat', w[0] + 0.5, y + 0.55, w[2] + 0.5, player.yaw + Math.PI, 0, chest ? newBoatStore() : null, fast);
   } else {
     if (!target) return false;
     const { x, y, z } = target;
-    if (vehicles.blocked(world, x + 0.5, y + 1, z + 0.5, 0.5, 2.6)) { toast('There isn\'t room for a balloon there', 1500); return false; }
+    if (vehicles.blocked(world, x + 0.5, y + 1, z + 0.5, 0.5, 2.6)) { toast(T`There isn't room for a balloon there`, 1500); return false; }
     vehicles.add('balloon', x + 0.5, y + 1, z + 0.5, player.yaw);
   }
   sound.place('wood');
@@ -4721,7 +4785,7 @@ function putVehicle(kind, chest = false, fast = false) {
 // (gaps A) a lily pad floats on the water you look at
 function floatLily() {
   const w = waterInSight();
-  if (!w) { toast('Float a lily pad on still water', 1500); return; }
+  if (!w) { toast(T`Float a lily pad on still water`, 1500); return; }
   let y = w[1];
   while (world.isWater(w[0], y + 1, w[2])) y++;
   if (world.get(w[0], y + 1, w[2]) !== AIR) return;
@@ -4734,9 +4798,9 @@ function boardVehicle(v) {
   boarded = v;
   player.vel.set(0, 0, 0);
   sound.place('wood');
-  toast(v.sail ? `Hold forward to sail the way you look: fastest with the wind behind you, slowest into it. The wind is from the ${windFrom()} today. Open the hold with 🎒. Tap to get out.`
-    : v.kind === 'boat' ? `Hold forward to row the way you look, back to slow down. Tap to get out.${v.store ? ' Open the chest with 🎒.' : ''}`
-    : 'Jump to rise, sneak to sink, and move as you walk. The burner uses coal or charcoal from your inventory. Tap to get out.', 3500);
+  toast(v.sail ? T`Hold forward to sail the way you look: fastest with the wind behind you, slowest into it. The wind is from the ${windFrom()} today. Open the hold with 🎒. Tap to get out.`
+    : v.kind === 'boat' ? T`Hold forward to row the way you look, back to slow down. Tap to get out.${v.store ? T` Open the chest with 🎒.` : ''}`
+    : T`Jump to rise, sneak to sink, and move as you walk. The burner uses coal or charcoal from your inventory. Tap to get out.`, 3500);
 }
 function leaveVehicle() {
   if (!boarded) return;
@@ -4773,7 +4837,7 @@ const windFrom = () => { const a = windAngle(); return pointName(-Math.sin(a), -
 function burnCoal() {
   if (creative) return true;
   for (const id of [COAL, CHARCOAL]) if (inventory.count(id) > 0) { inventory.remove(id, 1); return true; }
-  toast('The balloon\'s burner is out of fuel: carry coal or charcoal', 2500);
+  toast(T`The balloon's burner is out of fuel: carry coal or charcoal`, 2500);
   return false;
 }
 
@@ -4795,18 +4859,18 @@ function loadZips(list) {
 }
 const zipsAt = (x, y, z) => zips.filter((l) => (l.ends[0] === x && l.ends[1] === y && l.ends[2] === z) || (l.ends[3] === x && l.ends[4] === y && l.ends[5] === z));
 function linkZip(x, y, z) {
-  if (!zipStart || world.get(...zipStart) !== ZIP_POST) { zipStart = [x, y, z]; toast('Now tap another zipline post to run the rope to', 2000); return; }
+  if (!zipStart || world.get(...zipStart) !== ZIP_POST) { zipStart = [x, y, z]; toast(T`Now tap another zipline post to run the rope to`, 2000); return; }
   const [sx, sy, sz] = zipStart;
   zipStart = null;
   const d = Math.hypot(x - sx, y - sy, z - sz);
-  if (d < 1) { toast('Tap a different post', 1500); return; }
-  if (d > ZIP_REACH) { toast(`A zipline can be at most ${ZIP_REACH} blocks long`, 2000); return; }
-  if (zipsAt(sx, sy, sz).some((l) => zipsAt(x, y, z).includes(l))) { toast('Those posts are already joined', 1500); return; }
+  if (d < 1) { toast(T`Tap a different post`, 1500); return; }
+  if (d > ZIP_REACH) { toast(T`A zipline can be at most ${ZIP_REACH} blocks long`, 2000); return; }
+  if (zipsAt(sx, sy, sz).some((l) => zipsAt(x, y, z).includes(l))) { toast(T`Those posts are already joined`, 1500); return; }
   const l = { ends: [sx, sy, sz, x, y, z] };
   zips.push(l); drawZip(l);
   inventory.consumeHeld();
   sound.place('wool');
-  toast('Zipline up! Tap a post holding a grappling hook to slide along it', 2500);
+  toast(T`Zipline up! Tap a post holding a grappling hook to slide along it`, 2500);
 }
 // Breaking a post takes its lines down: their ropes come back.
 function unlinkZips(x, y, z) {
@@ -4816,14 +4880,14 @@ function unlinkZips(x, y, z) {
 }
 function startZip(x, y, z, cable = false) {
   const lines = zipsAt(x, y, z);
-  if (!lines.length) { toast('That post has no zipline: join it to another with a zipline rope', 2000); return; }
+  if (!lines.length) { toast(T`That post has no zipline: join it to another with a zipline rope`, 2000); return; }
   // the line that runs most nearly the way you're looking
   const look = player.lookDir(), here = zipTop(x, y, z);
   const other = (l) => (l.ends[0] === x && l.ends[1] === y && l.ends[2] === z ? l.ends.slice(3) : l.ends.slice(0, 3));
   const best = lines.map((l) => ({ l, to: other(l) })).sort((a, b) => zipTop(...b.to).sub(here).normalize().dot(look) - zipTop(...a.to).sub(here).normalize().dot(look))[0];
   const from = here, to = zipTop(...best.to);
   zipping = { from, to, end: best.to, len: from.distanceTo(to), d: 0, speed: cable ? CABLE_SPEED : 4, cable };
-  if (cable) { gondola.visible = true; toast('Off you go! (sneak to get out)', 1800); }
+  if (cable) { gondola.visible = true; toast(T`Off you go! (sneak to get out)`, 1800); }
   sound.swish?.();
 }
 function letGoZip() { zipping = null; gondola.visible = false; player.vel.set(0, 0, 0); }
@@ -4856,7 +4920,7 @@ function getInCart(cart) {
   riding = cart;
   player.vel.set(0, 0, 0);
   sound.place('stone');
-  toast('Hold forward to push off, back to brake. Tap to get out.', 2500);
+  toast(T`Hold forward to push off, back to brake. Tap to get out.`, 2500);
   achieve('cart');
 }
 function getOutOfCart() {
@@ -4945,7 +5009,7 @@ function placeInner() {
   if (isRod(held?.id)) { useRod(held.id); return; }
   // with the bow in hand a tap always shoots (a quick, short shot), whatever you're looking at
   if (held?.id === BOW) { shootArrow(Math.max(0.25, Math.min(1, bowCharge / FULL_DRAW))); bowCharge = 0; return; }
-  if (held?.id === CROSSBOW) { if (held.loaded) fireCrossbow(); else toast('Hold to wind the crossbow (it takes an arrow)', 1600); return; }
+  if (held?.id === CROSSBOW) { if (held.loaded) fireCrossbow(); else toast(T`Hold to wind the crossbow (it takes an arrow)`, 1600); return; }
   if (riding) { getOutOfCart(); return; }
   if (ridingMob) { dismount(); return; }
   if (boarded) { leaveVehicle(); return; }
@@ -4958,7 +5022,7 @@ function placeInner() {
       c.loco.coal += n; c.loco.running = true;
       takeFromHeld(n);
       sound.crackle(1);
-      toast(`The locomotive has ${c.loco.coal} coal${c.loco.burn > 0 ? ' and a fire going' : ''}`, 1800);
+      toast(T`The locomotive has ${c.loco.coal} coal${c.loco.burn > 0 ? T` and a fire going` : ''}`, 1800);
       return;
     }
     if (c.store) { sound.click(); openStation(c.x, c.y, c.z, c); } else getInCart(c);
@@ -4977,7 +5041,7 @@ function placeInner() {
   if (held?.id === LOCOMOTIVE && target && isRail(target.id)) {
     if (carts.add(world, target.x, target.y, target.z, player.lookDir(), false, true)) {
       inventory.consumeHeld(); sound.place('stone');
-      toast('Tap the locomotive with coal to fire it up', 2500);
+      toast(T`Tap the locomotive with coal to fire it up`, 2500);
     }
     return;
   }
@@ -5013,7 +5077,7 @@ function placeInner() {
   // tap a belt or hopper with an item (not a block, or a tool) to put it in: one on a belt, the lot into a hopper
   if (target && held && !isBlock(held.id) && !ITEMS[held.id]?.tool && (BLOCKS[target.id].belt || BLOCKS[target.id].hopper || BLOCKS[target.id].elevator)) {
     const n = machines.insert(world, stations, target.x, target.y, target.z, held, BLOCKS[target.id].belt ? 1 : held.count, false);
-    if (n) { takeFromHeld(n); sound.place('wool'); } else toast(BLOCKS[target.id].belt ? 'The belt is full there' : 'That hopper has nowhere to put it', 1500);
+    if (n) { takeFromHeld(n); sound.place('wool'); } else toast(BLOCKS[target.id].belt ? T`The belt is full there` : T`That hopper has nowhere to put it`, 1500);
     return;
   }
   if (target && (target.id === TABLE || target.id === CHURN)) { sound.click(); openInventory(target.id); return; }
@@ -5035,14 +5099,14 @@ function placeInner() {
       if (held && HEARTH_FUEL[held.id]) { feedHearth(tx, ty, tz, held); return; }
       if (!(held && isBlock(held.id))) {
         const left = hearths.get(`${tx},${ty},${tz}`);
-        toast(left ? `The fire will burn for ${hearthTime(left)}` : 'Tap the fireplace with logs, planks, sticks or coal to light it', 2000);
+        toast(left ? T`The fire will burn for ${hearthTime(left)}` : T`Tap the fireplace with logs, planks, sticks or coal to light it`, 2000);
         return;
       }
     }
     if ((BLOCKS[tid].sensor === 'radio' || BLOCKS[tid].sensor === 'radiotx') && !(held && isBlock(held.id))) {
       const ch = machines.nextChannel(tx, ty, tz);
       sound.click();
-      toast(`${BLOCKS[tid].sensor === 'radio' ? 'Radio receiver' : 'Radio transmitter'}: channel ${ch}`, 1500);
+      toast(T`${BLOCKS[tid].sensor === 'radio' ? T`Radio receiver` : T`Radio transmitter`}: channel ${ch}`, 1500);
       return;
     }
     if (BLOCKS[tid].logic && !(held && isBlock(held.id))) { useLogic(tx, ty, tz, BLOCKS[tid]); return; }
@@ -5072,8 +5136,8 @@ function placeInner() {
         if (held?.id === GLASS_BOTTLE) { inventory.consumeHeld(); giveDrops([[honeyAt(tx, ty, tz), 1], [HONEYCOMB, 2], [BEESWAX, 2]]); }
         else giveDrops([[HONEYCOMB, 3], [BEESWAX, 2]]);
         sound.pop();
-        toast('You take the frames of comb from the apiary', 1500);
-      } else toast(`The bees are filling the frames (${lv}/${MAX_APIARY})`, 2000);
+        toast(T`You take the frames of comb from the apiary`, 1500);
+      } else toast(T`The bees are filling the frames (${lv}/${MAX_APIARY})`, 2000);
       return;
     }
     if (BLOCKS[tid].hive >= 0 && (held?.id === GLASS_BOTTLE || !held || !isBlock(held.id))) {
@@ -5084,8 +5148,8 @@ function placeInner() {
         const hid = honeyAt(tx, ty, tz);
         giveDrops([[hid, 1]]);
         sound.splash(false);
-        toast(hid === HONEY_BOTTLE ? 'You fill a bottle with wildflower honey' : `You fill a bottle with ${itemName(hid).toLowerCase()}`, 1800);
-      } else toast(lv >= MAX_HONEY ? 'The hive is full of honey: tap it holding a glass bottle' : `The bees are making honey (${lv}/${MAX_HONEY})`, 2000);
+        toast(hid === HONEY_BOTTLE ? T`You fill a bottle with wildflower honey` : T`You fill a bottle with ${itemName(hid).toLowerCase()}`, 1800);
+      } else toast(lv >= MAX_HONEY ? T`The hive is full of honey: tap it holding a glass bottle` : T`The bees are making honey (${lv}/${MAX_HONEY})`, 2000);
       return;
     }
     if (tid === ENCHANT_ALTAR) { openAltar(tx, ty, tz); return; }
@@ -5114,13 +5178,13 @@ function placeInner() {
     if (held && ITEMS[held.id]?.dye !== undefined && dyeBlock(tx, ty, tz, ITEMS[held.id].dye)) return;
     if (isLamp(tid)) { useLamp(tx, ty, tz, held); return; }
     if (isSign(tid)) { editSign(tx, ty, tz); return; }
-    if (tid === BLAST_CHARGE) { lightFuse(tx, ty, tz); toast('The fuse is lit! Stand back…', 1500); return; }
-    if ((tid === DEMO_CHARGE || tid === DEMO_CHARGE + 1) && held?.id !== DETONATOR) { toast('A demolition charge has no fuse: link it to a detonator', 2000); return; }
+    if (tid === BLAST_CHARGE) { lightFuse(tx, ty, tz); toast(T`The fuse is lit! Stand back…`, 1500); return; }
+    if ((tid === DEMO_CHARGE || tid === DEMO_CHARGE + 1) && held?.id !== DETONATOR) { toast(T`A demolition charge has no fuse: link it to a detonator`, 2000); return; }
     if (tid === ANVIL) { useAnvil(); return; }
     if (tid === GRAVE) { openGrave(tx, ty, tz); return; }
     if (tid >= STAR_ALTAR && tid <= STAR_ALTAR + 2) { useStarAltar(tx, ty, tz, tid, held); return; }
     if (tid >= BK.SPIRE_CROWN && tid <= BK.SPIRE_CROWN + 2) { useSpireCrown(tx, ty, tz, tid, held); return; } // (R5)
-    if (tid === FOUNDING_STONE) { if (settlement && settlement.x === tx && settlement.y === ty && settlement.z === tz) openSettlement(); else toast('A founding stone: someone else\'s settlement', 2000); return; }
+    if (tid === FOUNDING_STONE) { if (settlement && settlement.x === tx && settlement.y === ty && settlement.z === tz) openSettlement(); else toast(T`A founding stone: someone else's settlement`, 2000); return; }
     if (BLOCKS[tid].station === 'cauldron' && held?.id === WATER_BUCKET) {
       world.setBlock(tx, ty, tz, CAULDRON + 3);
       inventory.slots[inventory.selected] = { id: BUCKET, count: 1 };
@@ -5141,14 +5205,14 @@ function placeInner() {
       // feed a steam engine's firebox, or see how it's doing
       if (held && isFuel(held.id)) {
         const n = machines.insert(world, stations, tx, ty, tz, held.id, held.count, true);
-        if (n) { inventory.remove(held.id, n); sound.place('stone'); toast(`Steam engine: ${machines.engineText(tx, ty, tz)}`, 2000); achieve('engine'); return; }
+        if (n) { inventory.remove(held.id, n); sound.place('stone'); toast(T`Steam engine: ${machines.engineText(tx, ty, tz)}`, 2000); achieve('engine'); return; }
       }
-      toast(`Steam engine: ${machines.engineText(tx, ty, tz)}. ${kinetics.statusAt(tx, ty, tz)}`, 3000);
+      toast(T`Steam engine: ${machines.engineText(tx, ty, tz)}. ${kinetics.statusAt(tx, ty, tz)}`, 3000);
       return;
     }
     if (BLOCKS[tid].ejector && !(held && isBlock(held.id))) {
       sound.click();
-      toast(machines.toggleEjector(tx, ty, tz) ? 'Ejector: throws a whole stack each time its signal comes on' : 'Ejector: throws one thing at a time while it gets a signal', 2500);
+      toast(machines.toggleEjector(tx, ty, tz) ? T`Ejector: throws a whole stack each time its signal comes on` : T`Ejector: throws one thing at a time while it gets a signal`, 2500);
       return;
     }
     if (BLOCKS[tid].tank) {
@@ -5156,13 +5220,13 @@ function placeInner() {
       const pour = { [WATER_BUCKET]: [WATER, 1, BUCKET], [BUCKET]: [WATER, -1, WATER_BUCKET], [LAVA_BUCKET]: [LAVA, 1, LEAD_BUCKET], [LEAD_BUCKET]: [LAVA, -1, LAVA_BUCKET] }[held?.id];
       if (pour) {
         if (machines.pourTank(world, tx, ty, tz, pour[0], pour[1])) {
-          if (held.count > 1) { inventory.consumeHeld(); if (inventory.add(pour[2], 1)) toast('Inventory full: dropped at your feet'); }
+          if (held.count > 1) { inventory.consumeHeld(); if (inventory.add(pour[2], 1)) toast(T`Inventory full: dropped at your feet`); }
           else { inventory.slots[inventory.selected] = { id: pour[2], count: 1 }; inventory.onChange(); }
           sound.splash(false);
-        } else toast(pour[1] > 0 ? 'The tank is full, or holds the other liquid' : 'There\'s not a bucketful of that in the tank', 2000);
+        } else toast(pour[1] > 0 ? T`The tank is full, or holds the other liquid` : T`There's not a bucketful of that in the tank`, 2000);
         return;
       }
-      if (!(held && isBlock(held.id))) { toast(`Tank: ${machines.tankText(tx, ty, tz)}`, 2000); return; }
+      if (!(held && isBlock(held.id))) { toast(T`Tank: ${machines.tankText(tx, ty, tz)}`, 2000); return; }
     }
     if (BLOCKS[tid].farm && !BLOCKS[tid].station && !(held && isBlock(held.id))) {
       const f = BLOCKS[tid].farm;
@@ -5171,61 +5235,61 @@ function placeInner() {
       toast(`${BLOCKS[tid].name}: ${about}`, 2500);
       return;
     }
-    if (BLOCKS[tid].valve && !(held && isBlock(held.id))) { toast(`Valve: ${signalAt(tx, ty, tz) ? 'open (it has a signal)' : 'shut: give it a signal to let liquid through'}`, 2000); return; }
-    if (BLOCKS[tid].elevator && !(held && isBlock(held.id))) { toast(`Bucket elevator: ${machines.liftStatus(world, kinetics, tx, ty, tz)}`, 2500); return; }
+    if (BLOCKS[tid].valve && !(held && isBlock(held.id))) { toast(T`Valve: ${signalAt(tx, ty, tz) ? T`open (it has a signal)` : T`shut: give it a signal to let liquid through`}`, 2000); return; }
+    if (BLOCKS[tid].elevator && !(held && isBlock(held.id))) { toast(T`Bucket elevator: ${machines.liftStatus(world, kinetics, tx, ty, tz)}`, 2500); return; }
     if (BLOCKS[tid].sensor === 'gauge' && !(held && isBlock(held.id))) {
       const full = machines.toggleGauge(tx, ty, tz);
       sound.click();
-      toast(full ? 'Storage gauge: signals when what it watches is full' : 'Storage gauge: signals while what it watches holds anything', 2500);
+      toast(full ? T`Storage gauge: signals when what it watches is full` : T`Storage gauge: signals while what it watches holds anything`, 2500);
       return;
     }
     const handFree = !(held && isBlock(held.id));
     if (isElectricLamp(tid) && handFree) {
       sound.click();
       const sig = electric.toggleLampMode(tx, ty, tz);
-      toast(sig ? 'Electric lamp: comes on only while it has a signal (a lever, daylight sensor...)' : 'Electric lamp: always on while it has power', 2500);
+      toast(sig ? T`Electric lamp: comes on only while it has a signal (a lever, daylight sensor...)` : T`Electric lamp: always on while it has power`, 2500);
       return;
     }
     if (BLOCKS[tid].sensor === 'meter' && handFree) {
       sound.click();
-      toast(machines.toggleMeter(tx, ty, tz) ? `Power meter: signals while there's power to spare. ${electric.statusAt(tx, ty, tz)}` : `Power meter: signals while the grid is short of power. ${electric.statusAt(tx, ty, tz)}`, 3000);
+      toast(machines.toggleMeter(tx, ty, tz) ? T`Power meter: signals while there's power to spare. ${electric.statusAt(tx, ty, tz)}` : T`Power meter: signals while the grid is short of power. ${electric.statusAt(tx, ty, tz)}`, 3000);
       return;
     }
     if (BLOCKS[tid].sensor === 'farm' && handFree) {
       const r = machines.farmReport(world, tx, ty, tz);
       sound.click();
-      toast(r.total ? `Farm controller: ${r.total} wheat within ${FARM_REACH} blocks, ${r.ripe} ripe and ${r.growing} growing. It signals once half is ripe.` : `Farm controller: no wheat within ${FARM_REACH} blocks`, 3500);
+      toast(r.total ? T`Farm controller: ${r.total} wheat within ${FARM_REACH} blocks, ${r.ripe} ripe and ${r.growing} growing. It signals once half is ripe.` : T`Farm controller: no wheat within ${FARM_REACH} blocks`, 3500);
       return;
     }
     if (BLOCKS[tid].sensor === 'barometer' && handFree) { // (F5)
       sound.click();
-      if (controls.down) toast(machines.toggleDaylight(tx, ty, tz) ? 'Barometer: signals only when a storm is coming' : 'Barometer: signals when rain is coming', 2500);
-      else toast(`Barometer: ${forecastText(tx, ty, tz)}`, 4000);
+      if (controls.down) toast(machines.toggleDaylight(tx, ty, tz) ? T`Barometer: signals only when a storm is coming` : T`Barometer: signals when rain is coming`, 2500);
+      else toast(T`Barometer: ${forecastText(tx, ty, tz)}`, 4000);
       return;
     }
     if (BLOCKS[tid].sensor === 'bell' && handFree) { ringBronzeBell(tx, ty, tz); return; } // (F6)
     if (BLOCKS[tid].sensor === 'vane' && handFree) { sound.click(); toast(vaneText(), 3000); return; } // (F5)
     if (BLOCKS[tid].sensor === 'daylight' && handFree) {
       sound.click();
-      toast(machines.toggleDaylight(tx, ty, tz) ? 'Daylight sensor: signals by day' : 'Daylight sensor: signals at night (and in the dark under a roof)', 2500);
+      toast(machines.toggleDaylight(tx, ty, tz) ? T`Daylight sensor: signals by day` : T`Daylight sensor: signals at night (and in the dark under a roof)`, 2500);
       return;
     }
     if (BLOCKS[tid].counter && handFree) {
       sound.click();
-      toast(`Item counter: a pulse after every ${machines.cycleCounter(tx, ty, tz)} things that pass through it`, 2500);
+      toast(T`Item counter: a pulse after every ${machines.cycleCounter(tx, ty, tz)} things that pass through it`, 2500);
       return;
     }
-    if (BLOCKS[tid].quarry && handFree) { toast(`Quarry: ${machines.quarryStatus(tx, ty, tz)}`, 3000); return; }
+    if (BLOCKS[tid].quarry && handFree) { toast(T`Quarry: ${machines.quarryStatus(tx, ty, tz)}`, 3000); return; }
     if (BLOCKS[tid].pad && handFree) {
       const p = machines.padPartner(tx, ty, tz);
-      toast(`Teleport pad: ${p ? `paired with ${p[0]}, ${p[1]}, ${p[2]}` : 'not paired: put down another pad'}. ${electric.statusAt(tx, ty, tz)}`, 3000);
+      toast(T`Teleport pad: ${p ? T`paired with ${p[0]}, ${p[1]}, ${p[2]}` : T`not paired: put down another pad`}. ${electric.statusAt(tx, ty, tz)}`, 3000);
       return;
     }
-    if (tid === SPAWNER && handFree) { toast('Monster spawner: brings out creatures while you\'re near, unless it has a signal. Trap them with cactus, lava or a long drop and collect what they leave', 4000); return; }
+    if (tid === SPAWNER && handFree) { toast(T`Monster spawner: brings out creatures while you're near, unless it has a signal. Trap them with cactus, lava or a long drop and collect what they leave`, 4000); return; }
     if (BLOCKS[tid].electric && handFree) {
       // a generator or an electric lamp: how its electricity is doing
       const gen = BLOCKS[tid].electric.role === 'gen';
-      toast(`${BLOCKS[tid].name}: ${electric.statusAt(tx, ty, tz)}${gen ? `. Its shaft: ${kinetics.statusAt(tx, ty, tz)}` : ''}`, 3000);
+      toast(`${BLOCKS[tid].name}: ${electric.statusAt(tx, ty, tz)}${gen ? T`. Its shaft: ${kinetics.statusAt(tx, ty, tz)}` : ''}`, 3000);
       return;
     }
     if (BLOCKS[tid].machine || BLOCKS[tid].kinetic) {
@@ -5248,7 +5312,7 @@ function placeInner() {
   if (held?.id === LEAD_BUCKET || held?.id === LAVA_BUCKET) { useLeadBucket(held.id); return; }
   // grapes on a trellis plant a vine; a carrot or potato aimed at the top of soil is planted, not eaten
   if (held?.id === GRAPES && target?.id === TRELLIS) {
-    if (![GRASS, DIRT].includes(world.get(target.x, target.y - 1, target.z))) { toast('The trellis needs to stand on grass or dirt for a vine to grow', 2000); return; }
+    if (![GRASS, DIRT].includes(world.get(target.x, target.y - 1, target.z))) { toast(T`The trellis needs to stand on grass or dirt for a vine to grow`, 2000); return; }
     world.setBlock(target.x, target.y, target.z, GRAPE_VINE);
     notePlanting(target.x, target.y, target.z, GRAPE_VINE);
     sound.place('leaves'); inventory.consumeHeld(); return;
@@ -5260,6 +5324,7 @@ function placeInner() {
   if (held?.id === PORTABLE_LAMP) { switchHandLamp(held); return; }
   if (held?.id === MAGNET_RING) { switchMagnet(held); return; }
   if (held && ITEMS[held.id]?.armour) { wearHeld(); return; }
+  if (held && isClothes(held.id)) { wearHeldClothes(); return; } // (F7)
   if (!target || !held) return;
   if (held.id === ROPE_LADDER) { hangRopeLadder(target); return; }
   if (held.id === ROPE_BRIDGE) { layBridge(target); return; }
@@ -5288,16 +5353,16 @@ function placeInner() {
     if (target.ny === 0) id = TORCH_WALL_W + WALL_TORCH_DIRS.findIndex(([dx, dz]) => dx === -target.nx && dz === -target.nz);
   } else if (isWetId(id)) {
     // (v44) sea plants go underwater, on the bottom (kelp can also go on top of kelp)
-    if (there !== WATER) { toast('Plant it underwater'); return; }
+    if (there !== WATER) { toast(T`Plant it underwater`); return; }
     const t = BLOCKS[target.id];
-    if (target.ny !== 1 || !((t.solid && !t.transparent) || (id === KELP && target.id === KELP))) { toast('Plant it on the bottom'); return; }
+    if (target.ny !== 1 || !((t.solid && !t.transparent) || (id === KELP && target.id === KELP))) { toast(T`Plant it on the bottom`); return; }
   } else if (isWheat(id) || isCrop(id)) {
     // seeds go on top of grass or dirt
-    if (there !== AIR || target.ny !== 1 || (target.id !== GRASS && target.id !== DIRT)) { toast('Plant seeds on top of grass or dirt'); return; }
+    if (there !== AIR || target.ny !== 1 || (target.id !== GRASS && target.id !== DIRT)) { toast(T`Plant seeds on top of grass or dirt`); return; }
   } else if (id === BERRY_BUSH) {
-    if (there !== AIR || target.ny !== 1 || (target.id !== GRASS && target.id !== DIRT)) { toast('Plant berry bushes on top of grass or dirt'); return; }
+    if (there !== AIR || target.ny !== 1 || (target.id !== GRASS && target.id !== DIRT)) { toast(T`Plant berry bushes on top of grass or dirt`); return; }
   } else if (isFlower(id)) {
-    if (there !== AIR || target.ny !== 1 || (target.id !== GRASS && target.id !== DIRT)) { toast('Plant flowers on top of grass or dirt'); return; }
+    if (there !== AIR || target.ny !== 1 || (target.id !== GRASS && target.id !== DIRT)) { toast(T`Plant flowers on top of grass or dirt`); return; }
   } else if (isVSlab(id)) {
     // (F4) a vertical slab stands against one side of the space: against the block you tap the side of,
     // or on the far side when you tap a top or bottom; a second one into the open half makes the full block
@@ -5342,20 +5407,20 @@ function placeInner() {
     if (player.overlapsBlock(x, y + half[1] / 16, z) && player.pos.y < y + half[4] / 16 && player.pos.y + 1.8 > y + half[1] / 16) return;
     id = slabId(s.mat, top);
   } else if (id === GLOW_MUSHROOM) {
-    if (there !== AIR || target.ny !== 1 || !BLOCKS[target.id].solid || BLOCKS[target.id].transparent) { toast('Mushrooms grow on top of a solid block'); return; }
+    if (there !== AIR || target.ny !== 1 || !BLOCKS[target.id].solid || BLOCKS[target.id].transparent) { toast(T`Mushrooms grow on top of a solid block`); return; }
   } else if (id === SAPLING) {
-    if (there !== AIR || target.ny !== 1 || (target.id !== GRASS && target.id !== DIRT)) { toast('Plant saplings on top of grass or dirt'); return; }
+    if (there !== AIR || target.ny !== 1 || (target.id !== GRASS && target.id !== DIRT)) { toast(T`Plant saplings on top of grass or dirt`); return; }
   } else if (id === BK.PALM_SAPLING) {
-    if (there !== AIR || target.ny !== 1 || (target.id !== GRASS && target.id !== DIRT && target.id !== SAND)) { toast('Plant a palm on top of sand, grass or dirt'); return; }
+    if (there !== AIR || target.ny !== 1 || (target.id !== GRASS && target.id !== DIRT && target.id !== SAND)) { toast(T`Plant a palm on top of sand, grass or dirt`); return; }
   } else if (id === SUGAR_CANE) {
     // sugar cane goes on top of more cane, or on sand, grass or dirt right beside water
     const ground = target.id === SAND || target.id === GRASS || target.id === DIRT;
     if (there !== AIR || target.ny !== 1 || !(target.id === SUGAR_CANE || (ground && waterBeside(target.x, target.y, target.z)))) {
-      toast('Sugar cane needs sand, grass or dirt right next to water'); return;
+      toast(T`Sugar cane needs sand, grass or dirt right next to water`); return;
     }
   } else if (isDoor(id)) {
     // a door stands on a block and takes two spaces; it faces you
-    if (there !== AIR || target.ny !== 1 || world.get(x, y + 1, z) !== AIR) { toast('A door needs two free spaces on top of a block'); return; }
+    if (there !== AIR || target.ny !== 1 || world.get(x, y + 1, z) !== AIR) { toast(T`A door needs two free spaces on top of a block`); return; }
     if (player.overlapsBlock(x, y, z) || player.overlapsBlock(x, y + 1, z)) return;
     const f = facingTowardPlayer(x, z);
     world.setBlock(x, y, z, doorId(f, false, false, id));
@@ -5368,7 +5433,7 @@ function placeInner() {
     const f = facingTowardPlayer(x, z);
     const [dx, dz] = FACING_DIRS[f];
     const hx = x - dx, hz = z - dz;
-    if (there !== AIR || world.get(hx, y, hz) !== AIR) { toast('A bed needs two free spaces'); return; }
+    if (there !== AIR || world.get(hx, y, hz) !== AIR) { toast(T`A bed needs two free spaces`); return; }
     if (player.overlapsBlock(x, y, z) || player.overlapsBlock(hx, y, hz)) return;
     world.setBlock(x, y, z, BED_FOOT + f);
     world.setBlock(hx, y, hz, BED + f);
@@ -5378,7 +5443,7 @@ function placeInner() {
   } else if (id === HANGING_PLANT || id === WINDOW_BOX) {
     // a basket hangs under a block; a window box hangs on the side of one
     const up = id === HANGING_PLANT;
-    if (there !== AIR || !BLOCKS[target.id].solid || (up ? target.ny !== -1 : target.ny !== 0)) { toast(up ? 'A hanging basket hangs from the underside of a block' : 'A window box hangs on the side of a block'); return; }
+    if (there !== AIR || !BLOCKS[target.id].solid || (up ? target.ny !== -1 : target.ny !== 0)) { toast(up ? T`A hanging basket hangs from the underside of a block` : T`A window box hangs on the side of a block`); return; }
     world.setBlock(x, y, z, up ? id : id + FACING_DIRS.findIndex(([dx, dz]) => dx === -target.nx && dz === -target.nz));
     sound.place('grass');
     inventory.consumeHeld();
@@ -5386,7 +5451,7 @@ function placeInner() {
   } else if (id === LANTERN || id === CHANDELIER) {
     // a lantern stands on a block or hangs under one; a chandelier hangs from a ceiling
     if (there !== AIR || !BLOCKS[target.id].solid || target.ny === 0 || (id === CHANDELIER && target.ny !== -1)) {
-      toast(id === CHANDELIER ? 'A chandelier hangs from the underside of a block' : 'A lantern stands on a block or hangs under one'); return;
+      toast(id === CHANDELIER ? T`A chandelier hangs from the underside of a block` : T`A lantern stands on a block or hangs under one`); return;
     }
     world.setBlock(x, y, z, id === LANTERN && target.ny === -1 ? HANGING_LANTERN : id);
     sound.place('stone');
@@ -5394,7 +5459,7 @@ function placeInner() {
     return;
   } else if (id === PAINTING) {
     // hung on the side of a block: the biggest picture that fits there (a random one of those)
-    if (there !== AIR || !BLOCKS[target.id].solid || target.ny !== 0) { toast('Paintings hang on the side of a block'); return; }
+    if (there !== AIR || !BLOCKS[target.id].solid || target.ny !== 0) { toast(T`Paintings hang on the side of a block`); return; }
     const f = FACING_DIRS.findIndex(([dx, dz]) => dx === target.nx && dz === target.nz);
     const fits = (a) => paintingCells(x, y, z, f, ART[a].w, ART[a].h).every(([cx, cy, cz]) => (cx === x && cy === y && cz === z) ||
       (world.get(cx, cy, cz) === AIR && world.isSolid(cx - target.nx, cy, cz - target.nz)));
@@ -5409,14 +5474,14 @@ function placeInner() {
     toast(`"${ART[art].name}"`, 1500);
     return;
   } else if (id === SWITCH_RAIL) {
-    if (there !== AIR || target.ny !== 1 || !BLOCKS[target.id].solid) { toast('Rails go on top of a block'); return; }
+    if (there !== AIR || target.ny !== 1 || !BLOCKS[target.id].solid) { toast(T`Rails go on top of a block`); return; }
     placeSwitchRail(x, y, z);
     sound.place('stone');
     inventory.consumeHeld();
     return;
   } else if (id === RAIL || id === POWERED_RAIL || id === LOADER_RAIL || id === ELECTRIC_RAIL || id === RAIL_STATION) {
     // rails lie on top of a block, and bend to join the rails next to them (loader rails just run straight)
-    if (there !== AIR || target.ny !== 1 || !BLOCKS[target.id].solid) { toast('Rails go on top of a block'); return; }
+    if (there !== AIR || target.ny !== 1 || !BLOCKS[target.id].solid) { toast(T`Rails go on top of a block`); return; }
     if (id === LOADER_RAIL || id === RAIL_STATION) world.setBlock(x, y, z, id + (facingTowardPlayer(x, z) % 2));
     else placeRail(x, y, z, id === ELECTRIC_RAIL ? 'electric' : id === POWERED_RAIL);
     sound.place('stone');
@@ -5426,7 +5491,7 @@ function placeInner() {
     // wire and logic blocks lie on top of a block; logic blocks pass their signal on the way you're looking
     if (there !== AIR || target.ny !== 1 || !BLOCKS[target.id].solid || BLOCKS[target.id].shape !== 'cube') {
       const wire = id === WIRE || id === ELECTRUM_WIRE;
-      toast(`${BLOCKS[id].name}${wire ? '' : 's'} go${wire ? 'es' : ''} on top of a full block`); return;
+      toast(T`${BLOCKS[id].name}${wire ? '' : 's'} go${wire ? 'es' : ''} on top of a full block`); return;
     }
     if (id === DETECTOR_RAIL) id += facingTowardPlayer(x, z) % 2;
     else if (id !== WIRE && id !== ELECTRUM_WIRE) id += (facingTowardPlayer(x, z) + 2) % 4;
@@ -5441,9 +5506,9 @@ function placeInner() {
     // and a pressure plate only goes on top)
     if (there !== AIR || !BLOCKS[target.id].solid) return;
     const side = FACING_DIRS.findIndex(([dx, dz]) => dx === target.nx && dz === target.nz);
-    if (id === PRESSURE_PLATE) { if (target.ny !== 1) { toast('Pressure plates go on top of a block'); return; } }
+    if (id === PRESSURE_PLATE) { if (target.ny !== 1) { toast(T`Pressure plates go on top of a block`); return; } }
     else if (id === LEVER && target.ny === 1) id = LEVER + 4;
-    else if (target.ny !== 0) { toast(`${BLOCKS[id].name}s go on the side of a block`); return; }
+    else if (target.ny !== 0) { toast(T`${BLOCKS[id].name}s go on the side of a block`); return; }
     else id += side;
     world.setBlock(x, y, z, id);
     sound.place(BLOCKS[id].sound);
@@ -5453,7 +5518,7 @@ function placeInner() {
     // fixed to the side of a solid block, facing out of it; a sign can also stand on top of one
     if (there !== AIR || !BLOCKS[target.id].solid) return;
     if (id === SIGN && target.ny === 1) id = SIGN_POST + facingTowardPlayer(x, z);
-    else if (target.ny !== 0) { toast(id === LADDER ? 'Ladders go on the side of a block' : 'Signs go on a wall or on top of a block'); return; }
+    else if (target.ny !== 0) { toast(id === LADDER ? T`Ladders go on the side of a block` : T`Signs go on a wall or on top of a block`); return; }
     else id += FACING_DIRS.findIndex(([dx, dz]) => dx === target.nx && dz === target.nz);
     world.setBlock(x, y, z, id);
     sound.place('wood');
@@ -5467,18 +5532,18 @@ function placeInner() {
     const side = FACING_DIRS.findIndex(([dx, dz]) => dx === target.nx && dz === target.nz);
     if (id === MONITOR) id += facingTowardPlayer(x, z);
     else if (id === CAMERA && target.ny === 1 && BLOCKS[target.id].solid) id += 12 + (facingTowardPlayer(x, z) + 2) % 4;
-    else if (target.ny !== 0 || !BLOCKS[target.id].solid) { toast(id === MIRROR ? 'Mirrors hang on the side of a block' : 'Cameras go on the side of a block or on top of one'); return; }
+    else if (target.ny !== 0 || !BLOCKS[target.id].solid) { toast(id === MIRROR ? T`Mirrors hang on the side of a block` : T`Cameras go on the side of a block or on top of one`); return; }
     else id += side;
     world.setBlock(x, y, z, id);
     sound.place(BLOCKS[id].sound);
     inventory.consumeHeld();
-    if (isMonitor(id)) toast('Tap the monitor to pick a camera to watch', 2500);
+    if (isMonitor(id)) toast(T`Tap the monitor to pick a camera to watch`, 2500);
     return;
   } else if (id === LAMP || id === MIRROR_LAMP || isCarpet(id)) {
-    if (there !== AIR || !world.isSolid(x, y - 1, z)) { toast(`${BLOCKS[id].name}s need something solid underneath`); return; }
+    if (there !== AIR || !world.isSolid(x, y - 1, z)) { toast(T`${BLOCKS[id].name}s need something solid underneath`); return; }
   } else {
     // chairs face you; curtains hang across your line of sight
-    if (id === ARMOUR_STAND && world.get(x, y + 1, z) !== AIR) { toast('An armour stand needs room above it'); return; }
+    if (id === ARMOUR_STAND && world.get(x, y + 1, z) !== AIR) { toast(T`An armour stand needs room above it`); return; }
     if ([CHAIR, ARMOUR_STAND, SCARECROW, COOK_POT, OVEN, SMELTER, BLAST_SMELTER, CRUSHER, PULVERIZER, E_SMELTER, CHEST, IRON_CHEST, SAW, TRIP_HAMMER, LEAD_CHEST, FREEZER, ARC_FURNACE, MARKET_STALL, FIREPLACE, SNOWMAN, KILN, WASHER].includes(id)) id += facingTowardPlayer(x, z); // the front faces you
     else if (id === DRILL) id += player.pitch < -0.75 ? 4 : (facingTowardPlayer(x, z) + 2) % 4; // drills the way you're looking
     else if (id === ITEM_COUNTER) id += ((facingTowardPlayer(x, z) + 2) % 4) * 2; // passes things on the way you're looking
@@ -5502,7 +5567,7 @@ function placeInner() {
   if (id === LIGHTHOUSE_LAMP) beaconSpots.add(`${x},${y},${z}`);
   if (id === TELEPAD) {
     const p = machines.padPlaced(x, y, z);
-    toast(p ? `Teleport pad: paired with the pad at ${p[0]}, ${p[1]}, ${p[2]}` : 'Teleport pad: put down another one to pair it with this', 3000);
+    toast(p ? T`Teleport pad: paired with the pad at ${p[0]}, ${p[1]}, ${p[2]}` : T`Teleport pad: put down another one to pair it with this`, 3000);
   }
 }
 
@@ -5528,10 +5593,10 @@ function kineticVariant(id) {
 function useBucket(id) {
   if (id === BUCKET) {
     const hit = world.raycast(player.eye, player.lookDir(), REACH, false, true);
-    if (!hit || (hit.id !== WATER && hit.id !== BK.QUIETWATER)) { toast('Tap still water to fill the bucket'); return; }
+    if (!hit || (hit.id !== WATER && hit.id !== BK.QUIETWATER)) { toast(T`Tap still water to fill the bucket`); return; }
     world.setBlock(hit.x, hit.y, hit.z, AIR);
     inventory.consumeHeld();
-    if (inventory.add(hit.id === BK.QUIETWATER ? BK.QUIET_BUCKET : WATER_BUCKET, 1)) toast('Inventory full: dropped at your feet');
+    if (inventory.add(hit.id === BK.QUIETWATER ? BK.QUIET_BUCKET : WATER_BUCKET, 1)) toast(T`Inventory full: dropped at your feet`);
     sound.splash(false);
     return;
   }
@@ -5550,10 +5615,10 @@ function useBucket(id) {
 function useLeadBucket(id) {
   if (id === LEAD_BUCKET) {
     const hit = world.raycast(player.eye, player.lookDir(), REACH, false, true);
-    if (!hit || hit.id !== LAVA) { toast(hit?.id === WATER ? 'Use a wooden bucket for water' : 'Tap lava to fill the lead bucket'); return; }
+    if (!hit || hit.id !== LAVA) { toast(hit?.id === WATER ? T`Use a wooden bucket for water` : T`Tap lava to fill the lead bucket`); return; }
     world.setBlock(hit.x, hit.y, hit.z, AIR);
     inventory.consumeHeld();
-    if (inventory.add(LAVA_BUCKET, 1)) toast('Inventory full: dropped at your feet');
+    if (inventory.add(LAVA_BUCKET, 1)) toast(T`Inventory full: dropped at your feet`);
     sound.pour();
     return;
   }
@@ -5592,7 +5657,7 @@ function tickFuses(dt) {
     if (!R) { removeFuse(k, f); continue; }
     f.t -= dt;
     f.mesh.material.opacity = (Math.sin(f.t * (f.t < 1 ? 30 : 12)) * 0.5 + 0.5) * 0.55; // flashing faster as it burns down
-    if (f.t <= 0) { removeFuse(k, f); explode(x, y, z, R, R > BLAST_RADIUS ? 'You were caught in a demolition blast.' : undefined, true); }
+    if (f.t <= 0) { removeFuse(k, f); explode(x, y, z, R, R > BLAST_RADIUS ? T`You were caught in a demolition blast.` : undefined, true); }
   }
 }
 function removeFuse(k, f) {
@@ -5608,7 +5673,7 @@ const chargeRadius = (id) => (id === BLAST_CHARGE ? BLAST_RADIUS : id === DEMO_C
 // gather: a charge's blast throws you what it breaks (a meltdown or a meteorite just destroys)
 // (v39: in multiplayer an explosion is sent on by whoever's game it went off in)
 function explode(...args) { net.capture++; try { return explodeHere(...args); } finally { net.capture--; } }
-function explodeHere(x, y, z, R = BLAST_RADIUS, cause = 'You stood too close to a blasting charge.', gather = false) {
+function explodeHere(x, y, z, R = BLAST_RADIUS, cause = T`You stood too close to a blasting charge.`, gather = false) {
   world.setBlock(x, y, z, AIR);
   const gathered = new Map(), span = Math.ceil(R);
   const near = gather && (x + 0.5 - player.pos.x) ** 2 + (y + 0.5 - player.pos.y) ** 2 + (z + 0.5 - player.pos.z) ** 2 < 24 * 24; // (a meltdown just destroys)
@@ -5630,7 +5695,7 @@ function explodeHere(x, y, z, R = BLAST_RADIUS, cause = 'You stood too close to 
   if (gathered.size) {
     let lost = 0;
     for (const [d, n] of gathered) lost += inventory.add(d, n);
-    toast(`Boom! ${[...gathered].map(([d, n]) => `+${n} ${itemName(d)}`).slice(0, 4).join(', ')}${lost ? ' (inventory full: the rest dropped at your feet)' : ''}`, 2200);
+    toast(T`Boom! ${[...gathered].map(([d, n]) => `+${n} ${itemName(d)}`).slice(0, 4).join(', ')}${lost ? T` (inventory full: the rest dropped at your feet)` : ''}`, 2200);
   }
   // the blast: a flash, a bang and a shove
   const dist = Math.hypot(x + 0.5 - player.pos.x, y + 0.5 - (player.pos.y + 0.9), z + 0.5 - player.pos.z);
@@ -5689,12 +5754,12 @@ function dropMeteor(x, z) {
   meteors.push({ mesh, trail, from, to, t: 0, fall: 3.5 });
   sound.zap?.(0.25);
   const dx = x - player.pos.x, dz = z - player.pos.z;
-  toast(`A meteorite streaks across the sky... it's coming down about ${Math.round(Math.hypot(dx, dz) / 10) * 10} blocks ${POINT_NAMES[pointOf(dx, dz)]}!`, 4000);
+  toast(T`A meteorite streaks across the sky... it's coming down about ${Math.round(Math.hypot(dx, dz) / 10) * 10} blocks ${POINT_NAMES[pointOf(dx, dz)]}!`, 4000);
   return { x, y: y + 1, z };
 }
 function landMeteor(fx, fy, fz) {
   const x = Math.floor(fx), y = Math.floor(fy), z = Math.floor(fz);
-  explode(x, y, z, 3, 'A meteorite fell on you.');
+  explode(x, y, z, 3, T`A meteorite fell on you.`);
   // the rock that survived the fall, glowing in the bottom of the crater
   const lumps = 3 + Math.floor(Math.random() * 3), spots = [[0, 0, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, 1, 0], [1, 0, 1]];
   // the floor of the crater at (cx, cz): the first open block above solid ground, searching down from the rim
@@ -5923,7 +5988,7 @@ function breakBlock(x, y, z) {
   if (felled.length) drops.push([LOG, felled.length]);
   if (felled.length) {
     sound.breakBlock('leaves');
-    toast(`Timber! +${felled.length + 1} Log`, 1800);
+    toast(T`Timber! +${felled.length + 1} Log`, 1800);
   }
   if (!creative && spannerPack < 0) drops = skillDrops(id, def, drops, felled.length);
   if (creative) {
@@ -5931,12 +5996,12 @@ function breakBlock(x, y, z) {
   } else if (drops.length) {
     let lost = 0;
     for (const [d, n] of drops) lost += spannerPack > 0 && d === drops[0][0] && n === 1 ? inventory.addItem({ id: d, count: 1, pack: spannerPack }) : inventory.add(d, n);
-    if (lost) toast('Inventory full: dropped at your feet');
+    if (lost) toast(T`Inventory full: dropped at your feet`);
   } else if (def.needsTool) {
     const kind = def.tool === 'pick' ? 'pickaxe' : def.tool;
     if (def.tier > 1) {
-      toast(`You need a ${TOOL_TIERS[def.tier]} ${kind} or better to collect ${def.name}`, 2500);
-    } else toast(`You need a ${kind} to collect ${def.name}`);
+      toast(T`You need a ${TOOL_TIERS[def.tier]} ${kind} or better to collect ${def.name}`, 2500);
+    } else toast(T`You need a ${kind} to collect ${def.name}`);
   }
 }
 
@@ -5971,7 +6036,7 @@ function dropUnsupported(x, y, z) {
   if (BLOCKS[world.get(x, y - 1, z)]?.stalactite) loosenStalactite(x, y - 1, z, 0.25);
   if (world.get(x, y + 1, z) === STALAGMITE) { world.setBlock(x, y + 1, z, AIR); giveDrops([[STALAGMITE, 1]]); }
   // a bridge's rope rails go with its deck; a rope ladder rolls up from where it was cut (or lost its hold)
-  if (BLOCKS[world.get(x, y + 1, z)]?.name === 'Rope Rail') world.setBlock(x, y + 1, z, AIR);
+  if ((BLOCKS[world.get(x, y + 1, z)]?.nameEn ?? BLOCKS[world.get(x, y + 1, z)]?.name) === 'Rope Rail') world.setBlock(x, y + 1, z, AIR);
   if (BLOCKS[world.get(x, y - 1, z)]?.ropeLadder) rollUpRope(x, y - 1, z);
   const check = [[x, y + 1, z, TORCH]];
   WALL_TORCH_DIRS.forEach(([dx, dz], i) => check.push([x - dx, y, z - dz, TORCH_WALL_W + i]));
@@ -6081,14 +6146,14 @@ function renderMp() {
   $('btn-chat').classList.toggle('hidden', !net.live);
   const pv = $('btn-mp-pvp');
   pv.classList.toggle('hidden', !net.live);
-  pv.textContent = `PvP (players can hurt each other): ${net.pvp ? 'on' : 'off'}${net.mayPvp ? '' : net.opsSet ? ' (operators decide)' : ' (the host decides)'}`;
+  pv.textContent = T`PvP (players can hurt each other): ${net.pvp ? T`on` : T`off`}${net.mayPvp ? '' : net.opsSet ? T` (operators decide)` : T` (the host decides)`}`;
   pv.disabled = !net.mayPvp;
   const names = [...net.remotes.values()].map((r) => r.name);
-  $('mp-players').textContent = net.live ? (names.length ? `Also here: ${names.join(', ')}` : 'Nobody else is here yet') : '';
+  $('mp-players').textContent = net.live ? (names.length ? T`Also here: ${names.join(', ')}` : T`Nobody else is here yet`) : '';
   renderMpAdmin();
 }
 function mpStatus(st, why) {
-  const text = { connecting: 'Connecting…', open: `Connected to ${net.url}`, failed: 'Could not reach the server (is it running, and is the address right?)', lost: 'Lost the connection to the server: you\'re playing on your own copy now. Join again to carry on together.', left: 'Not connected', full: 'The server is full', denied: why || 'The server didn\'t let you in', kicked: `${why || 'You were sent off the server'}. You're playing on your own copy now.`, error: `That address doesn't work${why ? ` (${why})` : ''}` }[st] ?? st;
+  const text = { connecting: 'Connecting…', open: T`Connected to ${net.url}`, failed: T`Could not reach the server (is it running, and is the address right?)`, lost: T`Lost the connection to the server: you're playing on your own copy now. Join again to carry on together.`, left: T`Not connected`, full: T`The server is full`, denied: why || T`The server didn't let you in`, kicked: `${why || 'You were sent off the server'}. You're playing on your own copy now.`, error: T`That address doesn't work${why ? ` (${why})` : ''}` }[st] ?? st;
   $('mp-status').textContent = text;
   if (st === 'lost' || st === 'failed' || st === 'full' || st === 'denied' || st === 'kicked') toast(text, 5000);
   renderMp();
@@ -6102,7 +6167,7 @@ $('btn-mp-join').addEventListener('click', () => {
   // (E1) your game's own key: the server knows you by it, so nobody else can take your name there
   if (!/^[0-9a-f]{32}$/.test(settings.mpKey ?? '')) settings.mpKey = [...globalThis.crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
   saveSettings();
-  net.connect(url, settings.mpName || 'Player', settings.look, { key: settings.mpKey, pass: settings.mpPass });
+  net.connect(url, settings.mpName || 'Player', lookNow(), { key: settings.mpKey, pass: settings.mpPass });
 });
 $('btn-mp-leave').addEventListener('click', () => mpLeave());
 $('btn-mp-pvp').addEventListener('click', () => { if (net.mayPvp) net.send({ t: 'pvp', on: !net.pvp }); });
@@ -6131,7 +6196,7 @@ async function mpWelcome(m) {
   loose.clear(); for (const d of m.drops ?? []) netDrop(d); // (what's lying about comes from the server)
   if (m.clock && !net.isHost) applyClock({ ...m.clock, why: 'join' });
   if (net.isHost && m.clock) { sky.time = m.clock.time; day = Math.max(1, m.clock.day | 0); weather.set(m.clock.raining, Math.max(10, m.clock.timer || 60), m.clock.storm); applySeason(); }
-  toast(`Joined the server${net.remotes.size ? ` (${net.remotes.size} other${net.remotes.size === 1 ? '' : 's'} here)` : ''}. Press ${keyLabel(controls.binds.chat)} to chat.`, 3500);
+  toast(T`Joined the server${net.remotes.size ? T` (${net.remotes.size} other${net.remotes.size === 1 ? '' : 's'} here)` : ''}. Press ${keyLabel(controls.binds.chat)} to chat.`, 3500);
   renderMp();
 }
 async function mpLeave() {
@@ -6297,13 +6362,13 @@ function applyClock(c) {
   if (c.day !== day) {
     const was = day;
     day = Math.max(1, c.day | 0); caneToday = 0;
-    if (day > was) { const turned = seasonOf(day) !== seasonOf(was); toast(turned ? `Day ${day}: ${SEASONS[seasonOf(day)].arrives}` : `Day ${day}`, turned ? 4000 : 2500); }
+    if (day > was) { const turned = seasonOf(day) !== seasonOf(was); toast(turned ? T`Day ${day}: ${SEASONS[seasonOf(day)].arrives}` : T`Day ${day}`, turned ? 4000 : 2500); }
     applySeason();
   }
   if (c.raining !== weather.raining || !!c.storm !== !!weather.storm) weather.set(c.raining, 1e9, c.storm);
   else weather.timer = 1e9; // (only the host's weather changes by itself)
   weather.shared = { timer: Math.max(0, +c.timer || 0), plan: cleanPlan(c.plan), at: performance.now() }; // (F5: for forecasts)
-  if (c.why === 'slept' && performance.now() - sleptAt > 6000) toast('The night was slept through', 2000);
+  if (c.why === 'slept' && performance.now() - sleptAt > 6000) toast(T`The night was slept through`, 2000);
 }
 function tickClock(dt) {
   if (!net.isHost || activeSlot !== MP_SLOT || !worldReady) return;
@@ -6328,7 +6393,7 @@ function tickNet(dt) {
 // chat: T (or the 💬 button) opens a line to type in; the last few messages show for a while
 function addChat(name, text, mine = false, sys = false) {
   const log = $('chat-log'), d = document.createElement('div');
-  if (name) { const b = document.createElement('b'); b.textContent = `${name}${mine ? ' (you)' : ''}: `; d.append(b); }
+  if (name) { const b = document.createElement('b'); b.textContent = `${name}${mine ? T` (you)` : ''}: `; d.append(b); }
   d.append(document.createTextNode(text));
   if (!name) d.style.fontStyle = 'italic';
   if (sys) d.classList.add('sys'); // (E1: an answer from the server, just for you: it stays a little longer)
@@ -6353,7 +6418,7 @@ function mpProtectedToast() {
   if (performance.now() - mpWarned < 2500) return;
   mpWarned = performance.now();
   const a = blockedBy(net.areas, player.pos.x, player.pos.z, net.name, net.op);
-  toast(`${a ? a.name : 'This area'} is protected: only operators${a?.allow?.length ? ` and ${a.allow.join(', ')}` : ''} can build here`, 2500);
+  toast(T`${a ? a.name : T`This area`} is protected: only operators${a?.allow?.length ? T` and ${a.allow.join(', ')}` : ''} can build here`, 2500);
 }
 function mpTp(p, by) {
   if (!worldReady || activeSlot !== MP_SLOT || dead) return;
@@ -6362,7 +6427,7 @@ function mpTp(p, by) {
   if (boarded) leaveVehicle();
   player.spawn(p[0], p[1] + 0.05, p[2]);
   player.vel.set(0, 0, 0); fallTop = null;
-  toast(by ? `${by} moved you` : 'You were moved', 2000);
+  toast(by ? T`${by} moved you` : T`You were moved`, 2000);
 }
 // (the host's game keeps the clock and the weather, so an operator's /time and /weather come here)
 function mpAdmin(m) {
@@ -6383,7 +6448,7 @@ function renderMpAdmin() {
   box.dataset.sig = sig;
   box.textContent = '';
   const head = document.createElement('p');
-  head.className = 'hint'; head.textContent = 'You\'re an operator. Type /help in chat for everything you can do.';
+  head.className = 'hint'; head.textContent = T`You're an operator. Type /help in chat for everything you can do.`;
   box.append(head);
   const quick = document.createElement('div');
   quick.className = 'mp-row';
@@ -6395,21 +6460,21 @@ function renderMpAdmin() {
   for (const r of net.remotes.values()) {
     const row = document.createElement('div'); row.className = 'mp-row';
     const n = document.createElement('span'); n.className = 'mp-who'; n.textContent = r.name; row.append(n);
-    for (const [label, cmd, sure] of [['Go to', `/tp ${r.name}`], ['Bring', `/tp ${r.name} ${net.name}`], ['Mute', `/mute ${r.name}`], ['Kick', `/kick ${r.name}`, true], ['Ban', `/ban ${r.name}`, true], ['Make op', `/op ${r.name}`, true]]) {
+    for (const [label, cmd, sure] of [[T`Go to`, `/tp ${r.name}`], [T`Bring`, `/tp ${r.name} ${net.name}`], [T`Mute`, `/mute ${r.name}`], [T`Kick`, `/kick ${r.name}`, true], [T`Ban`, `/ban ${r.name}`, true], [T`Make op`, `/op ${r.name}`, true]]) {
       const b = document.createElement('button'); b.className = 'btn small'; b.textContent = label;
       b.addEventListener('click', () => {
         // (the ones that can't be taken back ask once more)
-        if (sure && b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = `${label}: sure?`; setTimeout(() => { b.dataset.sure = ''; b.textContent = label; }, 3000); return; }
+        if (sure && b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = T`${label}: sure?`; setTimeout(() => { b.dataset.sure = ''; b.textContent = label; }, 3000); return; }
         mpCmd(cmd); b.dataset.sure = ''; b.textContent = label;
       });
       row.append(b);
     }
     box.append(row);
   }
-  if (!net.remotes.size) { const p = document.createElement('p'); p.className = 'hint'; p.textContent = 'Nobody else is here.'; box.append(p); }
+  if (!net.remotes.size) { const p = document.createElement('p'); p.className = 'hint'; p.textContent = T`Nobody else is here.`; box.append(p); }
 }
 function openChat() {
-  if (!net.live && !modCommands.size) { toast('Chat is for multiplayer: Menu → Multiplayer'); return; } // (E8: or a mod's commands)
+  if (!net.live && !modCommands.size) { toast(T`Chat is for multiplayer: Menu → Multiplayer`); return; } // (E8: or a mod's commands)
   const inp = $('chat-input');
   inp.classList.remove('hidden');
   controls.reset();
@@ -6431,7 +6496,7 @@ $('chat-input').addEventListener('blur', () => setTimeout(closeChat, 150));
 $('btn-chat').addEventListener('click', openChat);
 
 // ---------- menu ----------
-function updateAutoJumpLabel() { $('btn-autojump').textContent = `Auto-jump: ${player?.autoJump ? 'on' : 'off'}`; }
+function updateAutoJumpLabel() { $('btn-autojump').textContent = T`Auto-jump: ${player?.autoJump ? T`on` : T`off`}`; }
 $('btn-respawn').addEventListener('click', respawnPlayer);
 $('btn-close-station').addEventListener('click', closeStation);
 $('station').addEventListener('click', (e) => { if (e.target.id === 'station') closeStation(); });
@@ -6441,16 +6506,16 @@ $('btn-menu').addEventListener('click', () => {
 });
 $('btn-close-menu').addEventListener('click', () => { $('menu').classList.add('hidden'); paused = false; });
 $('btn-autojump').addEventListener('click', () => { player.autoJump = !player.autoJump; updateAutoJumpLabel(); saveGame(); });
-function updateWearLabel() { $('btn-wear').textContent = `Tool wear: ${settings.wear ? 'on' : 'off'}`; }
-function updateRefillLabel() { inventory.autoRefill = settings.autoRefill !== false; $('btn-refill').textContent = `Auto-refill hotbar: ${inventory.autoRefill ? 'on' : 'off'}`; }
+function updateWearLabel() { $('btn-wear').textContent = T`Tool wear: ${settings.wear ? T`on` : T`off`}`; }
+function updateRefillLabel() { inventory.autoRefill = settings.autoRefill !== false; $('btn-refill').textContent = T`Auto-refill hotbar: ${inventory.autoRefill ? T`on` : T`off`}`; }
 updateRefillLabel();
 $('btn-refill').addEventListener('click', () => { settings.autoRefill = settings.autoRefill === false; updateRefillLabel(); saveSettings(); });
 updateWearLabel();
 $('btn-wear').addEventListener('click', () => { settings.wear = !settings.wear; updateWearLabel(); saveSettings(); });
-function updateHazardsLabel() { $('btn-hazards').textContent = `Earthquakes, floods and wildfires: ${settings.hazards === false ? 'off' : 'on'}`; } // (E7)
+function updateHazardsLabel() { $('btn-hazards').textContent = T`Earthquakes, floods and wildfires: ${settings.hazards === false ? T`off` : T`on`}`; } // (E7)
 updateHazardsLabel();
 $('btn-hazards').addEventListener('click', () => { settings.hazards = settings.hazards === false; updateHazardsLabel(); saveSettings(); });
-$('btn-save').addEventListener('click', () => toast(saveGame() ? 'World saved' : 'Could not save (storage unavailable)'));
+$('btn-save').addEventListener('click', () => toast(saveGame() ? T`World saved` : T`Could not save (storage unavailable)`));
 $('btn-worlds').addEventListener('click', openWorlds);
 $('btn-close-worlds').addEventListener('click', closeWorlds);
 $('btn-open-map').addEventListener('click', () => { $('menu').classList.add('hidden'); openMap(); });
@@ -6459,11 +6524,11 @@ $('btn-keys').addEventListener('click', () => { $('menu').classList.add('hidden'
 $('btn-close-keys').addEventListener('click', () => { controls.capture = null; $('keys').classList.add('hidden'); $('menu').classList.remove('hidden'); });
 $('btn-keys-reset').addEventListener('click', () => { settings.keys = {}; applyKeys(); saveSettings(); renderKeys(); });
 $('btn-mode').addEventListener('click', () => {
-  if (stakes === 'hardcore' && !creative) { toast('A hardcore world has no creative mode: one life, no tricks', 2400); return; }
+  if (stakes === 'hardcore' && !creative) { toast(T`A hardcore world has no creative mode: one life, no tricks`, 2400); return; }
   creative = !creative;
   applyCreative();
   updateStakesLabel();
-  toast(creative ? 'Creative mode: no harm, no hunger, and every block in 🎒' : 'Survival mode', 2200);
+  toast(creative ? T`Creative mode: no harm, no hunger, and every block in 🎒` : T`Survival mode`, 2200);
   saveGame();
 });
 $('fov').value = settings.fov;
@@ -6477,41 +6542,54 @@ function tickSprintFov(dt) {
 function applyFov() {
   camera.fov = settings.fov * (1 + 0.1 * sprintFov);
   camera.updateProjectionMatrix();
-  $('fov-label').textContent = `Field of view: ${settings.fov}°`;
+  $('fov-label').textContent = T`Field of view: ${settings.fov}°`;
 }
 applyFov();
 $('fov').addEventListener('input', (e) => { settings.fov = +e.target.value; applyFov(); saveSettings(); });
-$('version').textContent = `Version ${GAME_VERSION}`;
-function updateBreakLabel() { $('btn-break').textContent = `Touch breaking: ${settings.doubleTap ? 'double-tap & hold' : 'hold'}`; }
+$('version').textContent = T`Version ${GAME_VERSION}`;
+function updateBreakLabel() { $('btn-break').textContent = T`Touch breaking: ${settings.doubleTap ? T`double-tap & hold` : 'hold'}`; }
 updateBreakLabel();
 $('btn-break').addEventListener('click', () => { settings.doubleTap = !settings.doubleTap; controls.doubleTapBreak = settings.doubleTap; updateBreakLabel(); saveSettings(); });
-function updateTipsLabel() { $('btn-tips').textContent = `Tooltips: ${settings.tips ? 'on' : 'off'}`; }
+function updateTipsLabel() { $('btn-tips').textContent = T`Tooltips: ${settings.tips ? T`on` : T`off`}`; }
 updateTipsLabel();
 
 // ---------- (next D) accessibility: captions, colours, text size, hold-or-toggle keys ----------
 const captions = new Captions($('captions'));
-const TEXT_SIZES = [['Normal', 1], ['Large', 1.2], ['Larger', 1.4]];
+const TEXT_SIZES = [[T`Normal`, 1], [T`Large`, 1.2], [T`Larger`, 1.4]];
 function applyAccess() {
   captions.on = !!settings.captions;
   if (!captions.on) captions.clear();
   document.body.classList.toggle('cb', !!settings.cbUi);
-  document.documentElement.style.setProperty('--ui-zoom', TEXT_SIZES[settings.textSize][1]);
-  for (let i = 1; i < TEXT_SIZES.length; i++) document.body.classList.toggle(`text-${i}`, settings.textSize === i);
+  // (F7) the interface size scales the HUD (--hud-zoom) and, with the text size, the panels and words (--ui-zoom);
+  // the bigger the panels, the sooner they go to one column (the text-N classes, by the size they come to)
+  const z = uiZoom(), step = z >= 1.3 ? 2 : z >= 1.1 ? 1 : 0;
+  document.documentElement.style.setProperty('--ui-zoom', z);
+  fitHud();
+  for (let i = 1; i < TEXT_SIZES.length; i++) document.body.classList.toggle(`text-${i}`, step === i);
   if (controls) {
     controls.toggleSprint = !!settings.sprintToggle; controls.toggleSneak = !!settings.sneakToggle;
     if (!controls.toggleSprint) controls.sprintOn = false;
     if (!controls.toggleSneak) controls.sneakOn = false;
   }
-  $('btn-text-size').textContent = `Text size: ${TEXT_SIZES[settings.textSize][0]}`;
-  $('btn-captions').textContent = `Sound captions: ${settings.captions ? 'on' : 'off'}`;
-  $('btn-cb').textContent = `Colour-blind friendly colours: ${settings.cbUi ? 'on' : 'off'}`;
-  $('btn-sprint-mode').textContent = `Sprint key: ${settings.sprintToggle ? 'press to turn on and off' : 'hold'}`;
-  $('btn-sneak-mode').textContent = `Sneak key: ${settings.sneakToggle ? 'press to turn on and off' : 'hold'}`;
-  $('btn-guided').textContent = `Guided start: ${settings.guided ? 'on' : 'off'}`;
+  $('btn-text-size').textContent = T`Text size: ${TEXT_SIZES[settings.textSize][0]}`;
+  $('ui-scale').value = settings.uiScale;
+  $('ui-scale-label').textContent = T`Interface size: ${settings.uiScale}%`;
+  $('btn-captions').textContent = T`Sound captions: ${settings.captions ? T`on` : T`off`}`;
+  $('btn-cb').textContent = T`Colour-blind friendly colours: ${settings.cbUi ? T`on` : T`off`}`;
+  $('btn-sprint-mode').textContent = T`Sprint key: ${settings.sprintToggle ? T`press to turn on and off` : 'hold'}`;
+  $('btn-sneak-mode').textContent = T`Sneak key: ${settings.sneakToggle ? T`press to turn on and off` : 'hold'}`;
+  $('btn-guided').textContent = T`Guided start: ${settings.guided ? T`on` : T`off`}`;
   renderToggles();
   renderGuided();
   if (worldReady) { renderHotbar(); if (!$('inventory').classList.contains('hidden')) renderInventory?.(); }
 }
+// (F7) the HUD at the interface size, but never wider than the screen (the hotbar on a phone held upright)
+function fitHud() {
+  const root = document.documentElement, el = $('hotbar-wrap'), want = settings.uiScale / 100;
+  const was = +getComputedStyle(root).getPropertyValue('--hud-zoom') || 1, w = el.getBoundingClientRect().width / was;
+  root.style.setProperty('--hud-zoom', w > 0 ? Math.max(0.5, Math.min(want, (window.innerWidth - 8) / w)) : want);
+}
+window.addEventListener('resize', () => fitHud());
 // what a toggled sprint or sneak is doing, shown above the hotbar
 function renderToggles() {
   const on = [];
@@ -6523,27 +6601,41 @@ function renderToggles() {
 const flipSetting = (k) => () => { settings[k] = !settings[k]; saveSettings(); applyAccess(); };
 for (const [id, k] of [['btn-captions', 'captions'], ['btn-cb', 'cbUi'], ['btn-sprint-mode', 'sprintToggle'], ['btn-sneak-mode', 'sneakToggle'], ['btn-guided', 'guided']]) $(id).addEventListener('click', flipSetting(k));
 $('btn-text-size').addEventListener('click', () => { settings.textSize = (settings.textSize + 1) % TEXT_SIZES.length; saveSettings(); applyAccess(); });
+// (F8) the language: the browser's (Automatic), or one picked; a change takes a reload
+function langLabel() {
+  const name = (c) => LANGS.find((l) => l.code === c)?.name ?? c;
+  $('btn-lang').textContent = settings.lang === 'auto' ? T`Language: Automatic (${name(gameLang)})` : T`Language: ${name(settings.lang)}`;
+}
+$('btn-lang').addEventListener('click', () => {
+  const cycle = ['auto', ...LANGS.map((l) => l.code)];
+  settings.lang = cycle[(cycle.indexOf(settings.lang) + 1) % cycle.length];
+  saveSettings(); langLabel();
+  const want = settings.lang === 'auto' ? null : settings.lang;
+  if (want && want !== gameLang) { toast(T`Changing the language…`, 1500); setTimeout(() => location.reload(), 600); }
+});
+langLabel();
+$('ui-scale').addEventListener('input', (e) => { settings.uiScale = Math.max(75, Math.min(150, +e.target.value || 100)); saveSettings(); applyAccess(); });
 
 // Sound captions: each sound worth knowing about gets a line, with an arrow where we know where it came from.
 // (Your own footsteps, digging and clicks aren't captioned: you know you're making them.)
 const SOUND_CAPTIONS = {
-  boom: (g = 1) => g > 0.1 && 'Explosion',
-  thunder: () => 'Thunder',
-  fuse: () => 'Fuse fizzes',
-  alarm: () => 'Reactor alarm',
-  door: (open) => (open ? 'Door opens' : 'Door closes'),
-  splash: () => 'Splash',
-  zap: () => 'Electric zap',
-  horn: () => 'Horn blows',
-  hoot: (g = 1) => g > 0.1 && 'Train whistle',
-  ding: () => 'Chime',
-  geiger: () => 'Geiger counter clicks',
-  arrowHit: () => 'Arrow hits',
-  crackle: (g = 1) => g > 0.25 && 'Fire crackles',
+  boom: (g = 1) => g > 0.1 && T`Explosion`,
+  thunder: () => T`Thunder`,
+  fuse: () => T`Fuse fizzes`,
+  alarm: () => T`Reactor alarm`,
+  door: (open) => (open ? T`Door opens` : T`Door closes`),
+  splash: () => T`Splash`,
+  zap: () => T`Electric zap`,
+  horn: () => T`Horn blows`,
+  hoot: (g = 1) => g > 0.1 && T`Train whistle`,
+  ding: () => T`Chime`,
+  geiger: () => T`Geiger counter clicks`,
+  arrowHit: () => T`Arrow hits`,
+  crackle: (g = 1) => g > 0.25 && T`Fire crackles`,
   mob: (kind, g = 1, hurt = false) => {
     if (g <= 0.1) return null;
     const spec = SPECIES[kind], name = spec?.name ?? capital(kind);
-    const text = hurt ? `${name} hurt` : `${name} ${CALLS[kind] ?? (spec?.boss ? 'roars' : spec?.hostile ? 'snarls' : 'calls')}`;
+    const text = hurt ? T`${name} hurt` : `${name} ${CALLS[kind] ?? (spec?.boss ? 'roars' : spec?.hostile ? 'snarls' : 'calls')}`;
     let near = null, best = 48;
     for (const m of mobs.mobs) {
       if (m.kind !== kind || m.dying) continue;
@@ -6586,8 +6678,8 @@ function renderGuided() {
   const show = !!settings.guided && worldReady && !creative && !photoMode && (going || guidedDoneT > 0 || !!guidedTip);
   card.classList.toggle('hidden', !show);
   if (!show) { $('sc-tip').classList.add('hidden'); return; }
-  $('sc-count').textContent = going ? `${guided.step + 1} of ${GUIDED_STEPS.length}` : '';
-  const text = going ? GUIDED_STEPS[guided.step].text(guidedCtx()) : guidedDoneT > 0 ? 'That\'s everything. Have fun!' : '';
+  $('sc-count').textContent = going ? T`${guided.step + 1} of ${GUIDED_STEPS.length}` : '';
+  const text = going ? GUIDED_STEPS[guided.step].text(guidedCtx()) : guidedDoneT > 0 ? T`That's everything. Have fun!` : '';
   $('sc-text').textContent = text;
   $('sc-text').classList.toggle('hidden', !text);
   $('sc-tip').textContent = guidedTip ?? '';
@@ -6611,7 +6703,7 @@ $('sc-close').addEventListener('click', () => {
   guided.step = GUIDED_STEPS.length; guided.tips = GUIDED_TIPS.map((t) => t.id);
   guidedTip = null; guidedDoneT = 0;
   renderGuided();
-  toast('Guided start closed for this world. Turn it back on for new worlds from the menu.', 3000);
+  toast(T`Guided start closed for this world. Turn it back on for new worlds from the menu.`, 3000);
 });
 // (v38) your character's colours: each button steps through its part's colours
 function updateLookButtons() {
@@ -6624,31 +6716,31 @@ function updateLookButtons() {
 for (const part of Object.keys(LOOKS)) {
   $(`btn-look-${part}`)?.addEventListener('click', () => {
     settings.look[part] = ((settings.look[part] ?? 0) + 1) % LOOKS[part].length;
-    avatar.setLook(settings.look); viewmodel.setLook(settings.look);
+    refreshLook();
     updateLookButtons(); saveSettings();
   });
 }
 updateLookButtons();
 function updateGfxLabels() {
   const g = settings.gfx;
-  $('btn-gfx-shadows').textContent = `Sun shadows: ${SHADOW_LEVELS[g.shadows]}`;
-  $('btn-gfx-traced').textContent = `Traced lighting: ${TRACED_LEVELS[g.traced]}`;
-  $('btn-gfx-godrays').textContent = `God rays: ${GODRAY_LEVELS[g.godrays | 0]}`;
+  $('btn-gfx-shadows').textContent = T`Sun shadows: ${SHADOW_LEVELS[g.shadows]}`;
+  $('btn-gfx-traced').textContent = T`Traced lighting: ${TRACED_LEVELS[g.traced]}`;
+  $('btn-gfx-godrays').textContent = T`God rays: ${GODRAY_LEVELS[g.godrays | 0]}`;
   // (v48) how strong the volumetric rays are, by sun and by moon: shown only with volumetric god rays
   for (const k of ['sun', 'moon']) {
     $(`${k}-ray-row`).classList.toggle('hidden', (g.godrays | 0) !== 2);
     $(`${k}-ray`).value = settings[`${k}Rays`];
-    $(`${k}-ray-label`).textContent = `${k === 'sun' ? 'Sun' : 'Moon'} ray strength: ${settings[`${k}Rays`] ? `${settings[`${k}Rays`]}%` : 'off'}`;
+    $(`${k}-ray-label`).textContent = T`${k === 'sun' ? T`Sun` : T`Moon`} ray strength: ${settings[`${k}Rays`] ? `${settings[`${k}Rays`]}%` : T`off`}`;
   }
   $('torch-shadows').value = g.torches;
-  $('torch-shadows-label').textContent = `Torch shadows: ${g.torches ? `nearest ${g.torches}` : 'off'}`;
+  $('torch-shadows-label').textContent = T`Torch shadows: ${g.torches ? T`nearest ${g.torches}` : T`off`}`;
   $('torch-shafts').value = g.shafts;
-  $('torch-shafts-label').textContent = `Torch light shafts: ${g.shafts ? `nearest ${g.shafts}` : 'off'}`;
+  $('torch-shafts-label').textContent = T`Torch light shafts: ${g.shafts ? T`nearest ${g.shafts}` : T`off`}`;
   $('shaft-str').value = settings.shaftStr;
-  $('shaft-str-label').textContent = `Torch light shaft strength: ${settings.shaftStr}%`;
+  $('shaft-str-label').textContent = T`Torch light shaft strength: ${settings.shaftStr}%`;
   $('torch-rate').value = g.torchRate;
-  $('torch-rate-label').textContent = `Torch shadows redrawn per frame: ${g.torchRate}`;
-  for (const key of GFX_TOGGLES) { const b = $(`btn-gfx-${key}`); if (b) b.textContent = `${GFX_NAMES[key]}: ${g[key] ? 'on' : 'off'}`; }
+  $('torch-rate-label').textContent = T`Torch shadows redrawn per frame: ${g.torchRate}`;
+  for (const key of GFX_TOGGLES) { const b = $(`btn-gfx-${key}`); if (b) b.textContent = `${GFX_NAMES[key]}: ${g[key] ? T`on` : T`off`}`; }
 }
 updateGfxLabels();
 // v38: presets. Picking one sets everything below; touching any one setting makes it Custom. Auto keeps
@@ -6659,11 +6751,11 @@ function applyPreset(name, quiet = false) {
   const g = GFX_PRESETS[name === 'auto' ? PRESET_ORDER[autoGfx.level] : name];
   if (g) for (const [k, v] of Object.entries(g)) { settings.gfx[k] = v; gfx.set(k, v); }
   updateGfxLabels(); saveSettings();
-  if (!quiet && name === 'auto') toast(`Graphics: Auto (${PRESET_NAMES[PRESET_ORDER[autoGfx.level]]} for now)`, 2000);
+  if (!quiet && name === 'auto') toast(T`Graphics: Auto (${PRESET_NAMES[PRESET_ORDER[autoGfx.level]]} for now)`, 2000);
 }
 function updatePresetLabel() {
   const p = settings.gfxPreset;
-  $('btn-gfx-preset').textContent = `Graphics preset: ${PRESET_NAMES[p] ?? 'Custom'}${p === 'auto' ? ` (${PRESET_NAMES[PRESET_ORDER[autoGfx.level]]})` : ''}`;
+  $('btn-gfx-preset').textContent = T`Graphics preset: ${PRESET_NAMES[p] ?? T`Custom`}${p === 'auto' ? ` (${PRESET_NAMES[PRESET_ORDER[autoGfx.level]]})` : ''}`;
 }
 function goCustom() { if (settings.gfxPreset !== 'custom') { settings.gfxPreset = 'custom'; updatePresetLabel(); } }
 $('btn-gfx-preset').addEventListener('click', () => {
@@ -6677,7 +6769,7 @@ $('btn-gfx-preset').addEventListener('click', () => {
 // Auto: watch the frame rate while playing; below 40 fps step down a level (and don't climb back above
 // it), comfortably above 57 for a while step up.
 function tickAutoGfx(dt) {
-  if (settings.gfxPreset !== 'auto' || paused || dead || document.hidden) return;
+  if (settings.gfxPreset !== 'auto' || paused || dead || document.hidden || saving()) return; // (not while the battery saver holds it at 30 fps)
   if (perf.fps) autoGfx.fps.push(perf.fps);
   if ((autoGfx.timer -= dt) > 0) return;
   autoGfx.timer = 5;
@@ -6691,10 +6783,37 @@ function tickAutoGfx(dt) {
   else autoGfx.good = 0;
   if (to !== autoGfx.level) {
     autoGfx.level = to; applyPreset('auto', true); updatePresetLabel();
-    toast(`Graphics: ${PRESET_NAMES[PRESET_ORDER[to]]} (auto, ${med} fps)`, 1800);
+    toast(T`Graphics: ${PRESET_NAMES[PRESET_ORDER[to]]} (auto, ${med} fps)`, 1800);
   }
 }
 updatePresetLabel();
+// (F7) the battery saver holds the effects at the Low preset's (or under them, if they're lower already); the
+// settings themselves are kept, and come back when it's off
+{
+  const set = gfx.set.bind(gfx), low = GFX_PRESETS.low;
+  gfx.set = (k, v) => set(k, saving() && k in low ? (typeof v === 'number' ? Math.min(v, +low[k] || 0) : v && !!low[k]) : v);
+}
+let savingNow = null;
+function applySaver() {
+  const on = saving();
+  $('btn-battery').textContent = T`Battery saver: ${settings.battery}${settings.battery === 'auto' ? ` (${on ? T`on now: the battery is low` : T`off for now`})` : ''}`;
+  $('battery-about').textContent = on ? T`Saving the battery: 30 fps (10 in menus), a lower resolution, and the Low preset's effects.` : '';
+  if (on === savingNow) return;
+  savingNow = on;
+  for (const [k, v] of Object.entries(settings.gfx)) gfx.set(k, v);
+  applyRes(); updateResLabel();
+  if (mobs) mobs.slowFar = on;
+  if (worldReady) toast(on ? T`Battery saver on` : T`Battery saver off`, 1500);
+}
+$('btn-battery').addEventListener('click', () => {
+  settings.battery = { off: 'on', on: 'auto', auto: 'off' }[settings.battery];
+  saveSettings(); applySaver();
+});
+navigator.getBattery?.().then((b) => {
+  const look = () => { battery.low = !b.charging && b.level <= 0.2; applySaver(); };
+  for (const ev of ['levelchange', 'chargingchange']) b.addEventListener(ev, look);
+  look();
+}).catch(() => { /* (no battery to watch) */ });
 if (settings.gfxPreset === 'auto') applyPreset('auto', true);
 $('torch-shadows').addEventListener('input', (e) => { goCustom(); settings.gfx.torches = +e.target.value; gfx.set('torches', settings.gfx.torches); updateGfxLabels(); saveSettings(); });
 $('torch-shafts').addEventListener('input', (e) => { goCustom(); settings.gfx.shafts = +e.target.value; gfx.set('shafts', settings.gfx.shafts); updateGfxLabels(); saveSettings(); });
@@ -6713,7 +6832,7 @@ $('btn-tips').addEventListener('click', () => { settings.tips = !settings.tips; 
 // (v48) resolution: Auto, or a fixed level (only those the screen can show)
 const fmtRes = (r) => `${+r.toFixed(2)}×`;
 function updateResLabel() {
-  $('btn-res').textContent = settings.res === 'auto' ? `Resolution: Auto (${fmtRes(renderRatio())})` : `Resolution: ${fmtRes(+settings.res)}`;
+  $('btn-res').textContent = settings.res === 'auto' ? T`Resolution: Auto (${fmtRes(renderRatio())})` : T`Resolution: ${fmtRes(+settings.res)}`;
 }
 $('btn-res').addEventListener('click', () => {
   const fixed = RES_LEVELS.filter((r) => r <= Math.max(1, dpr()) + 0.01);
@@ -6724,12 +6843,13 @@ $('btn-res').addEventListener('click', () => {
   applyRes(); updateResLabel(); saveSettings();
 });
 updateResLabel();
+applySaver(); // (F7)
 // Auto resolution: every few seconds, below 50 fps draw a level smaller; comfortably above 57 for a while, a level
 // larger again (but not past a level that was too slow until half a minute has gone by)
 const autoResCanDrop = () => settings.res === 'auto' && autoRes.i > 0 && (autoResLevels()[autoRes.i] > RES_FLOOR + 0.01 || settings.gfxPreset !== 'auto' || autoGfx.level === 0);
 const autoResCanRise = () => settings.res === 'auto' && autoRes.i < autoResLevels().length - 1;
 function tickAutoRes(dt) {
-  if (settings.res !== 'auto' || paused || dead || document.hidden) return;
+  if (settings.res !== 'auto' || paused || dead || document.hidden || saving()) return;
   if (perf.fps) autoRes.fps.push(perf.fps);
   if (autoRes.capT > 0 && (autoRes.capT -= dt) <= 0) autoRes.cap = autoResLevels().length - 1;
   if ((autoRes.timer -= dt) > 0) return;
@@ -6743,7 +6863,7 @@ function tickAutoRes(dt) {
   else autoRes.good = 0;
   if (i !== autoRes.i) { autoRes.i = i; applyRes(); updateResLabel(); }
 }
-function updatePerfLabel() { $('btn-perf').textContent = `Performance info: ${settings.perf ? 'on' : 'off'}`; }
+function updatePerfLabel() { $('btn-perf').textContent = T`Performance info: ${settings.perf ? T`on` : T`off`}`; }
 updatePerfLabel();
 $('perf').classList.toggle('hidden', !settings.perf);
 $('btn-perf').addEventListener('click', () => {
@@ -6753,20 +6873,20 @@ $('btn-perf').addEventListener('click', () => {
   saveSettings();
 });
 function updateDifficultyLabel() {
-  $('btn-difficulty').textContent = `Difficulty: ${difficulty().name}`;
+  $('btn-difficulty').textContent = T`Difficulty: ${difficulty().name}`;
   $('difficulty-about').textContent = difficulty().about;
 }
 // (gaps B) what dying costs in this world: keep everything, or leave a grave. A hardcore world stays hardcore.
 const STAKES_ABOUT = {
-  keep: ['keep everything', 'You come back with everything you were carrying.'],
-  grave: ['leave a grave', 'What you carry stays in a grave where you fall (less a quarter of your coins) till you come back for it.'],
-  hardcore: ['hardcore', 'One life. If you die, this world is over. (This can\'t be changed.)'],
+  keep: [T`keep everything`, T`You come back with everything you were carrying.`],
+  grave: [T`leave a grave`, T`What you carry stays in a grave where you fall (less a quarter of your coins) till you come back for it.`],
+  hardcore: [T`hardcore`, T`One life. If you die, this world is over. (This can't be changed.)`],
 };
 function updateStakesLabel() {
   const [name, about] = STAKES_ABOUT[stakes];
-  $('btn-stakes').textContent = `When you die: ${name}`;
+  $('btn-stakes').textContent = T`When you die: ${name}`;
   $('btn-stakes').disabled = stakes === 'hardcore' || creative;
-  $('stakes-about').textContent = creative ? 'Nothing can hurt you in creative mode.' : about;
+  $('stakes-about').textContent = creative ? T`Nothing can hurt you in creative mode.` : about;
 }
 $('btn-stakes').addEventListener('click', () => {
   if (stakes === 'hardcore' || creative) return;
@@ -6789,10 +6909,10 @@ $('view').addEventListener('input', (e) => {
   applyViewDistance();
   saveSettings();
 });
-const farLabel = () => { $('btn-far').textContent = `Distant land: ${settings.farLand !== false ? 'on' : 'off'}`; };
+const farLabel = () => { $('btn-far').textContent = T`Distant land: ${settings.farLand !== false ? T`on` : T`off`}`; };
 farLabel();
 // v45: distance fog can be turned off (the far edge of the world then shows; underwater still closes in)
-const fogLabel = () => { $('btn-fog').textContent = `Distance fog: ${settings.fog !== false ? 'on' : 'off'}`; };
+const fogLabel = () => { $('btn-fog').textContent = T`Distance fog: ${settings.fog !== false ? T`on` : T`off`}`; };
 fogLabel();
 $('btn-fog').addEventListener('click', () => { settings.fog = settings.fog === false; applyViewDistance(); fogLabel(); saveSettings(); });
 $('btn-far').addEventListener('click', () => { settings.farLand = settings.farLand === false; applyViewDistance(); farLabel(); saveSettings(); });
@@ -6895,7 +7015,7 @@ controls = null;
       else if (shown('inventory')) toggleInventory();
     },
   });
-  window.addEventListener('gamepadconnected', (e) => { if (e.gamepad.mapping === 'standard') toast('Gamepad connected: left stick walks, right stick looks, RT breaks, LT places', 3500); });
+  window.addEventListener('gamepadconnected', (e) => { if (e.gamepad.mapping === 'standard') toast(T`Gamepad connected: left stick walks, right stick looks, RT breaks, LT places`, 3500); });
   controls.lookSens = settings.sens / 1000;
   controls.doubleTapBreak = settings.doubleTap;
   applyKeys();
@@ -6926,7 +7046,7 @@ function applyCreative() {
   if (!creative) undoStack.length = 0;
   $('btn-fly').classList.toggle('on', player.flying);
   $('btn-down').classList.toggle('hidden', !player.flying);
-  $('btn-mode').textContent = `Game mode: ${creative ? 'Creative' : 'Survival'}`;
+  $('btn-mode').textContent = T`Game mode: ${creative ? T`Creative` : T`Survival`}`;
   $('palette-wrap').classList.toggle('hidden', !creative);
   if (creative) {
     hunger = MAX_HUNGER; health = MAX_HEALTH;
@@ -6941,7 +7061,7 @@ function toggleFly() {
   player.vel.y = 0;
   fallTop = null;
   applyCreative();
-  toast(player.flying ? 'Flying: jump to rise, Shift (or ⤓) to sink' : 'Flying off', 1500);
+  toast(player.flying ? T`Flying: jump to rise, Shift (or ⤓) to sink` : T`Flying off`, 1500);
   return true;
 }
 
@@ -6958,7 +7078,7 @@ function renderPalette() {
       const img = document.createElement('img');
       img.src = icons[id]; img.alt = ''; img.title = itemName(id); img.dataset.name = itemName(id).toLowerCase();
       img.addEventListener('click', () => {
-        if (inventory.fit(id, maxStack(id)) > 0) { toast('Inventory full'); return; }
+        if (inventory.fit(id, maxStack(id)) > 0) { toast(T`Inventory full`); return; }
         toast(`+${maxStack(id)} ${itemName(id)}`, 1000);
         sound.pop();
       });
@@ -6976,24 +7096,24 @@ const wand = { a: null, clip: null, sel: null };
 function resetWand() {
   if (!wand.a && !wand.clip) return;
   wand.a = null; wand.clip = null; wand.sel = null;
-  toast('Copy wand cleared: tap a corner to start a new copy', 2000);
+  toast(T`Copy wand cleared: tap a corner to start a new copy`, 2000);
 }
 function useWand() {
-  if (!target) { toast('Tap a block with the copy wand'); return; }
+  if (!target) { toast(T`Tap a block with the copy wand`); return; }
   if (wand.clip) { pasteClip(target); return; }
   const { x, y, z } = target;
-  if (!wand.a) { wand.a = [x, y, z]; sound.click(); toast('First corner set: now tap the opposite corner', 2200); return; }
+  if (!wand.a) { wand.a = [x, y, z]; sound.click(); toast(T`First corner set: now tap the opposite corner`, 2200); return; }
   const [ax, ay, az] = wand.a;
   const x0 = Math.min(ax, x), y0 = Math.min(ay, y), z0 = Math.min(az, z);
   const w = Math.abs(ax - x) + 1, h = Math.abs(ay - y) + 1, d = Math.abs(az - z) + 1;
-  if (w * h * d > WAND_MAX) { toast(`That's ${w} × ${h} × ${d}: too big (at most ${WAND_MAX} blocks)`, 2500); return; }
+  if (w * h * d > WAND_MAX) { toast(T`That's ${w} × ${h} × ${d}: too big (at most ${WAND_MAX} blocks)`, 2500); return; }
   const data = new Uint16Array(w * h * d);
   for (let j = 0; j < h; j++) for (let k = 0; k < d; k++) for (let i = 0; i < w; i++) data[i + w * (k + d * j)] = world.get(x0 + i, y0 + j, z0 + k);
   wand.clip = { w, h, d, data };
   wand.sel = { x0, y0, z0, w, h, d }; // (F3: a blank blueprint saves what's here)
   wand.a = null;
   sound.click();
-  toast(`Copied ${w} × ${h} × ${d}. Tap where you want it; hold the wand still to clear it.`, 3500);
+  toast(T`Copied ${w} × ${h} × ${d}. Tap where you want it; hold the wand still to clear it.`, 3500);
 }
 function pasteClip(t) {
   const { w, h, d, data } = wand.clip;
@@ -7013,7 +7133,7 @@ function pasteClip(t) {
     }
   }
   sound.place('stone');
-  toast(`Pasted ${n} block${n === 1 ? '' : 's'}`, 1500);
+  toast(T`Pasted ${n} block${n === 1 ? '' : 's'}`, 1500);
 }
 
 // ---------- (F3) blueprints ----------
@@ -7073,16 +7193,16 @@ function bpPutExtra(x, y, z, e) {
 function useBlueprint(held) {
   if (held.doc) { setBlueprint(); return; }
   if (wand.sel) { askBpName(wand.sel); return; }
-  if (!target) { toast('Tap a corner of the build to save with the blank blueprint', 2200); return; }
+  if (!target) { toast(T`Tap a corner of the build to save with the blank blueprint`, 2200); return; }
   const { x, y, z } = target;
-  if (!bpSel) { bpSel = [x, y, z]; sound.click(); toast('First corner set: now tap the opposite corner of the build', 2200); return; }
+  if (!bpSel) { bpSel = [x, y, z]; sound.click(); toast(T`First corner set: now tap the opposite corner of the build`, 2200); return; }
   const [ax, ay, az] = bpSel;
   bpSel = null;
   const sel = { x0: Math.min(ax, x), y0: Math.min(ay, y), z0: Math.min(az, z), w: Math.abs(ax - x) + 1, h: Math.abs(ay - y) + 1, d: Math.abs(az - z) + 1 };
   askBpName(sel);
 }
 function askBpName(sel) {
-  if (sel.w > BP_MAX || sel.h > BP_MAX || sel.d > BP_MAX) { toast(`That's ${sel.w} × ${sel.h} × ${sel.d}: a blueprint holds at most ${BP_MAX} × ${BP_MAX} × ${BP_MAX}`, 3000); return; }
+  if (sel.w > BP_MAX || sel.h > BP_MAX || sel.d > BP_MAX) { toast(T`That's ${sel.w} × ${sel.h} × ${sel.d}: a blueprint holds at most ${BP_MAX} × ${BP_MAX} × ${BP_MAX}`, 3000); return; }
   bpNaming = sel;
   paused = true; controls.reset(); document.exitPointerLock?.();
   $('bp-name-size').textContent = `${sel.w} × ${sel.h} × ${sel.d}`;
@@ -7102,19 +7222,19 @@ function closeBpName(save) {
 // Save the build in the box: a blank blueprint in hand becomes the saved one. Returns the doc's hash.
 function saveBlueprint(sel, name) {
   const held = inventory.held();
-  if (!isBlankBp(held)) { toast('Hold a blank blueprint to save a build', 2000); return null; }
+  if (!isBlankBp(held)) { toast(T`Hold a blank blueprint to save a build`, 2000); return null; }
   // (a ruin's loot chest is kept as a plain chest: a blueprint can't make loot)
   const bp = captureBp((x, y, z) => { const id = world.chunkAt(x, z, y) ? world.get(x, y, z) : 0; return id === LOOT_CHEST ? CHEST : id; }, bpExtra, sel.x0, sel.y0, sel.z0, sel.w, sel.h, sel.d);
-  if (!solidCountBp(bp)) { toast('There\'s nothing there to save', 1800); return null; }
-  name = String(name ?? '').trim().slice(0, 32) || 'Untitled build';
+  if (!solidCountBp(bp)) { toast(T`There's nothing there to save`, 1800); return null; }
+  name = String(name ?? '').trim().slice(0, 32) || T`Untitled build`;
   const code = toCode(encodeBp(bp, name, modBlockOf));
-  if (code.length > MAX_CODE) { toast('That build has too much detail for one blueprint: try a smaller part of it', 3000); return null; }
+  if (code.length > MAX_CODE) { toast(T`That build has too much detail for one blueprint: try a smaller part of it`, 3000); return null; }
   const h = docPut({ k: 'p', t: name, a: myName(), c: code });
   if (!h) return null;
   if (held.count > 1) { held.count--; inventory.addItem({ id: BLUEPRINT, count: 1, doc: h }); } else { held.doc = h; }
   inventory.onChange();
   sound.click();
-  toast(`Saved "${escapeHtml(name)}" (${sel.w} × ${sel.h} × ${sel.d}). Hold it to see where it goes: X turns it, H flips it`, 3500);
+  toast(T`Saved "${escapeHtml(name)}" (${sel.w} × ${sel.h} × ${sel.d}). Hold it to see where it goes: X turns it, H flips it`, 3500);
   return h;
 }
 
@@ -7164,9 +7284,9 @@ function updateBpPreview() {
 // Set it down: built at once in creative, a ghost otherwise.
 function setBlueprint() {
   const v = heldBp(), s = inventory.held();
-  if (!v) { const r = s?.doc && bpRead(s.doc); toast(r?.error ? `That blueprint can't be read: ${escapeHtml(r.error)}` : 'This blueprint is still on its way from the server', 2500); return; }
-  if (!target) { toast('Aim where the build should go', 1500); return; }
-  if (v.mods?.length) toast(`Blocks from ${v.mods.map(escapeHtml).join(', ')} aren't here: they'll be placeholders`, 3000);
+  if (!v) { const r = s?.doc && bpRead(s.doc); toast(r?.error ? T`That blueprint can't be read: ${escapeHtml(r.error)}` : T`This blueprint is still on its way from the server`, 2500); return; }
+  if (!target) { toast(T`Aim where the build should go`, 1500); return; }
+  if (v.mods?.length) toast(T`Blocks from ${v.mods.map(escapeHtml).join(', ')} aren't here: they'll be placeholders`, 3000);
   const bp = turnedBp(v), [ox, oy, oz] = bpOrigin(bp, target);
   if (creative) { buildBp(bp, ox, oy, oz); return; }
   addGhost(ox, oy, oz, bp, v.name);
@@ -7187,7 +7307,7 @@ function buildBp(bp, ox, oy, oz) {
     }
   } finally { net.capture--; endUndo(); }
   sound.place('stone');
-  toast(`Built ${n} block${n === 1 ? '' : 's'} (undo takes it back)`, 1800);
+  toast(T`Built ${n} block${n === 1 ? '' : 's'} (undo takes it back)`, 1800);
   return n;
 }
 
@@ -7202,7 +7322,7 @@ function ghostFrom(k, v) {
   } catch { return null; }
 }
 function addGhost(ox, oy, oz, bp, name) {
-  if (ghosts.size >= MAX_GHOSTS) { toast(`There are ${MAX_GHOSTS} blueprint ghosts already: finish or clear one first`, 2500); return null; }
+  if (ghosts.size >= MAX_GHOSTS) { toast(T`There are ${MAX_GHOSTS} blueprint ghosts already: finish or clear one first`, 2500); return null; }
   const code = toCode(encodeBp(bp, name, modBlockOf));
   const k = `${ox},${oy},${oz}`;
   const g = ghostFrom(k, { c: code, n: name });
@@ -7210,14 +7330,14 @@ function addGhost(ox, oy, oz, bp, name) {
   ghosts.set(k, g); ghostsDirty = true;
   checkGhost(g);
   sound.click();
-  toast(g.left ? `Ghost set down: ${g.left} block${g.left === 1 ? '' : 's'} to build. Place matching blocks in it, or carry a builder's satchel` : 'That\'s built already', 3000);
+  toast(g.left ? T`Ghost set down: ${g.left} block${g.left === 1 ? '' : 's'} to build. Place matching blocks in it, or carry a builder's satchel` : T`That's built already`, 3000);
   if (!g.left) ghosts.delete(k);
   return g;
 }
 function clearGhost(k, quiet) {
   if (!ghosts.delete(k)) return;
   ghostsDirty = true;
-  if (!quiet) { sound.click(); toast('Blueprint ghost cleared', 1500); }
+  if (!quiet) { sound.click(); toast(T`Blueprint ghost cleared`, 1500); }
 }
 // The ghost nearest you, and how far you are from its box.
 function nearestGhost() {
@@ -7327,7 +7447,7 @@ function tickGhosts(dt) {
   for (const [k, g] of ghosts) {
     const was = g.left;
     checkGhost(g);
-    if (g.left === 0) { ghosts.delete(k); if (was !== 0) { toast(`"${escapeHtml(g.name || 'Blueprint')}" is built!`, 2500); sound.levelUp?.(); } continue; }
+    if (g.left === 0) { ghosts.delete(k); if (was !== 0) { toast(T`"${escapeHtml(g.name || 'Blueprint')}" is built!`, 2500); sound.levelUp?.(); } continue; }
     if (Math.abs(g.x - p.x) > 160 || Math.abs(g.z - p.z) > 160) continue;
     boxes.push([g.x, g.y, g.z, g.bp.w, g.bp.h, g.bp.d]);
     const { bp } = g;
@@ -7347,7 +7467,7 @@ function renderMissing() {
   if (!n || n.d > 24 || n.g.left <= 0 || photoMode) { el.classList.add('hidden'); return; }
   const items = [...n.g.missing].sort((a, b) => b[1] - a[1]).slice(0, 8);
   el.classList.remove('hidden');
-  $('bp-missing-head').textContent = `${n.g.name || 'Blueprint'}: ${n.g.left} to build`;
+  $('bp-missing-head').textContent = T`${n.g.name || T`Blueprint`}: ${n.g.left} to build`;
   $('bp-missing-list').innerHTML = items.map(([id, c]) => {
     const have = inventory.count(id);
     return `<span class="bp-need${have >= c ? ' ok' : ''}" title="${escapeHtml(itemName(id))}: ${have} of ${c}"><img src="${icons[id] ?? ''}" alt=""><b>${c}</b></span>`;
@@ -7387,14 +7507,14 @@ function closeBpBook() {
 function renderBpBook() {
   if (!bookOpen) return;
   const list = bookList(bookOpen);
-  $('bp-book-count').textContent = `${list.length} of ${BP_BOOK_SIZE}`;
+  $('bp-book-count').textContent = T`${list.length} of ${BP_BOOK_SIZE}`;
   $('bp-book-list').innerHTML = list.length ? list.map((h, i) => {
     const d = docGet(h), v = bpRead(h);
     const size = v?.bp ? `${v.bp.w} × ${v.bp.h} × ${v.bp.d}` : v?.error ? 'can\'t be read' : '…';
     return `<li><span class="bp-title"><b>${escapeHtml(d?.t || 'Untitled')}</b> <small>${size}${d?.a ? ` · ${escapeHtml(d.a)}` : ''}</small></span>` +
       `<span class="bp-acts"><button class="btn small" data-bp="take" data-i="${i}">Take</button><button class="btn small" data-bp="file" data-i="${i}">File</button>` +
       `<button class="btn small" data-bp="code" data-i="${i}">Code</button><button class="btn small" data-bp="drop" data-i="${i}" aria-label="Remove">✕</button></span></li>`;
-  }).join('') : '<li class="hint">No blueprints yet. Put in the ones you carry, or import one.</li>';
+  }).join('') : T`<li class="hint">No blueprints yet. Put in the ones you carry, or import one.</li>`;
 }
 // Put every saved blueprint you carry into the book.
 function bookPutAll() {
@@ -7406,13 +7526,13 @@ function bookPutAll() {
     if (s.count > 1) s.count--; else inventory.slots[i] = null;
   });
   inventory.onChange();
-  toast(n ? `Put ${n} blueprint${n === 1 ? '' : 's'} in the book` : 'You aren\'t carrying any saved blueprints', 1800);
+  toast(n ? T`Put ${n} blueprint${n === 1 ? '' : 's'} in the book` : T`You aren't carrying any saved blueprints`, 1800);
   renderBpBook();
 }
 function bookTake(i) {
   const list = bookList(bookOpen), h = list[i];
   if (!h) return;
-  if (!inventory.slots.some((x) => !x)) { toast('Your inventory is full', 1500); return; }
+  if (!inventory.slots.some((x) => !x)) { toast(T`Your inventory is full`, 1500); return; }
   list.splice(i, 1);
   inventory.addItem({ id: BLUEPRINT, count: 1, doc: h });
   renderBpBook();
@@ -7422,7 +7542,7 @@ function bookCode(i) {
   if (!d?.c) return null;
   $('bp-code').value = d.c;
   $('bp-code').select();
-  navigator.clipboard?.writeText(d.c).then(() => toast('Blueprint code copied: paste it anywhere to share it', 2200), () => toast('Copy the code from the box below', 2000));
+  navigator.clipboard?.writeText(d.c).then(() => toast(T`Blueprint code copied: paste it anywhere to share it`, 2200), () => toast(T`Copy the code from the box below`, 2000));
   return d.c;
 }
 function bookFile(i) {
@@ -7438,18 +7558,18 @@ function bookFile(i) {
 // Import from a file's bytes or a code: in survival it goes onto a blank blueprint you carry. Returns the hash.
 function bookImport(bytes) {
   const list = bookList(bookOpen);
-  if (list.length >= BP_BOOK_SIZE) { toast('The book is full', 1500); return null; }
+  if (list.length >= BP_BOOK_SIZE) { toast(T`The book is full`, 1500); return null; }
   let v;
-  try { v = decodeBp(bytes, modBlockId, MISSING_BLOCK); } catch (err) { toast(`That didn't work: ${escapeHtml(err.message)}`, 2500); return null; }
-  if (!creative && !inventory.slots.some(isBlankBp)) { toast('Importing a blueprint takes a blank blueprint', 2200); return null; }
+  try { v = decodeBp(bytes, modBlockId, MISSING_BLOCK); } catch (err) { toast(T`That didn't work: ${escapeHtml(err.message)}`, 2500); return null; }
+  if (!creative && !inventory.slots.some(isBlankBp)) { toast(T`Importing a blueprint takes a blank blueprint`, 2200); return null; }
   const code = toCode(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes));
-  if (code.length > MAX_CODE) { toast('That blueprint is too big', 2000); return null; }
-  const h = docPut({ k: 'p', t: v.name || 'Imported build', a: myName(), c: code });
+  if (code.length > MAX_CODE) { toast(T`That blueprint is too big`, 2000); return null; }
+  const h = docPut({ k: 'p', t: v.name || T`Imported build`, a: myName(), c: code });
   if (!h) return null;
   if (!creative) { const i = inventory.slots.findIndex(isBlankBp); if (--inventory.slots[i].count <= 0) inventory.slots[i] = null; inventory.onChange(); }
   list.push(h);
   renderBpBook();
-  toast(`Imported "${escapeHtml(v.name || 'Imported build')}" (${v.bp.w} × ${v.bp.h} × ${v.bp.d})${v.mods.length ? `. Missing mods: ${v.mods.map(escapeHtml).join(', ')}` : ''}`, 3000);
+  toast(T`Imported "${escapeHtml(v.name || 'Imported build')}" (${v.bp.w} × ${v.bp.h} × ${v.bp.d})${v.mods.length ? T`. Missing mods: ${v.mods.map(escapeHtml).join(', ')}` : ''}`, 3000);
   return h;
 }
 $('bp-book-list').addEventListener('click', (e) => {
@@ -7462,13 +7582,13 @@ $('bp-book-list').addEventListener('click', (e) => {
   else if (b.dataset.bp === 'drop') { bookList(bookOpen).splice(i, 1); renderBpBook(); }
 });
 $('btn-bp-putall').addEventListener('click', bookPutAll);
-$('btn-bp-paste').addEventListener('click', () => { try { bookImport(fromCode($('bp-code').value)); } catch (err) { toast(`That didn't work: ${escapeHtml(err.message)}`, 2500); } });
+$('btn-bp-paste').addEventListener('click', () => { try { bookImport(fromCode($('bp-code').value)); } catch (err) { toast(T`That didn't work: ${escapeHtml(err.message)}`, 2500); } });
 $('btn-bp-file').addEventListener('click', () => $('bp-file').click());
 $('bp-file').addEventListener('change', async (e) => {
   const f = e.target.files?.[0];
   e.target.value = '';
   if (!f || f.size > 200000) return;
-  try { bookImport(fileBytes(new Uint8Array(await f.arrayBuffer()))); } catch (err) { toast(`That didn't work: ${escapeHtml(err.message)}`, 2500); }
+  try { bookImport(fileBytes(new Uint8Array(await f.arrayBuffer()))); } catch (err) { toast(T`That didn't work: ${escapeHtml(err.message)}`, 2500); }
 });
 $('btn-close-bp-book').addEventListener('click', closeBpBook);
 $('bp-book').addEventListener('click', (e) => { if (e.target.id === 'bp-book') closeBpBook(); });
@@ -7492,7 +7612,7 @@ const FROST_AT = 0.9; // (the time of night it bites, just before dawn)
 function frostNight(d) { const s = seasonOf(d), h = Math.sin(d * 78.233 + 1.7) * 43758.5453; return (s === 0 || s === 2) && h - Math.floor(h) < 0.4; }
 function forecastText(x, y, z) {
   const f = weather.forecast(FORECAST_AHEAD), k = skyKindAt(x, y, z);
-  const what = { sand: 'A sandstorm', snow: 'Snow', hail: 'Hail', rain: 'Rain' }[k];
+  const what = { sand: T`A sandstorm`, snow: 'Snow', hail: 'Hail', rain: 'Rain' }[k];
   let t = !f.rain ? 'Fair: no rain in the next half day' : f.in <= 0 ? `${what} now${f.storm ? ', with thunder' : ''}, and more to come` : `${what} likely ${f.in < 4 * DAY_LENGTH / 24 ? 'within a few hours' : 'later in the day'}${f.storm ? ', with a thunderstorm' : ''}`;
   if (frostNight(day) && sky.time > 0.4 && sky.time < FROST_AT && k !== 'sand') t += '. Frost likely tonight';
   return t;
@@ -7505,7 +7625,7 @@ function vaneFacing() {
 }
 function vaneText() {
   const h = Math.sin((day + 1) * 12.9898 + 4.1) * 43758.5453, a = (h - Math.floor(h)) * Math.PI * 2;
-  return `Tomorrow's wind: from the ${pointName(-Math.sin(a), -Math.cos(a))}`;
+  return T`Tomorrow's wind: from the ${pointName(-Math.sin(a), -Math.cos(a))}`;
 }
 machines.forecast = () => weather.forecast(FORECAST_AHEAD);
 machines.vaneFacing = () => vaneFacing();
@@ -7545,7 +7665,7 @@ function tickCropWeather(dt) {
   if (frostNight(day) && sky.time >= FROST_AT && sky.time < FROST_AT + 0.05 && frostDone !== day) {
     frostDone = day;
     const n = harmCrops(0.7);
-    if (n) toast('A hard frost in the night: tender crops left in the open are hurt', 3500);
+    if (n) toast(T`A hard frost in the night: tender crops left in the open are hurt`, 3500);
   }
   if ((hailTimer -= dt) > 0) return;
   hailTimer = 6;
@@ -7592,7 +7712,7 @@ function tickTides(dt) {
 let bathing = false;
 function tickHotSpring(dt) {
   const p = player.pos, inSpring = world.get(Math.floor(p.x), Math.floor(p.y + 0.2), Math.floor(p.z)) === HOT_SPRING;
-  if (inSpring && !bathing) toast('A hot spring: warm through, and mending', 2000);
+  if (inSpring && !bathing) toast(T`A hot spring: warm through, and mending`, 2000);
   bathing = inSpring;
   if (!inSpring || dead) return;
   health = Math.min(MAX_HEALTH, health + dt * 0.4);
@@ -7647,20 +7767,20 @@ function renderCarto() {
     const d = docGet(s.doc);
     return `<li><label><input type="checkbox" data-tick="${i}"${cartoTicked.has(i) ? ' checked' : ''}> <b>${escapeHtml(d?.t || 'Chart')}</b>${d?.l ? ' 🔒' : ''} <small>${d ? `${d.e.length} chunks, ${d.w.length} marks` : '…'}</small></label>` +
       `<span class="bp-acts"><button class="btn small" data-carto="copy" data-i="${i}">Copy</button>${d?.l ? '' : `<button class="btn small" data-carto="update" data-i="${i}">Update</button><button class="btn small" data-carto="lock" data-i="${i}">Lock</button>`}</span></li>`;
-  }).join('') : '<li class="hint">No charts on you. Copy your map onto a paper to make one.</li>';
+  }).join('') : T`<li class="hint">No charts on you. Copy your map onto a paper to make one.</li>`;
   $('carto-marks').innerHTML = waypoints.length ? waypoints.map((w, i) => `<li><input type="text" maxlength="16" data-mark="${i}" value="${escapeHtml(w.name)}"> <small>${w.x}, ${w.z}</small></li>`).join('')
-    : '<li class="hint">No waypoints: tap a sign or a bed with a map to mark one.</li>';
+    : T`<li class="hint">No waypoints: tap a sign or a bed with a map to mark one.</li>`;
 }
 function payPaper() {
   if (creative) return true;
-  if (inventory.count(PAPER) < 1) { toast('That takes a paper'); return false; }
+  if (inventory.count(PAPER) < 1) { toast(T`That takes a paper`); return false; }
   inventory.remove(PAPER, 1);
   return true;
 }
 function cartoCopyMap(name) {
-  if (!worldMap.explored.size && !waypoints.length) { toast('Your map is empty: explore a little first'); return null; }
+  if (!worldMap.explored.size && !waypoints.length) { toast(T`Your map is empty: explore a little first`); return null; }
   if (!payPaper()) return null;
-  const h = chartDoc(name || 'My chart', myChartLand(), myMarks());
+  const h = chartDoc(name || T`My chart`, myChartLand(), myMarks());
   if (h) inventory.addItem({ id: CHART, count: 1, doc: h });
   inventory.onChange(); sound.pop(); renderCarto();
   return h;
@@ -7670,9 +7790,9 @@ function cartoAct(act, i) {
   if (!d) return null;
   let h = null;
   if (act === 'copy') { if (!payPaper()) return null; inventory.addItem({ id: CHART, count: 1, doc: s.doc }); h = s.doc; }
-  else if (d.l) { toast('That chart is locked'); return null; }
+  else if (d.l) { toast(T`That chart is locked`); return null; }
   else if (act === 'update') { h = chartDoc(d.t, [...new Set([...myChartLand(), ...d.e])].slice(0, MAX_CHART), mergeMarks(d.w, myMarks())); s.doc = h; }
-  else if (act === 'lock') { h = chartDoc(d.t, d.e, d.w, true); s.doc = h; toast(`${d.t} is locked: it stays as it is now`, 2000); }
+  else if (act === 'lock') { h = chartDoc(d.t, d.e, d.w, true); s.doc = h; toast(T`${d.t} is locked: it stays as it is now`, 2000); }
   inventory.onChange(); sound.click(); renderCarto();
   return h;
 }
@@ -7684,19 +7804,19 @@ function mergeMarks(a, b) {
 // the ticked charts become one (unlocked), named after the first
 function cartoMerge(list = [...cartoTicked]) {
   const got = list.map((i) => [i, inventory.slots[i]]).filter(([, s]) => s?.id === CHART && docGet(s.doc));
-  if (got.length < 2) { toast('Tick two or more charts to merge'); return null; }
+  if (got.length < 2) { toast(T`Tick two or more charts to merge`); return null; }
   const ds = got.map(([, s]) => docGet(s.doc));
   const e = [...new Set(ds.flatMap((d) => d.e))].slice(0, MAX_CHART), w = ds.reduce((acc, d) => mergeMarks(acc, d.w), []);
   const h = chartDoc(ds[0].t, e, w);
   got.forEach(([i], n) => { if (n === 0) inventory.slots[i].doc = h; else inventory.slots[i] = null; });
   cartoTicked.clear(); inventory.onChange(); sound.pop(); renderCarto();
-  toast(`Merged ${got.length} charts into ${ds[0].t}`, 2000);
+  toast(T`Merged ${got.length} charts into ${ds[0].t}`, 2000);
   return h;
 }
 // Tap with a chart: its land and waypoints go onto your own map.
 function readChart(s) {
   const d = docGet(s?.doc);
-  if (!d) { toast('The chart is still on its way…'); return; }
+  if (!d) { toast(T`The chart is still on its way…`); return; }
   const before = worldMap.explored.size;
   for (const k of d.e) { if (worldMap.explored.size >= 40000) break; worldMap.explored.add(k); }
   let marks = 0;
@@ -7707,7 +7827,7 @@ function readChart(s) {
   }
   worldMap.tiles?.clear?.();
   sound.click();
-  toast(`${d.t}: ${worldMap.explored.size - before} new chunks and ${marks} waypoint${marks === 1 ? '' : 's'} on your map`, 2500);
+  toast(T`${d.t}: ${worldMap.explored.size - before} new chunks and ${marks} waypoint${marks === 1 ? '' : 's'} on your map`, 2500);
 }
 $('btn-close-carto').addEventListener('click', closeCarto);
 $('carto').addEventListener('click', (e) => { if (e.target.id === 'carto') closeCarto(); });
@@ -7769,7 +7889,7 @@ function paintBlock(x, y, z, c) {
 }
 function useRoller(held, target) {
   const { c, coats } = rollerLoad(held);
-  if (!coats) { toast('Load the roller first: drop a dye on it in your inventory', 2500); return; }
+  if (!coats) { toast(T`Load the roller first: drop a dye on it in your inventory`, 2500); return; }
   if (!target) return;
   const cells = [[target.x, target.y, target.z]];
   if (controls.down) { // a 3 x 3 patch in the plane of the tapped face
@@ -7784,20 +7904,21 @@ function useRoller(held, target) {
   if (left === coats) return;
   if (left > 0) held.paint = c * 1000 + left; else delete held.paint;
   sound.place('wool');
-  if (!left) toast('The roller is dry', 1500);
+  if (!left) toast(T`The roller is dry`, 1500);
   inventory.onChange();
 }
 // Drop a dye on the roller in the inventory: it loads that colour (another colour washes out what was on it).
 function loadRoller(from, to) {
   const dye = inventory.slots[from], roller = inventory.slots[to];
+  if (dye?.id === PAINT_ROLLER && isClothes(roller?.id)) return rollerClothes(dye, roller); // (F7) a loaded roller dropped on clothes
   if (roller?.id !== PAINT_ROLLER || !(dye?.id >= DYE && dye.id < DYE + 10)) return false;
   const c = dye.id - DYE, was = rollerLoad(roller);
   const coats = was.c === c ? was.coats : 0;
-  if (coats + ROLLER_COATS > ROLLER_MAX) { toast('The roller is full', 1500); return true; }
+  if (coats + ROLLER_COATS > ROLLER_MAX) { toast(T`The roller is full`, 1500); return true; }
   roller.paint = c * 1000 + coats + ROLLER_COATS;
   if (--dye.count <= 0) inventory.slots[from] = null;
   sound.pop();
-  toast(`${COLORS[c].name} paint: ${coats + ROLLER_COATS} coats`, 1500);
+  toast(T`${COLORS[c].name} paint: ${coats + ROLLER_COATS} coats`, 1500);
   inventory.onChange();
   return true;
 }
@@ -7811,13 +7932,13 @@ function achieve(id) {
   achieved.add(id);
   const a = ACHIEVEMENTS.find((x) => x.id === id);
   const el = $('ach-toast');
-  el.innerHTML = `<span class="icon">${a.icon}</span><span><small>Achievement</small><b>${a.name}</b></span>`;
+  el.innerHTML = T`<span class="icon">${a.icon}</span><span><small>Achievement</small><b>${a.name}</b></span>`;
   el.classList.add('show');
   clearTimeout(achToastTimer);
   achToastTimer = setTimeout(() => el.classList.remove('show'), 3500);
   sound.levelUp?.() ?? sound.pop();
 }
-const INGOT_IDS = Object.keys(ITEMS).map(Number).filter((k) => / Ingot$/.test(ITEMS[k].name));
+const INGOT_IDS = Object.keys(ITEMS).map(Number).filter((k) => / Ingot$/.test(ITEMS[k].nameEn ?? ITEMS[k].name));
 const METAL_PICKS = Object.keys(ITEMS).map(Number).filter((k) => ITEMS[k].tool?.type === 'pick' && k !== WOOD_PICK && k !== STONE_PICK);
 let progressTimer = 0;
 // Once a second: goals reached just by having something or being somewhere, and the map's explored land.
@@ -7849,10 +7970,10 @@ function tickProgress(dt) {
 
 // (gaps A) The first time you come into each of the new lands, a word about it; all four for "Wanderer".
 const LAND_NOTES = {
-  swamp: '🌿 A swamp: still pools, reeds and mud, and moss hanging from the trees. Bog lurkers wade out of it at night.',
-  forest: '🌲 An old forest: great dark trees, with ferns and toadstools underneath. Deer like it here.',
-  steppe: '🌾 The steppe: dry golden grass and flat-topped thorn trees, where horses and buffalo run in herds.',
-  canyon: '🏜 A red canyon: mesas of banded terracotta. Mind the rocks, as some of them are scuttlers.',
+  swamp: T`🌿 A swamp: still pools, reeds and mud, and moss hanging from the trees. Bog lurkers wade out of it at night.`,
+  forest: T`🌲 An old forest: great dark trees, with ferns and toadstools underneath. Deer like it here.`,
+  steppe: T`🌾 The steppe: dry golden grass and flat-topped thorn trees, where horses and buffalo run in herds.`,
+  canyon: T`🏜 A red canyon: mesas of banded terracotta. Mind the rocks, as some of them are scuttlers.`,
 };
 let landsSeen = new Set();
 function tickLands() {
@@ -7871,7 +7992,7 @@ function openGuide() {
   $('guide').classList.remove('hidden');
 }
 function renderAchievements() {
-  $('ach-list').innerHTML = `<p class="ach-count">${achieved.size} of ${ACHIEVEMENTS.length} achievements in this world</p>` +
+  $('ach-list').innerHTML = T`<p class="ach-count">${achieved.size} of ${ACHIEVEMENTS.length} achievements in this world</p>` +
     ACHIEVEMENTS.map((a) => `<div class="ach${achieved.has(a.id) ? ' got' : ''}"><span class="icon">${a.icon}</span><span><b>${a.name}${achieved.has(a.id) ? ' ✓' : ''}</b><span class="about">${a.about}</span></span></div>`).join('');
 }
 const guideTab = (ach) => {
@@ -7886,17 +8007,17 @@ $('btn-close-guide').addEventListener('click', () => { $('guide').classList.add(
 // ---------- v29 C: logistics pipes ----------
 // The network itself is in logistics.js; here are its panels: setting up a pipe, and ordering at a request table.
 const LP_INFO = {
-  basic: ['Logistics Pipe', 'Joins the network up. It serves nothing itself.'],
-  provider: ['Provider Pipe', 'Offers what\'s in the chests it touches (or what a machine it touches has made) to the network. Set it to offer everything except some things, or only some.'],
-  crafting: ['Crafting Pipe', 'Put it on an auto-crafter or a machine and choose what it makes: the network can then order it, with its ingredients fetched (or made first) for it.'],
-  supplier: ['Supplier Pipe', 'Keeps the chest or machine it touches stocked with what you set here, ordering more as it\'s used (fuel goes in a machine\'s fuel slot).'],
-  sink: ['Item Sink Pipe', 'Takes in the things you set here, from extractors and anything that has nowhere else to go. As the default route it takes in anything.'],
-  extractor: ['Extractor Pipe', 'Pulls things out of the chest it touches (or what a machine has made) and sends them off to an item sink.'],
-  sensor: ['Stock Sensor Pipe', 'Gives a signal (to wires, doors, lamps...) while the network has less than some amount of a thing, or, set to, at least that much. A power junction that gets a signal pauses its network.'],
-  fprovider: ['Liquid Provider Pipe', 'Offers the water or lava in the tanks it touches to the network. Dipped in a still pool, it offers as much as you like.'],
-  fsupplier: ['Liquid Supplier Pipe', 'Keeps the tank it touches filled to the level you set, or the oven, smelter or steam engine it touches fed with lava as fuel.'],
-  fsink: ['Liquid Sink Pipe', 'Takes in liquid that has nowhere else to go (more than its tank had room for, with no room back where it came from), into the tank or bottler it touches. A bottler fills buckets from it.'],
-  pad: ['Drone Pad', 'Networks with a pad on the same channel are one network: courier drones fly things between the pads. Each part needs its own powered junction.'],
+  basic: [T`Logistics Pipe`, T`Joins the network up. It serves nothing itself.`],
+  provider: [T`Provider Pipe`, T`Offers what's in the chests it touches (or what a machine it touches has made) to the network. Set it to offer everything except some things, or only some.`],
+  crafting: [T`Crafting Pipe`, T`Put it on an auto-crafter or a machine and choose what it makes: the network can then order it, with its ingredients fetched (or made first) for it.`],
+  supplier: [T`Supplier Pipe`, T`Keeps the chest or machine it touches stocked with what you set here, ordering more as it's used (fuel goes in a machine's fuel slot).`],
+  sink: [T`Item Sink Pipe`, T`Takes in the things you set here, from extractors and anything that has nowhere else to go. As the default route it takes in anything.`],
+  extractor: [T`Extractor Pipe`, T`Pulls things out of the chest it touches (or what a machine has made) and sends them off to an item sink.`],
+  sensor: [T`Stock Sensor Pipe`, T`Gives a signal (to wires, doors, lamps...) while the network has less than some amount of a thing, or, set to, at least that much. A power junction that gets a signal pauses its network.`],
+  fprovider: [T`Liquid Provider Pipe`, T`Offers the water or lava in the tanks it touches to the network. Dipped in a still pool, it offers as much as you like.`],
+  fsupplier: [T`Liquid Supplier Pipe`, T`Keeps the tank it touches filled to the level you set, or the oven, smelter or steam engine it touches fed with lava as fuel.`],
+  fsink: [T`Liquid Sink Pipe`, T`Takes in liquid that has nowhere else to go (more than its tank had room for, with no room back where it came from), into the tank or bottler it touches. A bottler fills buckets from it.`],
+  pad: [T`Drone Pad`, T`Networks with a pad on the same channel are one network: courier drones fly things between the pads. Each part needs its own powered junction.`],
 };
 const SENSOR_STEPS = [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024];
 const TANK_STEPS = [1, 2, 4, 8, 12, 16];
@@ -7906,7 +8027,7 @@ let lpOpen = null; // { x, y, z, mode: 'pipe' | 'order', pick, search, recipePic
 let ordererLink = null;
 let keepTimer = 0; // (v30: drone pads keep their networks' chunks loaded; worked out each second) // the request table the remote orderer is linked to: "x,y,z"
 logistics.onArrive = (dest, id, n) => {
-  if (Math.hypot(dest.x - player.pos.x, dest.z - player.pos.z) < 48 || lpOpen?.mode === 'order') toast(`📦 ${n > 1 ? n + ' × ' : ''}${itemName(id)} arrived at the request table`, 1800);
+  if (Math.hypot(dest.x - player.pos.x, dest.z - player.pos.z) < 48 || lpOpen?.mode === 'order') toast(T`📦 ${n > 1 ? n + ' × ' : ''}${itemName(id)} arrived at the request table`, 1800);
   if (lpOpen) renderLogistics();
 };
 function openLogistics(x, y, z, mode) {
@@ -7935,24 +8056,24 @@ function renderLogistics() {
   let html = `<p class="hint">${about}</p>`;
   if (role === 'crafting') {
     const inv = logistics.craftInv(`${x},${y},${z}`);
-    if (!inv) html += '<p class="lp-warn">Put it against an auto-crafter or a machine.</p>';
+    if (!inv) html += T`<p class="lp-warn">Put it against an auto-crafter or a machine.</p>`;
     else if (lpOpen.recipePick) return renderRecipePick(body, inv);
     else {
       const r = cfg.recipe;
       html += `<p>On: <b>${escapeHtml(inv.K.name)}</b></p>`;
-      html += r ? `<div class="lp-recipe">${lpIcon(r.out[0])} <b>${r.out[1] > 1 ? r.out[1] + ' × ' : ''}${escapeHtml(itemName(r.out[0]))}</b> from ${r.in.map(([i, n]) => `${n > 1 ? n + ' × ' : ''}${escapeHtml(itemName(idsOf(i)[0]))}`).join(', ')}</div>` : '<p class="lp-warn">No recipe chosen yet.</p>';
+      html += r ? `<div class="lp-recipe">${lpIcon(r.out[0])} <b>${r.out[1] > 1 ? r.out[1] + ' × ' : ''}${escapeHtml(itemName(r.out[0]))}</b> from ${r.in.map(([i, n]) => `${n > 1 ? n + ' × ' : ''}${escapeHtml(itemName(idsOf(i)[0]))}`).join(', ')}</div>` : T`<p class="lp-warn">No recipe chosen yet.</p>`;
       html += `<button class="btn" id="lp-choose">${r ? 'Change recipe' : 'Choose recipe'}</button>`;
-      if (cfg.orders.length) html += `<p class="hint">Working on: ${cfg.orders.map((o) => `${o.left} × ${escapeHtml(itemName(o.id))}`).join(', ')}</p>`;
+      if (cfg.orders.length) html += T`<p class="hint">Working on: ${cfg.orders.map((o) => `${o.left} × ${escapeHtml(itemName(o.id))}`).join(', ')}</p>`;
     }
   }
   if (role === 'sensor' || role === 'fprovider' || role === 'fsupplier' || role === 'fsink' || role === 'pad') { renderLpExtra(body, html, role, cfg, x, y, z); return; }
   if (role === 'provider' || role === 'sink' || role === 'supplier') {
     if (role === 'provider') html += `<button class="btn" id="lp-mode">${cfg.mode === 'include' ? 'Offers only these:' : 'Offers everything except these:'}</button>`;
-    if (role === 'sink') html += `<button class="btn" id="lp-fallback">Default route: ${cfg.fallback ? 'on (takes anything)' : 'off'}</button><p class="hint">Takes in:</p>`;
-    if (role === 'supplier') html += '<p class="hint">Keeps this much in stock:</p>';
+    if (role === 'sink') html += T`<button class="btn" id="lp-fallback">Default route: ${cfg.fallback ? 'on (takes anything)' : 'off'}</button><p class="hint">Takes in:</p>`;
+    if (role === 'supplier') html += T`<p class="hint">Keeps this much in stock:</p>`;
     html += '<div class="lp-ghosts">' + cfg.filter.map((s, i) => `<div class="lp-ghost" data-i="${i}">${s ? lpIcon(s.id) : ''}${s && role === 'supplier' ? `<span class="n">${s.count}</span>` : ''}${s && role === 'supplier' ? `<span class="pm"><button data-i="${i}" data-d="-1">−</button><button data-i="${i}" data-d="1">+</button></span>` : ''}</div>`).join('') + '</div>';
     const have = [...new Set(inventory.slots.filter(Boolean).map((s) => s.id))];
-    html += `<p class="hint">Tap a thing from your backpack to add it; tap a slot to clear it.</p><div class="lp-palette">${have.map((i) => `<button class="lp-pal" data-id="${i}" title="${escapeHtml(itemName(i))}">${lpIcon(i)}</button>`).join('') || '<i>Your backpack is empty.</i>'}</div>`;
+    html += T`<p class="hint">Tap a thing from your backpack to add it; tap a slot to clear it.</p><div class="lp-palette">${have.map((i) => `<button class="lp-pal" data-id="${i}" title="${escapeHtml(itemName(i))}">${lpIcon(i)}</button>`).join('') || '<i>Your backpack is empty.</i>'}</div>`;
   }
   body.innerHTML = html;
   body.querySelector('#lp-choose')?.addEventListener('click', () => { lpOpen.recipePick = true; lpOpen.search = ''; $('lp-search').value = ''; renderLogistics(); });
@@ -7972,7 +8093,7 @@ function renderLogistics() {
   body.querySelectorAll('.lp-pal').forEach((b) => b.addEventListener('click', () => {
     const i = cfg.filter.findIndex((s) => !s), pid = +b.dataset.id;
     if (cfg.filter.some((s) => s?.id === pid)) return;
-    if (i < 0) { toast('All nine slots are set: clear one first', 1500); return; }
+    if (i < 0) { toast(T`All nine slots are set: clear one first`, 1500); return; }
     cfg.filter[i] = { id: pid, count: Math.min(16, maxStack(pid)) };
     sound.click(); renderLogistics();
   }));
@@ -7984,9 +8105,9 @@ function renderLpExtra(body, html, role, cfg, x, y, z) {
   if (role === 'sensor') {
     const f = cfg.filter[0], have = f ? logistics.amountOf(net, f.id) : 0;
     html += `<div class="lp-sense"><div class="lp-ghost" id="lp-sense-slot">${f ? lpIcon(lpIconOf(f.id)) : ''}</div>`;
-    html += f ? `<span>Signals while the network has <button class="btn small" id="lp-when">${cfg.when === 'above' ? 'at least' : 'less than'}</button>
+    html += f ? T`<span>Signals while the network has <button class="btn small" id="lp-when">${cfg.when === 'above' ? 'at least' : 'less than'}</button>
       <button class="btn small" data-c="-1">−</button> <b>${f.count}</b> <button class="btn small" data-c="1">+</button> ${escapeHtml(itemName(f.id))}${isLiquidId(f.id) ? ' (buckets)' : ''}.<br>
-      It has ${have === Infinity ? 'endless' : Math.floor(have)} now: <b>${logistics.sensed(net, cfg) ? 'signalling' : 'not signalling'}</b>.</span>` : '<span>Choose what to watch:</span>';
+      It has ${have === Infinity ? 'endless' : Math.floor(have)} now: <b>${logistics.sensed(net, cfg) ? 'signalling' : 'not signalling'}</b>.</span>` : T`<span>Choose what to watch:</span>`;
     html += '</div>';
     html += `<div class="lp-palette">${[WATER, LAVA, ...new Set(inventory.slots.filter(Boolean).map((s) => s.id))].map((i) => `<button class="lp-pal" data-id="${i}" title="${escapeHtml(itemName(i))}">${lpIcon(lpIconOf(i))}</button>`).join('')}</div>`;
     body.innerHTML = html;
@@ -7999,24 +8120,24 @@ function renderLpExtra(body, html, role, cfg, x, y, z) {
   if (role === 'fprovider') {
     const src = logistics.fluidSources(pk);
     html += src.length ? `<p>Offers: ${src.map((s) => `${s.amount === Infinity ? 'endless' : Math.floor(s.amount * 10) / 10 + ' buckets of'} ${s.liquid === LAVA ? 'lava' : 'water'}${s.tank ? ' (tank)' : ' (pool)'}`).join(', ')}</p>`
-      : '<p class="lp-warn">Put it against a tank with something in it, or dip it in a still pool of water or lava.</p>';
+      : T`<p class="lp-warn">Put it against a tank with something in it, or dip it in a still pool of water or lava.</p>`;
     body.innerHTML = html;
     return;
   }
   if (role === 'fsink') {
     const tg = logistics.fluidTarget(pk);
-    html += tg?.kind === 'tank' ? `<p>Into the ${escapeHtml(tg.d.name.toLowerCase())}: it has ${Math.floor(machines.tank(tg.x, tg.y, tg.z).amount * 10) / 10} of ${tg.cap} buckets.</p>`
-      : '<p class="lp-warn">Put it against a tank or a bottler.</p>';
+    html += tg?.kind === 'tank' ? T`<p>Into the ${escapeHtml(tg.d.name.toLowerCase())}: it has ${Math.floor(machines.tank(tg.x, tg.y, tg.z).amount * 10) / 10} of ${tg.cap} buckets.</p>`
+      : T`<p class="lp-warn">Put it against a tank or a bottler.</p>`;
     body.innerHTML = html;
     return;
   }
   if (role === 'fsupplier') {
     const tg = logistics.fluidTarget(pk);
-    if (!tg) html += '<p class="lp-warn">Put it against a tank, or an oven, smelter or steam engine.</p>';
-    else if (tg.kind === 'fire') html += `<p>Feeds lava to the ${escapeHtml(tg.d.name.toLowerCase())} as fuel. Holding ${Math.floor((cfg.buf ?? 0) * 100)}% of a bucket.</p>`;
+    if (!tg) html += T`<p class="lp-warn">Put it against a tank, or an oven, smelter or steam engine.</p>`;
+    else if (tg.kind === 'fire') html += T`<p>Feeds lava to the ${escapeHtml(tg.d.name.toLowerCase())} as fuel. Holding ${Math.floor((cfg.buf ?? 0) * 100)}% of a bucket.</p>`;
     else {
       const f = cfg.filter[0];
-      html += `<p>Keep the ${escapeHtml(tg.d.name.toLowerCase())} filled with ${[WATER, LAVA].map((l) => `<button class="btn small${f?.id === l ? ' on' : ''}" data-l="${l}">${l === LAVA ? 'lava' : 'water'}</button>`).join(' ')}`;
+      html += T`<p>Keep the ${escapeHtml(tg.d.name.toLowerCase())} filled with ${[WATER, LAVA].map((l) => `<button class="btn small${f?.id === l ? ' on' : ''}" data-l="${l}">${l === LAVA ? 'lava' : 'water'}</button>`).join(' ')}`;
       if (f) html += ` up to <button class="btn small" data-c="-1">−</button> <b>${f.count}</b> <button class="btn small" data-c="1">+</button> buckets (of ${tg.cap})`;
       html += `.</p><p class="hint">It has ${Math.floor(machines.tank(tg.x, tg.y, tg.z).amount * 10) / 10} of ${tg.cap} now.</p>`;
     }
@@ -8040,7 +8161,7 @@ const isLiquidId = (id) => id === WATER || id === LAVA;
 function renderRecipePick(body, inv) {
   const cfg = logistics.config(lpOpen.x, lpOpen.y, lpOpen.z), q = lpOpen.search.toLowerCase();
   const list = logistics.recipesFor(`${lpOpen.x},${lpOpen.y},${lpOpen.z}`).filter((r) => r.out && (!q || itemName(r.out[0]).toLowerCase().includes(q))).slice(0, 80);
-  body.innerHTML = `<p class="hint">What should the ${escapeHtml(inv.K.name.toLowerCase())} make? <button class="btn small" id="lp-back">Back</button></p>` +
+  body.innerHTML = T`<p class="hint">What should the ${escapeHtml(inv.K.name.toLowerCase())} make? <button class="btn small" id="lp-back">Back</button></p>` +
     list.map((r, i) => `<button class="lp-row" data-i="${i}">${lpIcon(r.out[0])}<span><b>${r.out[1] > 1 ? r.out[1] + ' × ' : ''}${escapeHtml(itemName(r.out[0]))}</b><small>${r.in.map(([id, n]) => `${n > 1 ? n + ' × ' : ''}${escapeHtml(itemName(idsOf(id)[0]))}`).join(', ')}</small></span></button>`).join('');
   body.querySelector('#lp-back').addEventListener('click', () => { lpOpen.recipePick = false; renderLogistics(); });
   body.querySelectorAll('.lp-row').forEach((b) => b.addEventListener('click', () => { cfg.recipe = list[+b.dataset.i]; lpOpen.recipePick = false; sound.pop(); renderLogistics(); }));
@@ -8048,7 +8169,7 @@ function renderRecipePick(body, inv) {
 // The request table: everything the network has or can make, to order.
 function renderOrders(body) {
   const { x, y, z } = lpOpen, q = lpOpen.search.toLowerCase();
-  $('lp-title').textContent = 'Request Table';
+  $('lp-title').textContent = T`Request Table`;
   const all = logistics.orderable(x, y, z).filter((e) => !q || itemName(e.id).toLowerCase().includes(q)).sort((a, b) => itemName(a.id).localeCompare(itemName(b.id)));
   const st = stations.get(x, y, z, 'reqtable'), waiting = st.inputs.filter(Boolean).reduce((a, s) => a + s.count, 0);
   let html = `<div class="lp-list">${all.map((e) => `<button class="lp-row${lpOpen.pick === e.id ? ' on' : ''}" data-id="${e.id}">${lpIcon(e.id)}<span><b>${escapeHtml(itemName(e.id))}</b><small>${e.count ? e.count + ' in store' : ''}${e.count && e.craft ? ' · ' : ''}${e.craft ? '✦ can be made' : ''}</small></span></button>`).join('') || '<p class="hint">Nothing on offer: put provider pipes on chests, or crafting pipes on crafters.</p>'}</div>`;
@@ -8084,12 +8205,12 @@ function placeOrder() {
 function useOrderer(target) {
   if (target?.id === LP_TABLE) {
     ordererLink = `${target.x},${target.y},${target.z}`;
-    toast('The remote orderer is linked to this request table', 2000); sound.ding?.(0.6);
+    toast(T`The remote orderer is linked to this request table`, 2000); sound.ding?.(0.6);
     return;
   }
-  if (!ordererLink) { toast('Tap a request table with it first to link it', 2000); return; }
+  if (!ordererLink) { toast(T`Tap a request table with it first to link it`, 2000); return; }
   const [x, y, z] = ordererLink.split(',').map(Number);
-  if (!world.chunkAt(x, z, y) || world.get(x, y, z) !== LP_TABLE) { toast('Its request table is too far away (or gone)', 2000); return; }
+  if (!world.chunkAt(x, z, y) || world.get(x, y, z) !== LP_TABLE) { toast(T`Its request table is too far away (or gone)`, 2000); return; }
   openLogistics(x, y, z, 'order');
 }
 $('lp-close').addEventListener('click', closeLogistics);
@@ -8129,7 +8250,7 @@ function loadDocs(list) {
   for (const e of Array.isArray(list) ? list : []) { const c = Array.isArray(e) ? cleanDoc(e[1]) : null; if (c) docs.set(hashDoc(c), c); }
 }
 const saveDocs = () => [...docs].filter(([h]) => !LORE_KEYS.has(h));
-const myName = () => ((net.live ? net.name : settings.mpName) || 'A traveller').slice(0, 20);
+const myName = () => ((net.live ? net.name : settings.mpName) || T`A traveller`).slice(0, 20);
 function docTitle(s) { const d = s?.doc && docGet(s.doc); return d ? `"${d.t || 'Untitled'}"${d.a ? ` by ${d.a}` : ''}` : ''; }
 
 // What a lectern or music box holds: { id, doc } or null.
@@ -8188,7 +8309,7 @@ function renderBook() {
   const edit = v.mode === 'edit', d = edit ? null : docGet(v.h);
   const pages = edit ? v.draft.p : d?.p ?? [];
   v.page = Math.max(0, Math.min(v.page, Math.max(0, pages.length - 1)));
-  $('book-head').textContent = edit ? 'Book and Quill' : d ? d.t || 'Untitled' : 'A book';
+  $('book-head').textContent = edit ? T`Book and Quill` : d ? d.t || T`Untitled` : T`A book`;
   $('book-title').classList.toggle('hidden', !edit);
   $('book-page').classList.toggle('hidden', !edit);
   $('book-read').classList.toggle('hidden', edit);
@@ -8198,12 +8319,12 @@ function renderBook() {
   if (edit) {
     $('book-title').value = v.draft.t;
     $('book-page').value = pages[v.page] ?? '';
-    $('book-by').textContent = `Written by ${myName()}. Give it a title and sign it when you're done: then it can't be changed.`;
+    $('book-by').textContent = T`Written by ${myName()}. Give it a title and sign it when you're done: then it can't be changed.`;
   } else {
-    $('book-by').textContent = d ? `by ${d.a || 'someone unknown'}` : '';
-    $('book-read').textContent = d ? pages[v.page] ?? '' : 'Fetching the book…';
+    $('book-by').textContent = d ? T`by ${d.a || T`someone unknown`}` : '';
+    $('book-read').textContent = d ? pages[v.page] ?? '' : T`Fetching the book…`;
   }
-  $('book-num').textContent = pages.length ? `Page ${v.page + 1} of ${pages.length}` : '';
+  $('book-num').textContent = pages.length ? T`Page ${v.page + 1} of ${pages.length}` : '';
   $('book-prev').disabled = v.page <= 0;
   $('book-next').disabled = v.page >= pages.length - 1;
 }
@@ -8218,18 +8339,18 @@ function signBook() {
   if (!v || v.mode !== 'edit') return;
   saveBookPage();
   const title = v.draft.t.trim();
-  if (!title) { toast('Give the book a title first', 1800); $('book-title').focus(); return; }
+  if (!title) { toast(T`Give the book a title first`, 1800); $('book-title').focus(); return; }
   const pages = [...v.draft.p];
   while (pages.length > 1 && !pages[pages.length - 1].trim()) pages.pop();
   const h = docPut({ k: 'b', t: title, a: myName(), p: pages });
   const i = inventory.slots.indexOf(v.stack);
-  if (!h || i < 0) { toast('The book has to be in your inventory to sign it', 2000); return; }
+  if (!h || i < 0) { toast(T`The book has to be in your inventory to sign it`, 2000); return; }
   packs.delete(v.stack.pack);
   inventory.slots[i] = { id: WRITTEN_BOOK, count: 1, doc: h };
   inventory.onChange();
   sound.pop();
   achieve('author');
-  toast(escapeHtml(`You sign "${title}"`), 2000);
+  toast(escapeHtml(T`You sign "${title}"`), 2000);
   closeBook();
 }
 function takeLecternBook() {
@@ -8258,7 +8379,7 @@ $('book-title').addEventListener('input', saveBookPage);
 function useLectern(x, y, z, id, held) {
   const f = BLOCKS[id].facing;
   if (id >= LECTERN + 4) { const s = holderOf(x, y, z); if (s) openBookRead(s.doc, [x, y, z]); return; }
-  if (held?.id !== WRITTEN_BOOK || !held.doc) { toast('Tap the lectern with a written book to set it there for anyone to read', 2500); return; }
+  if (held?.id !== WRITTEN_BOOK || !held.doc) { toast(T`Tap the lectern with a written book to set it there for anyone to read`, 2500); return; }
   setHolder(x, y, z, held);
   inventory.consumeHeld();
   world.setBlock(x, y, z, LECTERN + 4 + f);
@@ -8266,15 +8387,15 @@ function useLectern(x, y, z, id, held) {
 }
 function usePress(held) {
   const book = held?.id === WRITTEN_BOOK, roll = held?.id === MUSIC_ROLL;
-  if (!(book || roll) || !held.doc) { toast('Tap the press holding a written book (with a blank book and ink) or a music roll (with a blank roll and ink) to print a copy', 3500); return; }
+  if (!(book || roll) || !held.doc) { toast(T`Tap the press holding a written book (with a blank book and ink) or a music roll (with a blank roll and ink) to print a copy`, 3500); return; }
   const blank = book ? BOOK : BLANK_ROLL;
   if (!creative) {
-    if (inventory.count(blank) < 1 || inventory.count(INK) < 1) { toast(`To print a copy you need a ${book ? 'blank book' : 'blank music roll'} and ink`, 2500); return; }
+    if (inventory.count(blank) < 1 || inventory.count(INK) < 1) { toast(T`To print a copy you need a ${book ? T`blank book` : T`blank music roll`} and ink`, 2500); return; }
     inventory.remove(blank, 1); inventory.remove(INK, 1);
   }
   inventory.addItem({ id: held.id, count: 1, doc: held.doc });
   sound.place('metal');
-  toast(escapeHtml(`Printed a copy of ${docTitle(held) || 'it'}`), 2000);
+  toast(escapeHtml(T`Printed a copy of ${docTitle(held) || 'it'}`), 2000);
 }
 function useMusicBox(x, y, z, id, held) {
   const s = holderOf(x, y, z);
@@ -8286,12 +8407,12 @@ function useMusicBox(x, y, z, id, held) {
     sound.click();
     return;
   }
-  if (held?.id !== MUSIC_ROLL || !held.doc) { toast('Tap the music box with a music roll and it plays the tune over and over', 2500); return; }
+  if (held?.id !== MUSIC_ROLL || !held.doc) { toast(T`Tap the music box with a music roll and it plays the tune over and over`, 2500); return; }
   setHolder(x, y, z, held);
   inventory.consumeHeld();
   world.setBlock(x, y, z, MUSIC_BOX + 1);
   sound.click();
-  toast(escapeHtml(`The music box plays ${docTitle(held) || 'its tune'}`), 2000);
+  toast(escapeHtml(T`The music box plays ${docTitle(held) || 'its tune'}`), 2000);
 }
 // Every music box with a roll in earshot plays it (each game plays its own; they keep fairly close in step).
 const BOX_REACH = 28;
@@ -8331,9 +8452,9 @@ const hearPan = (x, z) => {
 // a music roll in your hand: use it to hear the tune (and again to stop it)
 let rollPreview = null;
 function previewRoll(held) {
-  if (rollPreview) { rollPreview = null; toast('Stopped', 900); return; }
+  if (rollPreview) { rollPreview = null; toast(T`Stopped`, 900); return; }
   const d = docGet(held.doc);
-  if (!d) { toast('Fetching the tune…', 1200); return; }
+  if (!d) { toast(T`Fetching the tune…`, 1200); return; }
   rollPreview = new RollPlayer(d, false);
   toast(escapeHtml(`♪ ${d.t || 'Untitled'}${d.a ? ` by ${d.a}` : ''} (${INSTRUMENT_NAMES[d.i]})`), 2500);
 }
@@ -8439,10 +8560,10 @@ function renderPlay() {
   if (!playing) return;
   const rec = playing.rec, hasRoll = creative || inventory.count(BLANK_ROLL) > 0;
   const b = $('play-rec');
-  b.textContent = rec ? '■ Stop' : '● Record';
+  b.textContent = rec ? T`■ Stop` : T`● Record`;
   b.disabled = !rec && !hasRoll;
-  b.title = hasRoll ? '' : 'Carry a blank music roll to record';
-  $('play-status').textContent = rec ? (rec.notes.length ? `Recording: ${rec.notes.length} note${rec.notes.length === 1 ? '' : 's'}` : 'Recording: play to start') : hasRoll ? '' : 'Carry a blank music roll to record';
+  b.title = hasRoll ? '' : T`Carry a blank music roll to record`;
+  $('play-status').textContent = rec ? (rec.notes.length ? T`Recording: ${rec.notes.length} note${rec.notes.length === 1 ? '' : 's'}` : T`Recording: play to start`) : hasRoll ? '' : T`Carry a blank music roll to record`;
 }
 function playKey(deg) {
   if (!playing) return;
@@ -8457,7 +8578,7 @@ function playKey(deg) {
     const now = performance.now();
     if (rec.start === null) rec.start = now;
     const t = Math.round((now - rec.start) / 10);
-    if (t > MAX_TIME || rec.notes.length >= MAX_NOTES) { stopRecording(); toast('That\'s as long as a roll can hold', 2000); return; }
+    if (t > MAX_TIME || rec.notes.length >= MAX_NOTES) { stopRecording(); toast(T`That's as long as a roll can hold`, 2000); return; }
     rec.notes.push([t, n]);
     renderPlay();
   }
@@ -8474,13 +8595,13 @@ function stopRecording() {
 function keepRecording() {
   const rec = playing?.rec;
   if (!rec?.notes.length) return;
-  if (!creative && inventory.count(BLANK_ROLL) < 1) { toast('You need a blank music roll to keep it', 2000); return; }
+  if (!creative && inventory.count(BLANK_ROLL) < 1) { toast(T`You need a blank music roll to keep it`, 2000); return; }
   const h = docPut({ k: 'r', t: $('play-title').value.trim() || 'Untitled', a: myName(), i: playing.inst, n: rec.notes });
   if (!h) return;
   if (!creative) inventory.remove(BLANK_ROLL, 1);
   inventory.addItem({ id: MUSIC_ROLL, count: 1, doc: h });
   achieve('composer');
-  toast(escapeHtml(`Your tune is on a music roll: "${docs.get(h).t}"`), 2200);
+  toast(escapeHtml(T`Your tune is on a music roll: "${docs.get(h).t}"`), 2200);
   playing.rec = null;
   $('play-save').classList.add('hidden');
   renderPlay();
@@ -8545,8 +8666,8 @@ function placeBanner(held) {
     id = FLAG + facingToward(x, z);
   } else if (ny === 1 && BLOCKS[tid].solid) id = BANNER_STAND + facingToward(x, z);
   else if (ny === 0 && BLOCKS[tid].solid) id = BANNER_WALL + FACING_DIRS.findIndex(([dx, dz]) => dx === nx && dz === nz);
-  else { toast('Set a banner on the ground, on the side of a block, or on top of a flagpole', 2500); return; }
-  if (!world.inBounds(x, y, z) || world.get(x, y, z) !== AIR || player.overlapsBlock(x, y, z)) { toast('There\'s no room for it there', 1500); return; }
+  else { toast(T`Set a banner on the ground, on the side of a block, or on top of a flagpole`, 2500); return; }
+  if (!world.inBounds(x, y, z) || world.get(x, y, z) !== AIR || player.overlapsBlock(x, y, z)) { toast(T`There's no room for it there`, 1500); return; }
   world.setBlock(x, y, z, id);
   frames.set(x, y, z, 'B' + pat);
   inventory.consumeHeld();
@@ -8575,8 +8696,9 @@ function namedBanners() {
 // ---- the loom ----
 let loomStack = null, loomColour = 2;
 function openLoom(held) {
-  if (held?.id !== BANNER) { toast('Tap the loom holding a banner to work on it', 2000); return; }
+  if (held?.id !== BANNER) { openClothesLoom(held); return; } // (F7) without a banner: clothes
   loomStack = held;
+  $('loom-banner').classList.remove('hidden'); $('loom-clothes').classList.add('hidden');
   paused = true; controls.reset(); document.exitPointerLock?.();
   $('loom').classList.remove('hidden');
   $('loom-name').value = parsePat(bannerPat(held)).name;
@@ -8584,26 +8706,27 @@ function openLoom(held) {
 }
 function closeLoom() {
   if (!loomStack) return;
-  loomStack = null;
+  loomStack = null; loomCloth = null;
   $('loom').classList.add('hidden');
   $('loom-name').blur();
   paused = false;
 }
 const loomHas = (c) => creative || inventory.count(DYE + c) > 0;
 function loomSet(pat) {
-  if (!loomStack || inventory.slots.indexOf(loomStack) < 0) { closeLoom(); return; }
+  if (!loomStack || loomStack === LOOM_CLOTHES || inventory.slots.indexOf(loomStack) < 0) { closeLoom(); return; }
   if (pat === '0') delete loomStack.pat; else loomStack.pat = pat;
   inventory.onChange();
   renderLoom();
 }
 function loomSpend(c) {
-  if (!loomHas(c)) { toast(`You need ${COLOUR_NAMES[c].toLowerCase()} dye for that`, 1800); return false; }
+  if (!loomHas(c)) { toast(T`You need ${COLOUR_NAMES[c].toLowerCase()} dye for that`, 1800); return false; }
   if (!creative) inventory.remove(DYE + c, 1);
   sound.place('wool');
   return true;
 }
 function renderLoom() {
   if (!loomStack) return;
+  if (loomStack === LOOM_CLOTHES) { renderClothesLoom(); return; }
   const pat = bannerPat(loomStack), { base, layers, name } = parsePat(pat), rgb = COLORS.map((k) => k.rgb);
   const pv = $('loom-preview'), g = pv.getContext('2d');
   g.clearRect(0, 0, pv.width, pv.height);
@@ -8614,7 +8737,7 @@ function renderLoom() {
     const b = document.createElement('button');
     b.className = 'loom-swatch' + (i === loomColour ? ' on' : '') + (loomHas(i) ? '' : ' none');
     b.style.background = `rgb(${c.rgb.join(',')})`;
-    b.title = b.ariaLabel = `${c.name}${loomHas(i) ? '' : ' (no dye)'}`;
+    b.title = b.ariaLabel = `${c.name}${loomHas(i) ? '' : T` (no dye)`}`;
     b.addEventListener('click', () => { loomColour = i; renderLoom(); });
     sw.append(b);
   });
@@ -8631,10 +8754,10 @@ function renderLoom() {
     box.append(b);
   }
   const have = creative ? 'creative: no dye needed' : `${inventory.count(DYE + loomColour)} ${COLOUR_NAMES[loomColour].toLowerCase()} dye`;
-  $('loom-cost').textContent = `(${layers.length} of ${MAX_LAYERS}; one dye each: ${have})`;
+  $('loom-cost').textContent = T`(${layers.length} of ${MAX_LAYERS}; one dye each: ${have})`;
   $('loom-undo').disabled = !layers.length;
   $('loom-base').disabled = !loomHas(loomColour) || base === loomColour;
-  $('loom-base').textContent = `Dye it ${COLOUR_NAMES[loomColour].toLowerCase()}`;
+  $('loom-base').textContent = T`Dye it ${COLOUR_NAMES[loomColour].toLowerCase()}`;
   $('loom-about').textContent = describePat(pat, COLOUR_NAMES);
   // copy another banner's design onto this one
   const copy = $('loom-copy');
@@ -8646,7 +8769,7 @@ function renderLoom() {
     const b = document.createElement('button');
     b.className = 'btn small loom-copy';
     const img = document.createElement('img'); img.src = bannerIcon(s.pat); img.alt = '';
-    b.append(img, document.createTextNode(` Copy ${describePat(s.pat, COLOUR_NAMES)}`));
+    b.append(img, document.createTextNode(T` Copy ${describePat(s.pat, COLOUR_NAMES)}`));
     b.addEventListener('click', () => { loomSet(s.pat); $('loom-name').value = parsePat(s.pat).name; sound.place('wool'); });
     copy.append(b);
   }
@@ -8677,7 +8800,7 @@ const gateName = (v) => v.split('|')[1] ?? '';
 function placeGate() {
   if (!target) return;
   const x = target.x + target.nx, y = target.y + target.ny, z = target.z + target.nz;
-  if (!world.inBounds(x, y, z) || world.get(x, y, z) !== AIR || player.overlapsBlock(x, y, z)) { toast('There\'s no room for it there', 1500); return; }
+  if (!world.inBounds(x, y, z) || world.get(x, y, z) !== AIR || player.overlapsBlock(x, y, z)) { toast(T`There's no room for it there`, 1500); return; }
   world.setBlock(x, y, z, WAYGATE);
   frames.set(x, y, z, `W${facingToward(x, z)}0`);
   inventory.consumeHeld();
@@ -8703,7 +8826,7 @@ function startOldWays() {
   if (oldWays) return;
   oldWays = { step: 0, spots: oldWaysSpots(world.generator, Math.floor(player.pos.x), Math.floor(player.pos.z)) };
   sound.pop();
-  toast('The gate is dead stone. Cut around its ring are words in an old hand: "Three shards of the first stones, brought home, will wake the way." (It\'s in your quest log, J, and on your map)', 7000);
+  toast(T`The gate is dead stone. Cut around its ring are words in an old hand: "Three shards of the first stones, brought home, will wake the way." (It's in your quest log, J, and on your map)`, 7000);
   tickOldWays();
 }
 function oldWaysShard(at) {
@@ -8711,21 +8834,21 @@ function oldWaysShard(at) {
   sound.ding(0.6);
   const n = oldWays.step;
   oldWays.step++;
-  toast(`${at} you find a waystone shard, still faintly warm (${n + 1} of 3).${oldWays.step < 3 ? ` ${oldWaysStep(oldWays)[0]}${oldWaysStep(oldWays)[1] ? ' (it\'s on your map)' : ''}.` : ' Bring them to a waygate.'}`, 5000);
+  toast(T`${at} you find a waystone shard, still faintly warm (${n + 1} of 3).${oldWays.step < 3 ? ` ${oldWaysStep(oldWays)[0]}${oldWaysStep(oldWays)[1] ? T` (it's on your map)` : ''}.` : T` Bring them to a waygate.`}`, 5000);
 }
 function tickOldWays() {
   if (!oldWays || oldWays.step > 2) return;
   const s = oldWays.spots[oldWays.step];
-  if (!s) { oldWaysShard('Half buried under the gate\'s own plinth,'); return; }
+  if (!s) { oldWaysShard(T`Half buried under the gate's own plinth,`); return; }
   if (Math.hypot(s.x + 0.5 - player.pos.x, s.z + 0.5 - player.pos.z) > 6 || Math.abs(s.y - player.pos.y) > (s.place === 'dungeon' ? 6 : 12)) return;
-  oldWaysShard(s.place === 'wreck' ? 'Wedged among the ship\'s timbers' : s.place === 'dungeon' ? 'Set into the shrine\'s old stones' : 'Among the fallen stones');
+  oldWaysShard(s.place === 'wreck' ? T`Wedged among the ship's timbers` : s.place === 'dungeon' ? T`Set into the shrine's old stones` : T`Among the fallen stones`);
 }
 function finishOldWays() {
   inventory.remove(WAYSTONE_SHARD, 3);
   oldWays.step = 4;
   sound.ding(0.9);
   achieve('oldways');
-  toast('The three shards fit together in the ring, and the carvings light up one by one. You understand them now: how a portal key is made (it\'s in your crafting list), and how to set one into a gate.', 7000);
+  toast(T`The three shards fit together in the ring, and the carvings light up one by one. You understand them now: how a portal key is made (it's in your crafting list), and how to set one into a gate.`, 7000);
   saveGame();
 }
 function oldWaysCard(el) {
@@ -8734,11 +8857,11 @@ function oldWaysCard(el) {
   const c = document.createElement('div');
   c.className = 'qs-card';
   c.innerHTML = '<div class="qs-head"><span class="qicon">◎</span><b></b></div><div class="qs-from"></div><div class="qs-prog"></div><div class="qs-way"></div>';
-  c.querySelector('b').textContent = `The Old Ways (step ${oldWays.step + 1} of 4)`;
-  c.querySelector('.qs-from').textContent = 'Carved around a waygate · reward: the portal key, and gates that work';
-  c.querySelector('.qs-prog').textContent = what + (oldWays.step === 3 ? ` (you have ${inventory.count(WAYSTONE_SHARD)})` : '');
+  c.querySelector('b').textContent = T`The Old Ways (step ${oldWays.step + 1} of 4)`;
+  c.querySelector('.qs-from').textContent = T`Carved around a waygate · reward: the portal key, and gates that work`;
+  c.querySelector('.qs-prog').textContent = what + (oldWays.step === 3 ? T` (you have ${inventory.count(WAYSTONE_SHARD)})` : '');
   const d = at ? Math.hypot(at[0] - player.pos.x, at[1] - player.pos.z) : 0;
-  c.querySelector('.qs-way').textContent = !at ? '' : d < 24 ? 'It\'s right here' : `${Math.round(d)} blocks ${wayTo(player.pos.x, player.pos.z, at[0], at[1])}`;
+  c.querySelector('.qs-way').textContent = !at ? '' : d < 24 ? T`It's right here` : T`${Math.round(d)} blocks ${wayTo(player.pos.x, player.pos.z, at[0], at[1])}`;
   el.appendChild(c);
 }
 // Tapping a gate: start or finish the quest, attune it with a key, or (attuned, and knowing how) open the list of
@@ -8750,19 +8873,19 @@ function useGate(x, y, z, held) {
   if (!knowsOldWays()) {
     if (oldWays?.step === 3) {
       if (inventory.count(WAYSTONE_SHARD) >= 3) finishOldWays();
-      else toast(`The ring wants three waystone shards: you have ${inventory.count(WAYSTONE_SHARD)}`, 2500);
-    } else if (oldWays) toast(`The gate is cold. ${oldWaysStep(oldWays)[0]}`, 3000);
+      else toast(T`The ring wants three waystone shards: you have ${inventory.count(WAYSTONE_SHARD)}`, 2500);
+    } else if (oldWays) toast(T`The gate is cold. ${oldWaysStep(oldWays)[0]}`, 3000);
     else startOldWays();
     return;
   }
   if (v[2] === '0') {
-    if (held?.id !== PORTAL_KEY) { toast('The ring is empty: set a portal key into it to attune it', 2500); return; }
+    if (held?.id !== PORTAL_KEY) { toast(T`The ring is empty: set a portal key into it to attune it`, 2500); return; }
     inventory.consumeHeld();
     let n = gateList().length + 1;
     while (gateList().some((g) => g.name === `Waygate ${n}`)) n++;
     frames.set(x, y, z, `W${v[1]}1|Waygate ${n}`);
     sound.ding(0.8);
-    toast('The key sinks into the stone, and the ring fills with a slow violet light', 3000);
+    toast(T`The key sinks into the stone, and the ring fills with a slow violet light`, 3000);
   }
   openGatePanel(x, y, z);
 }
@@ -8770,7 +8893,7 @@ function openGatePanel(x, y, z) {
   gateAt = { x, y, z };
   const v = gateOf(x, y, z);
   $('gate-name').value = gateName(v);
-  $('gates-head').textContent = isThreshold(v) ? 'Threshold' : 'Waygate';
+  $('gates-head').textContent = isThreshold(v) ? T`Threshold` : T`Waygate`;
   renderGatePanel();
   $('gates').classList.remove('hidden');
   paused = true; controls.reset(); document.exitPointerLock?.();
@@ -8795,25 +8918,25 @@ function renderGatePanel() {
     const row = document.createElement('div');
     row.className = 'gate-row threshold';
     row.innerHTML = '<span class="gate-ring">◎</span><b></b><small></small>';
-    row.querySelector('b').textContent = hush ? 'The world' : 'The Hush';
-    row.querySelector('small').textContent = hush ? (isLandingGate(gateAt) ? 'back the way you came' : 'the threshold nearest the world below') : 'through the other door';
+    row.querySelector('b').textContent = hush ? T`The world` : T`The Hush`;
+    row.querySelector('small').textContent = hush ? (isLandingGate(gateAt) ? T`back the way you came` : T`the threshold nearest the world below`) : T`through the other door`;
     const b = document.createElement('button');
-    b.className = 'btn small'; b.textContent = 'Step through';
+    b.className = 'btn small'; b.textContent = T`Step through`;
     b.addEventListener('click', () => crossThreshold());
     row.appendChild(b);
     list.appendChild(row);
   }
   const here = gateAt, others = gateList().filter((g) => !(g.x === here.x && g.y === here.y && g.z === here.z) && inHush(g.x) === inHush(here.x)) // ((R1) gates in the same realm)
     .map((g) => ({ ...g, d: Math.hypot(g.x - here.x, g.z - here.z) })).sort((a, b) => a.d - b.d);
-  if (!others.length && !isThreshold(v)) { list.innerHTML = '<p class="hint">No other gate is attuned yet. Build another waygate somewhere else and set a key into it.</p>'; return; }
+  if (!others.length && !isThreshold(v)) { list.innerHTML = T`<p class="hint">No other gate is attuned yet. Build another waygate somewhere else and set a key into it.</p>`; return; }
   for (const g of others) {
     const row = document.createElement('div');
     row.className = 'gate-row';
     row.innerHTML = '<span class="gate-ring">◎</span><b></b><small></small>';
     row.querySelector('b').textContent = g.name;
-    row.querySelector('small').textContent = `${Math.round(g.d)} blocks ${wayTo(here.x, here.z, g.x, g.z)}`;
+    row.querySelector('small').textContent = T`${Math.round(g.d)} blocks ${wayTo(here.x, here.z, g.x, g.z)}`;
     const b = document.createElement('button');
-    b.className = 'btn small'; b.textContent = 'Step through';
+    b.className = 'btn small'; b.textContent = T`Step through`;
     b.addEventListener('click', () => travelGate(g));
     row.appendChild(b);
     list.appendChild(row);
@@ -8838,7 +8961,7 @@ async function travelGate(g) {
   await new Promise((r) => setTimeout(r, 500));
   $('sleep').classList.remove('show', 'gate-flash');
   achieve('waygate');
-  toast(`You step out at ${g.name}`, 2000);
+  toast(T`You step out at ${g.name}`, 2000);
 }
 function tickGateArrive(dt) {
   const a = gateArrive;
@@ -8848,7 +8971,7 @@ function tickGateArrive(dt) {
   const gy = groundAt(a.x + 2, a.z) ?? a.y;
   player.spawn(a.x + 2.5, gy + 1.02, a.z + 0.5);
   player.vel.set(0, 0, 0); fallTop = null;
-  toast('The far gate is gone, or blocked: you\'re set down beside where it was', 3000);
+  toast(T`The far gate is gone, or blocked: you're set down beside where it was`, 3000);
 }
 $('btn-close-gates').addEventListener('click', closeGatePanel);
 $('gates').addEventListener('click', (e) => { if (e.target.id === 'gates') closeGatePanel(); });
@@ -8928,7 +9051,7 @@ function throwSpear(power) {
   swingArm();
   const item = { ...s, count: 1 };
   if (!creative && settings.wear && !(hasEnch(s, 'sturdy') && Math.random() < 0.5)) item.wear = (item.wear ?? 0) + 1;
-  if (item.wear >= maxWear(item.id)) { toast(`Your ${itemName(s.id).toLowerCase()} broke as you threw it!`, 1800); item.broken = true; }
+  if (item.wear >= maxWear(item.id)) { toast(T`Your ${itemName(s.id).toLowerCase()} broke as you threw it!`, 1800); item.broken = true; }
   if (!creative) { inventory.slots[inventory.selected] = null; inventory.refill(s.id); inventory.onChange(); }
   if (item.broken) { sound.breakBlock('stone'); return; }
   arrows.throwSpear(player.eye, player.lookDir(), power, item, item.id === IRON_SPEAR);
@@ -8944,12 +9067,12 @@ function dropSpear(a) {
 // Winding takes an arrow (a silver one first); the crossbow stays loaded (even put away) until you shoot.
 function loadCrossbow(s) {
   const silver = inventory.count(SILVER_ARROW) > 0;
-  if (!silver && inventory.count(ARROW) <= 0) { toast('You need arrows'); return; }
+  if (!silver && inventory.count(ARROW) <= 0) { toast(T`You need arrows`); return; }
   if (!(Math.random() < skillPerk('ranged', 'saveArrow'))) inventory.remove(silver ? SILVER_ARROW : ARROW, 1); // (Fletcher)
   s.loaded = silver ? 2 : 1;
   inventory.onChange();
   sound.click();
-  toast(silver ? 'Loaded with a silver arrow' : 'Loaded', 800);
+  toast(silver ? T`Loaded with a silver arrow` : T`Loaded`, 800);
 }
 function fireCrossbow() {
   const s = inventory.held();
@@ -9008,7 +9131,7 @@ function tickGuidebook() {
     for (const g of ch.goals) if (!guideDone.has(g.id) && goalMet(g)) { guideDone.add(g.id); fresh = g; }
   });
   if (fresh) {
-    toast(`📖 ${fresh.name}: done! ${fresh.reward ? 'Claim your reward in the guidebook' : ''}`, 2600);
+    toast(T`📖 ${fresh.name}: done! ${fresh.reward ? T`Claim your reward in the guidebook` : ''}`, 2600);
     sound.ding?.(0.8);
     if (!$('guidebook').classList.contains('hidden')) renderGuidebook();
   }
@@ -9017,7 +9140,7 @@ function tickGuidebook() {
 const unclaimed = () => GOALS.filter((g) => g.reward && guideDone.has(g.id) && !guideClaimed.has(g.id));
 function claimGoal(g) {
   if (!guideDone.has(g.id) || guideClaimed.has(g.id) || !g.reward) return;
-  if (inventory.room(g.reward[0]) < g.reward[1]) { toast('Make room in your backpack first', 1500); return; }
+  if (inventory.room(g.reward[0]) < g.reward[1]) { toast(T`Make room in your backpack first`, 1500); return; }
   guideClaimed.add(g.id);
   inventory.add(g.reward[0], g.reward[1]);
   sound.pop();
@@ -9052,7 +9175,7 @@ function train(id, xp) {
   for (const lv of reached) {
     const p = k.perks.find((x) => x.lv === lv);
     const el = $('ach-toast');
-    el.innerHTML = `<span class="icon">${k.icon}</span><span><small>${k.name} level ${lv}</small><b>${p ? `${p.name}: ${p.text}` : `+${pct(k.every.per)} ${k.every.text}`}</b></span>`;
+    el.innerHTML = T`<span class="icon">${k.icon}</span><span><small>${k.name} level ${lv}</small><b>${p ? `${p.name}: ${p.text}` : `+${pct(k.every.per)} ${k.every.text}`}</b></span>`;
     el.classList.add('show');
     clearTimeout(achToastTimer);
     achToastTimer = setTimeout(() => el.classList.remove('show'), 3500);
@@ -9116,7 +9239,7 @@ function craftedSkill(r) {
     if (!plain.length) return;
     const [id] = plain[Math.floor(Math.random() * plain.length)];
     inventory.add(id, 1);
-    toast(`Thrifty: you kept a ${itemName(id).toLowerCase()}`, 1200);
+    toast(T`Thrifty: you kept a ${itemName(id).toLowerCase()}`, 1200);
   }
 }
 // A hit on a creature, up close or with an arrow.
@@ -9143,15 +9266,15 @@ stations.made = (kind, x, y, z) => {
 };
 function renderSkills() {
   const total = SKILLS.reduce((t, k) => t + skills[k.id].level, 0);
-  $('sk-total').textContent = `Total level ${total} · hunger drains ${Math.round(skillHunger * 100)}% slower`;
+  $('sk-total').textContent = T`Total level ${total} · hunger drains ${Math.round(skillHunger * 100)}% slower`;
   $('sk-list').innerHTML = SKILLS.map((k) => {
     const st = skills[k.id], max = st.level >= MAX_LEVEL, frac = max ? 1 : st.xp / xpToNext(st.level);
     const now = perk(k.id, k.every.key, st.level);
     const perks = k.perks.map((p) => `<li class="${st.level >= p.lv ? 'got' : ''}"><span class="lv">${p.lv}</span><b>${p.name}</b>: ${p.text}</li>`).join('');
-    return `<div class="sk"><div class="sk-head"><span class="sk-icon">${k.icon}</span><b>${k.name}</b><span class="sk-lv">Level ${st.level}${max ? ' (max)' : ''}</span></div>` +
+    return `<div class="sk"><div class="sk-head"><span class="sk-icon">${k.icon}</span><b>${k.name}</b><span class="sk-lv">${T`Level ${st.level}`}${max ? T` (max)` : ''}</span></div>` +
       `<div class="sk-bar"><i style="width:${(frac * 100).toFixed(1)}%"></i></div>` +
-      `<div class="sk-xp">${max ? 'Mastered' : `${Math.floor(st.xp)} / ${xpToNext(st.level)} to level ${st.level + 1}`}</div>` +
-      `<div class="sk-how">${k.how} Every level: +${pct(k.every.per)} ${k.every.text}${now ? ` (now +${pct(now)})` : ''}.</div>` +
+      `<div class="sk-xp">${max ? T`Mastered` : T`${Math.floor(st.xp)} / ${xpToNext(st.level)} to level ${st.level + 1}`}</div>` +
+      `<div class="sk-how">${k.how} ${T`Every level: +${pct(k.every.per)} ${k.every.text}`}${now ? T` (now +${pct(now)})` : ''}.</div>` +
       `<ul class="sk-perks">${perks}</ul></div>`;
   }).join('');
 }
@@ -9182,7 +9305,7 @@ function closeGuidebook() { $('guidebook').classList.add('hidden'); paused = fal
 const gbIcon = (id) => (id && icons[id] ? `<img class="icon" src="${icons[id]}" alt="">` : '<span class="icon"></span>');
 function renderGuidebook() {
   const total = GOALS.length, nDone = GOALS.filter((g) => guideDone.has(g.id)).length;
-  $('gb-progress').textContent = `${nDone} of ${total} goals`;
+  $('gb-progress').textContent = T`${nDone} of ${total} goals`;
   const chs = $('gb-chapters');
   chs.innerHTML = '';
   GUIDE.forEach((ch, i) => {
@@ -9191,25 +9314,25 @@ function renderGuidebook() {
     b.className = `gb-ch${i === gbChapter ? ' on' : ''}${open ? '' : ' locked'}`;
     const claim = ch.goals.some((g) => g.reward && guideDone.has(g.id) && !guideClaimed.has(g.id));
     b.innerHTML = `${open ? '' : '🔒 '}${ch.name}${claim ? '<span class="dot"></span>' : ''}<span class="n">${done}/${ch.goals.length}</span>`;
-    b.title = open ? '' : `Opens when half of "${GUIDE[ch.after].name}" is done`;
+    b.title = open ? '' : T`Opens when half of "${GUIDE[ch.after].name}" is done`;
     if (open) b.addEventListener('click', () => { gbChapter = i; renderGuidebook(); });
     chs.appendChild(b);
   });
   const ch = GUIDE[gbChapter], list = $('gb-goals');
   list.innerHTML = '';
-  if (!chapterOpen(gbChapter, guideDone)) { list.innerHTML = `<p class="hint">Do half of "${GUIDE[ch.after].name}" to open this chapter.</p>`; return; }
+  if (!chapterOpen(gbChapter, guideDone)) { list.innerHTML = T`<p class="hint">Do half of "${GUIDE[ch.after].name}" to open this chapter.</p>`; return; }
   for (const g of ch.goals) {
     const done = guideDone.has(g.id), claimed = guideClaimed.has(g.id);
     const row = document.createElement('div');
     row.className = `gb-goal${done ? ' done' : ''}${done && g.reward && !claimed ? ' unclaimed' : ''}`;
     const item = goalItem(g), r = item && !g.check.ach && RECIPES.find((x) => x.out[0] === item);
-    const made = r && !done ? `<div class="made">Made from: ${r.in.map(([id, n]) => `${n > 1 ? n + ' × ' : ''}${gbIcon(id).replace('class="icon"', '')}${escapeHtml(itemName(id))}`).join(', ')}${r.table ? ' (at a table)' : ''}</div>` : '';
-    const reward = g.reward ? `<div class="reward">Reward: ${gbIcon(g.reward[0]).replace('class="icon"', '')}${g.reward[1] > 1 ? g.reward[1] + ' × ' : ''}${escapeHtml(itemName(g.reward[0]))}</div>` : '';
+    const made = r && !done ? T`<div class="made">Made from: ${r.in.map(([id, n]) => `${n > 1 ? n + ' × ' : ''}${gbIcon(id).replace('class="icon"', '')}${escapeHtml(itemName(id))}`).join(', ')}${r.table ? T` (at a table)` : ''}</div>` : '';
+    const reward = g.reward ? T`<div class="reward">Reward: ${gbIcon(g.reward[0]).replace('class="icon"', '')}${g.reward[1] > 1 ? g.reward[1] + ' × ' : ''}${escapeHtml(itemName(g.reward[0]))}</div>` : '';
     row.innerHTML = `${gbIcon(item)}<div class="txt"><b>${escapeHtml(g.name)} ${done ? '<span class="tick">✓</span>' : ''}</b><div class="hint">${escapeHtml(g.hint)}</div>${made}${reward}</div>`;
     if (done && g.reward && !claimed) {
       const btn = document.createElement('button');
       btn.className = 'btn';
-      btn.textContent = 'Claim';
+      btn.textContent = T`Claim`;
       btn.addEventListener('click', () => claimGoal(g));
       row.appendChild(btn);
     }
@@ -9231,14 +9354,14 @@ const worldMap = new WorldMap($('worldmap'), $('bigmap'), minimap, {
   gates: () => gateList().filter((g) => inHush(g.x) === !!worldMap.hush),
   home: () => worldMap.hush ? HUSH_LANDING : bedSpawn ?? (world.spawnCache ??= world.generator.findSpawn()),
   toggleMark(x, z, near) {
-    if (near) { waypoints = waypoints.filter((w) => w !== near); toast(`Removed ${near.name}`, 1200); sound.click(); return; }
-    if (waypoints.length >= 12) { toast('You can have 12 waypoints at most: tap one to remove it'); return; }
+    if (near) { waypoints = waypoints.filter((w) => w !== near); toast(T`Removed ${near.name}`, 1200); sound.click(); return; }
+    if (waypoints.length >= 12) { toast(T`You can have 12 waypoints at most: tap one to remove it`); return; }
     let n = 1;
     while (waypoints.some((w) => w.name === `Mark ${n}`)) n++;
     let y = world.generator.height(x, z);
     if (world.chunkAt(x, z)) for (y = H - 1; y > 0 && world.get(x, y, z) === AIR; y--);
     waypoints.push({ x, y, z, name: `Mark ${n}` });
-    toast(`Added Mark ${n}`, 1200);
+    toast(T`Added Mark ${n}`, 1200);
     sound.click();
     achieve('map');
   },
@@ -9254,7 +9377,7 @@ function hushPlaces() {
   const out = [];
   for (let k = 0; k < 5; k++) {
     const s = spireAt(k), lit = !!vigil?.lit[k];
-    out.push({ kind: lit ? 'spirelit' : 'spire', x: s.x, z: s.z, name: lit ? 'Lit spire' : 'Shard spire' });
+    out.push({ kind: lit ? 'spirelit' : 'spire', x: s.x, z: s.z, name: lit ? T`Lit spire` : T`Shard spire` });
   }
   return out;
 }
@@ -9281,7 +9404,7 @@ function renderKeys(waiting = null) {
     row.innerHTML = `<span>${name}</span>`;
     const btn = document.createElement('button');
     btn.className = 'btn' + (waiting === action ? ' waiting' : '');
-    btn.textContent = waiting === action ? 'Press a key…' : keyLabel(controls.binds[action]);
+    btn.textContent = waiting === action ? T`Press a key…` : keyLabel(controls.binds[action]);
     btn.addEventListener('click', () => {
       renderKeys(action);
       controls.capture = (code) => {
@@ -9323,7 +9446,7 @@ function renderWorlds() {
     const sum = n === settings.slot && worldReady ? { day, creative, seed: world.seed, achievements: achieved.size, stakes, over: worldOver } : slotSummary(n);
     const card = document.createElement('div');
     card.className = 'slot-card' + (n === settings.slot ? ' current' : '');
-    card.innerHTML = `<h3>World ${n + 1}${n === settings.slot ? ' (playing)' : ''}</h3><div class="about">${sum ? `Day ${sum.day} · ${sum.creative ? 'Creative' : sum.stakes === 'hardcore' ? (sum.over ? 'Hardcore (over)' : 'Hardcore') : 'Survival'} · ${sum.achievements}/${ACHIEVEMENTS.length} achievements · seed ${sum.seed}` : 'Empty'}</div><div class="row"></div>`;
+    card.innerHTML = T`<h3>World ${n + 1}${n === settings.slot ? T` (playing)` : ''}</h3><div class="about">${sum ? T`Day ${sum.day} · ${sum.creative ? T`Creative` : sum.stakes === 'hardcore' ? (sum.over ? T`Hardcore (over)` : T`Hardcore`) : T`Survival`} · ${sum.achievements}/${ACHIEVEMENTS.length} achievements · seed ${sum.seed}` : T`Empty`}</div><div class="row"></div>`;
     const row = card.querySelector('.row');
     const add = (label, fn, danger) => {
       const b = document.createElement('button');
@@ -9332,13 +9455,13 @@ function renderWorlds() {
       b.addEventListener('click', fn);
       row.appendChild(b);
     };
-    if (sum && n !== settings.slot) add('Play', () => switchSlot(n, loadSave(saveKeyOf(n))));
-    add('New survival', () => newWorldIn(n, false, sum));
-    add('New creative', () => newWorldIn(n, true, sum));
-    add('New hardcore', () => newWorldIn(n, false, sum, true));
-    if (sum) add('Export', () => exportSlot(n));
-    add('Import', () => { importTarget = n; $('import-file').value = ''; $('import-file').click(); });
-    if (sum && n !== settings.slot) add('Delete', () => deleteSlot(n), true);
+    if (sum && n !== settings.slot) add(T`Play`, () => switchSlot(n, loadSave(saveKeyOf(n))));
+    add(T`New survival`, () => newWorldIn(n, false, sum));
+    add(T`New creative`, () => newWorldIn(n, true, sum));
+    add(T`New hardcore`, () => newWorldIn(n, false, sum, true));
+    if (sum) add(T`Export`, () => exportSlot(n));
+    add(T`Import`, () => { importTarget = n; $('import-file').value = ''; $('import-file').click(); });
+    if (sum && n !== settings.slot) add(T`Delete`, () => deleteSlot(n), true);
     box.appendChild(card);
   }
 }
@@ -9355,12 +9478,12 @@ async function switchSlot(n, save, opts) {
   await startWorld(save, opts);
 }
 function newWorldIn(n, asCreative, sum, hardcore = false) {
-  if (sum && !confirm(`Start a new ${asCreative ? 'creative' : hardcore ? 'hardcore' : 'survival'} world in World ${n + 1}? The world there now will be lost.`)) return;
+  if (sum && !confirm(T`Start a new ${asCreative ? 'creative' : hardcore ? 'hardcore' : 'survival'} world in World ${n + 1}? The world there now will be lost.`)) return;
   try { localStorage.removeItem(saveKeyOf(n)); } catch { /* storage unavailable */ }
   switchSlot(n, null, { creative: asCreative, hardcore });
 }
 async function deleteSlot(n) {
-  if (!confirm(`Delete World ${n + 1}? This can't be undone (unless you've exported it).`)) return;
+  if (!confirm(T`Delete World ${n + 1}? This can't be undone (unless you've exported it).`)) return;
   try { localStorage.removeItem(saveKeyOf(n)); } catch { /* storage unavailable */ }
   await store.clear(n);
   renderWorlds();
@@ -9381,7 +9504,7 @@ const fromB64 = (str) => {
 async function exportSlot(n) {
   if (n === settings.slot) { saveGame(); await world.saveChunks(); }
   const save = loadSave(saveKeyOf(n));
-  if (!save) { toast('Nothing to export'); return; }
+  if (!save) { toast(T`Nothing to export`); return; }
   const chunks = (await store.dump(n)).map(([k, d]) => [k, toB64(d)]);
   const file = { minicraft: 'world', version: GAME_VERSION, save, chunks };
   const url = URL.createObjectURL(new Blob([JSON.stringify(file)], { type: 'application/json' }));
@@ -9392,7 +9515,7 @@ async function exportSlot(n) {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 5000);
-  toast(`Exported World ${n + 1} (${chunks.length} changed chunk${chunks.length === 1 ? '' : 's'})`, 2500);
+  toast(T`Exported World ${n + 1} (${chunks.length} changed chunk${chunks.length === 1 ? '' : 's'})`, 2500);
 }
 let importTarget = 0;
 $('import-file').addEventListener('change', async (e) => {
@@ -9400,21 +9523,21 @@ $('import-file').addEventListener('change', async (e) => {
   if (!f) return;
   let file;
   try { file = JSON.parse(await f.text()); } catch { file = null; }
-  if (file?.minicraft !== 'world' || !file.save || !Number.isFinite(file.save.seed) || !Array.isArray(file.chunks)) { toast('That isn\'t a Minicraft world file', 2500); return; }
+  if (file?.minicraft !== 'world' || !file.save || !Number.isFinite(file.save.seed) || !Array.isArray(file.chunks)) { toast(T`That isn't a Minicraft world file`, 2500); return; }
   const n = importTarget;
-  if (slotSummary(n) && !confirm(`Replace World ${n + 1} with the imported world?`)) return;
+  if (slotSummary(n) && !confirm(T`Replace World ${n + 1} with the imported world?`)) return;
   let chunks;
   try {
     chunks = file.chunks.filter(([k, d]) => Number.isFinite(k) && typeof d === 'string').map(([k, d]) => [k, fromB64(d)]).filter(([, d]) => d.length === CHUNK_VOLUME || d.length === OLD_CHUNK_VOLUME).map(([k, d]) => [k, toBlocks(d)]);
-  } catch { toast('That world file is damaged', 2500); return; }
+  } catch { toast(T`That world file is damaged`, 2500); return; }
   if (n === settings.slot) { worldReady = false; await world?.saveChunks(); }
   await store.clear(n);
   const was = store.slot;
   store.setSlot(n);
   await store.saveMany(chunks);
   store.setSlot(was);
-  if (!writeSave(file.save, n)) { toast('Could not save the imported world (storage full?)', 3000); return; }
-  toast(`Imported into World ${n + 1}`, 2000);
+  if (!writeSave(file.save, n)) { toast(T`Could not save the imported world (storage full?)`, 3000); return; }
+  toast(T`Imported into World ${n + 1}`, 2000);
   await switchSlot(n, file.save);
 });
 
@@ -9455,11 +9578,11 @@ let waypoints = []; // [{ x, y, z, name }]
 function toggleWaypoint(x, y, z, id) {
   if (isBed(id)) { const d = BLOCKS[id]; if (d.foot) [x, y, z] = bedPartner(x, y, z); }
   const i = waypoints.findIndex((w) => w.x === x && w.y === y && w.z === z);
-  if (i >= 0) { const [w] = waypoints.splice(i, 1); toast(`Took ${w.name} off the map`, 1500); sound.click(); return; }
-  if (waypoints.length >= 12) { toast('The map has room for 12 marks: take one off first'); return; }
+  if (i >= 0) { const [w] = waypoints.splice(i, 1); toast(T`Took ${w.name} off the map`, 1500); sound.click(); return; }
+  if (waypoints.length >= 12) { toast(T`The map has room for 12 marks: take one off first`); return; }
   const name = isSign(id) ? (signs.get(x, y, z).split('\n')[0].trim() || 'Sign') : 'Bed';
   waypoints.push({ x, y, z, name: name.slice(0, 16) });
-  toast(`Marked ${name} on the map`, 1500);
+  toast(T`Marked ${name} on the map`, 1500);
   sound.pop();
 }
 const dropWaypoint = (x, y, z) => { waypoints = waypoints.filter((w) => !(w.x === x && w.y === y && w.z === z)); };
@@ -9468,7 +9591,7 @@ const dropWaypoint = (x, y, z) => { waypoints = waypoints.filter((w) => !(w.x ==
 // Carrying an explorer's map, the ruins, wrecks, lighthouses, volcanoes, lairs and villages you come near are
 // marked on the world map.
 let places = []; // [{ kind, x, z, name }]
-const PLACE_NAMES = { ruin: 'Ruin', wreck: 'Shipwreck', lighthouse: 'Lighthouse', volcano: 'Volcano', village: 'Village', temple: 'Sunken Temple', island: 'Sky Island', lair: 'Lair', belfry: 'The Drowned Belfry', eyrie: 'The Squall\'s Eyrie' };
+const PLACE_NAMES = { ruin: T`Ruin`, wreck: T`Shipwreck`, lighthouse: T`Lighthouse`, volcano: T`Volcano`, village: T`Village`, temple: T`Sunken Temple`, island: T`Sky Island`, lair: T`Lair`, belfry: T`The Drowned Belfry`, eyrie: T`The Squall's Eyrie` };
 let exploreTimer = 0;
 function tickExplore(dt) {
   if ((exploreTimer -= dt) > 0) return;
@@ -9478,7 +9601,7 @@ function tickExplore(dt) {
   const mark = (kind, x, z, name, said = name) => {
     if (Math.hypot(x - p.x, z - p.z) > 48 || places.some((q) => q.kind === kind && Math.abs(q.x - x) < 8 && Math.abs(q.z - z) < 8)) return;
     places.push({ kind, x: Math.round(x), z: Math.round(z), name: name ?? PLACE_NAMES[kind] });
-    toast(`Explorer's map: marked ${said ?? `a ${PLACE_NAMES[kind].toLowerCase()}`}`, 2000);
+    toast(T`Explorer's map: marked ${said ?? `a ${PLACE_NAMES[kind].toLowerCase()}`}`, 2000);
     sound.pop();
   };
   for (let cz = pcz - 3; cz <= pcz + 3; cz++) for (let cx = pcx - 3; cx <= pcx + 3; cx++) {
@@ -9522,21 +9645,21 @@ function questProgress(q) {
 }
 function questWay(q) {
   const t = questTarget(q);
-  if (!t) return q.kind === 'hunt' ? 'They come out at night' + (q.mob === 'spider' ? ', in caves' : '') : '';
+  if (!t) return q.kind === 'hunt' ? T`They come out at night` + (q.mob === 'spider' ? ', in caves' : '') : '';
   const dx = t[0] - player.pos.x, dz = t[1] - player.pos.z, d = Math.hypot(dx, dz);
   return d < 24 ? `${t[2]} is right here` : `${t[2]}: ${Math.round(d)} blocks ${POINT_NAMES[pointOf(dx, dz)]}`;
 }
 const questReward = (q) => `${q.coins} coins${q.book ? ' and a skill book' : ''}`;
 function acceptQuest(q, v) {
-  if (quests.length >= MAX_QUESTS) { toast(`You've taken on ${MAX_QUESTS} jobs already: finish one first (or give one up in your quest log, J)`, 3000); return false; }
-  if (q.kind === 'deliver' && inventory.room(PARCEL) < 1) { toast('You have no room for the parcel', 2000); return false; }
+  if (quests.length >= MAX_QUESTS) { toast(T`You've taken on ${MAX_QUESTS} jobs already: finish one first (or give one up in your quest log, J)`, 3000); return false; }
+  if (q.kind === 'deliver' && inventory.room(PARCEL) < 1) { toast(T`You have no room for the parcel`, 2000); return false; }
   const g = villageEntry(v);
   (g.qTaken ??= []).push(q.id);
   if (g.qTaken.length > 12) g.qTaken.splice(0, g.qTaken.length - 12);
   quests.push({ ...q, got: 0, found: false, day });
   if (q.kind === 'deliver') inventory.add(PARCEL, 1);
   sound.pop();
-  toast(`Quest taken: ${q.text}. ${questWay(quests.at(-1))} (it's in your quest log, J, and on your map)`, 4000);
+  toast(T`Quest taken: ${q.text}. ${questWay(quests.at(-1))} (it's in your quest log, J, and on your map)`, 4000);
   return true;
 }
 function finishQuest(q, here) {
@@ -9553,11 +9676,11 @@ function finishQuest(q, here) {
   if (home) addRep(home, 6);
   if (q.kind === 'deliver') addRep(here, 3);
   if (q.bounty) {
-    toast(q.kind === 'escort' ? `The wagoner pays your bounty for guarding the road: ${questReward(q)}` : `The innkeeper pays out the bounty: ${questReward(q)}`, 3600);
+    toast(q.kind === 'escort' ? T`The wagoner pays your bounty for guarding the road: ${questReward(q)}` : T`The innkeeper pays out the bounty: ${questReward(q)}`, 3600);
     achieve('bounty');
-  } else toast(q.kind === 'deliver' ? `The people of ${here.name} thank you for bringing it all the way from ${q.home.name}: ${questReward(q)}`
-    : q.kind === 'fetch' ? `"My ${q.who}'s ${itemName(q.item).toLowerCase()}! I never thought I'd see it again." ${questReward(q)}`
-    : `${here.name} thanks you: ${questReward(q)}`, 3600);
+  } else toast(q.kind === 'deliver' ? T`The people of ${here.name} thank you for bringing it all the way from ${q.home.name}: ${questReward(q)}`
+    : q.kind === 'fetch' ? T`"My ${q.who}'s ${itemName(q.item).toLowerCase()}! I never thought I'd see it again." ${questReward(q)}`
+    : T`${here.name} thanks you: ${questReward(q)}`, 3600);
   achieve('quest');
   if (questsDone >= 10) achieve('quests10');
 }
@@ -9581,7 +9704,7 @@ function renderQuestRows(list, m) {
     const here = q.kind === 'deliver' ? q.to.key === key : q.home.key === key;
     if (!here || q.bounty) continue; // (bounties are claimed at the tavern)
     const ok = questReady(q);
-    row(QUEST_ICON[q.kind], `${q.text} <small>📜 ${ok ? `done! ${questReward(q)}` : questProgress(q)}</small>`, 'Hand in', ok, () => finishQuest(q, v));
+    row(QUEST_ICON[q.kind], `${q.text} <small>📜 ${ok ? `done! ${questReward(q)}` : questProgress(q)}</small>`, T`Hand in`, ok, () => finishQuest(q, v));
   }
   for (const q of villageQuests(v)) {
     if (quests.some((a) => a.id === q.id)) continue;
@@ -9593,7 +9716,7 @@ function questKill(m) {
   for (const q of quests) {
     if (q.kind !== 'hunt' || q.mob !== m.kind || q.got >= q.n) continue;
     q.got++;
-    toast(q.got >= q.n ? `That's ${q.n} ${HUNT_KINDS[q.mob][1]}: go back to ${q.home.name} for your reward` : `${q.got} / ${q.n} ${HUNT_KINDS[q.mob][1]} for ${q.home.name}`, 2200);
+    toast(q.got >= q.n ? T`That's ${q.n} ${HUNT_KINDS[q.mob][1]}: go back to ${q.home.name} for your reward` : T`${q.got} / ${q.n} ${HUNT_KINDS[q.mob][1]} for ${q.home.name}`, 2200);
     return;
   }
 }
@@ -9609,17 +9732,17 @@ function tickQuests(dt) {
     if (!world.chunkAt(s.x, s.z) || world.get(s.x, s.y, s.z) !== (q.kind === 'lair' ? LAIRS[s.kind].shrine + 3 : SPENT_SHRINE)) continue;
     q.got = 1;
     sound.ding(0.6);
-    toast(`The shrine in ${s.name} has gone quiet: claim your bounty at the tavern in ${q.home.name}`, 3500);
+    toast(T`The shrine in ${s.name} has gone quiet: claim your bounty at the tavern in ${q.home.name}`, 3500);
   }
   for (const q of quests) {
     if (q.kind !== 'fetch' || q.found) continue;
     const s = q.spot;
     if (Math.hypot(s.x + 0.5 - player.pos.x, s.z + 0.5 - player.pos.z) > 5 || Math.abs(s.y - player.pos.y) > 10) continue;
-    if (inventory.room(q.item) < 1) { toast('Something glints in the rubble here, but you have no room to pick it up', 2000); continue; }
+    if (inventory.room(q.item) < 1) { toast(T`Something glints in the rubble here, but you have no room to pick it up`, 2000); continue; }
     inventory.add(q.item, 1);
     q.found = true;
     sound.pop();
-    toast(`You find the ${itemName(q.item).toLowerCase()} ${s.place === 'wreck' ? 'among the ship\'s timbers' : 'among the fallen stones'}! Take it back to ${q.home.name}`, 3500);
+    toast(T`You find the ${itemName(q.item).toLowerCase()} ${s.place === 'wreck' ? T`among the ship's timbers` : T`among the fallen stones`}! Take it back to ${q.home.name}`, 3500);
   }
 }
 // (village polish 2) An innkeeper's tale: the journal is found when you get to the ruin or wreck, and the lair's
@@ -9633,13 +9756,13 @@ function tickTale() {
     const L = tale.lair;
     if (!places.some((q) => q.kind === 'lair' && Math.abs(q.x - L.x) < 8 && Math.abs(q.z - L.z) < 8)) places.push({ kind: 'lair', x: L.x, z: L.z, name: LAIR_NAMES[L.kind] });
     sound.pop();
-    toast(`You find a battered journal ${s.place === 'wreck' ? 'among the ship\'s timbers' : 'among the fallen stones'}: ${tale.teller}'s ${tale.who}'s. Its last pages are a map to ${tale.lairName} (it's on your world map)`, 5000);
+    toast(T`You find a battered journal ${s.place === 'wreck' ? T`among the ship's timbers` : T`among the fallen stones`}: ${tale.teller}'s ${tale.who}'s. Its last pages are a map to ${tale.lairName} (it's on your world map)`, 5000);
   } else if (tale.step === 1) {
     const L = tale.lair;
     if (!world.chunkAt(L.x, L.z) || world.get(L.x, L.y, L.z) !== LAIRS[L.kind].shrine + 3) return;
     tale.step = 2;
     sound.ding(0.6);
-    toast(`${tale.guard} guards ${tale.lairName} no more. Go back to ${tale.home.name} and tell ${tale.teller}`, 4500);
+    toast(T`${tale.guard} guards ${tale.lairName} no more. Go back to ${tale.home.name} and tell ${tale.teller}`, 4500);
   }
 }
 function startTale(t) {
@@ -9663,20 +9786,20 @@ function finishTale(v) {
 function renderQuestLog() {
   const el = $('qs-list');
   el.innerHTML = '';
-  $('qs-count').textContent = `${quests.length} / ${MAX_QUESTS} · ${questsDone} done`;
+  $('qs-count').textContent = T`${quests.length} / ${MAX_QUESTS} · ${questsDone} done`;
   if (tale) {
     const [what, [x, z]] = taleStep(tale), d = Math.hypot(x - player.pos.x, z - player.pos.z);
     const c = document.createElement('div');
     c.className = 'qs-card';
     c.innerHTML = '<div class="qs-head"><span class="qicon">📖</span><b></b></div><div class="qs-from"></div><div class="qs-prog"></div><div class="qs-way"></div>';
-    c.querySelector('b').textContent = `${tale.teller}'s tale (step ${tale.step + 1} of 3)`;
-    c.querySelector('.qs-from').textContent = `Told at ${tale.home.name} · reward: ${tale.coins} coins and two skill books`;
+    c.querySelector('b').textContent = T`${tale.teller}'s tale (step ${tale.step + 1} of 3)`;
+    c.querySelector('.qs-from').textContent = T`Told at ${tale.home.name} · reward: ${tale.coins} coins and two skill books`;
     c.querySelector('.qs-prog').textContent = what;
-    c.querySelector('.qs-way').textContent = d < 24 ? 'It\'s right here' : `${Math.round(d)} blocks ${wayTo(player.pos.x, player.pos.z, x, z)}`;
+    c.querySelector('.qs-way').textContent = d < 24 ? T`It's right here` : T`${Math.round(d)} blocks ${wayTo(player.pos.x, player.pos.z, x, z)}`;
     const b = document.createElement('button');
-    b.className = 'btn small'; b.textContent = 'Give up';
+    b.className = 'btn small'; b.textContent = T`Give up`;
     b.addEventListener('click', () => {
-      if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'Really give up?'; return; }
+      if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = T`Really give up?`; return; }
       tale = null;
       renderQuestLog();
     });
@@ -9686,19 +9809,19 @@ function renderQuestLog() {
   finaleCard(el);
   oldWaysCard(el);
   vigilCard(el);
-  if (!quests.length && !el.children.length) el.innerHTML = `<p class="qs-none">No quests yet. Every village has two jobs going, new every ${QUEST_DAYS} days: ask any of its villagers (they're at the bottom of the trade panel).</p>`;
+  if (!quests.length && !el.children.length) el.innerHTML = T`<p class="qs-none">No quests yet. Every village has two jobs going, new every ${QUEST_DAYS} days: ask any of its villagers (they're at the bottom of the trade panel).</p>`;
   for (const q of quests) {
     const c = document.createElement('div');
     c.className = 'qs-card';
     c.innerHTML = `<div class="qs-head"><span class="qicon">${QUEST_ICON[q.kind]}</span><b></b></div><div class="qs-from"></div><div class="qs-prog"></div><div class="qs-way"></div>`;
     c.querySelector('b').textContent = q.text;
-    c.querySelector('.qs-from').textContent = `For ${q.home.name} · reward: ${questReward(q)}`;
-    c.querySelector('.qs-prog').textContent = questReady(q) ? `Ready to hand in at ${q.kind === 'deliver' ? q.to.name : q.home.name}` : questProgress(q);
+    c.querySelector('.qs-from').textContent = T`For ${q.home.name} · reward: ${questReward(q)}`;
+    c.querySelector('.qs-prog').textContent = questReady(q) ? T`Ready to hand in at ${q.kind === 'deliver' ? q.to.name : q.home.name}` : questProgress(q);
     c.querySelector('.qs-way').textContent = questWay(q);
     const b = document.createElement('button');
-    b.className = 'btn small'; b.textContent = 'Give up';
+    b.className = 'btn small'; b.textContent = T`Give up`;
     b.addEventListener('click', () => {
-      if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'Really give up?'; return; }
+      if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = T`Really give up?`; return; }
       if (q.kind === 'deliver' && inventory.count(PARCEL)) inventory.remove(PARCEL, 1);
       quests.splice(quests.indexOf(q), 1);
       renderQuestLog();
@@ -9709,7 +9832,7 @@ function renderQuestLog() {
   // (v50 later 4) what you've heard in the taverns, newest first
   if (rumours.length) {
     const h = document.createElement('h3');
-    h.className = 'qs-rumours'; h.textContent = '🍺 Heard in the taverns';
+    h.className = 'qs-rumours'; h.textContent = T`🍺 Heard in the taverns`;
     el.appendChild(h);
   }
   for (const r of [...rumours].reverse()) {
@@ -9717,8 +9840,8 @@ function renderQuestLog() {
     c.className = 'qs-card rumour';
     c.innerHTML = '<div class="qs-head"></div><div class="qs-from"></div><div class="qs-way"></div>';
     c.querySelector('.qs-head').textContent = `"${r.text}."`;
-    c.querySelector('.qs-from').textContent = `At ${r.from}, day ${r.day}`;
-    if (r.x !== undefined) { const d = Math.hypot(r.x - player.pos.x, r.z - player.pos.z); c.querySelector('.qs-way').textContent = `${Math.round(d)} blocks ${wayTo(player.pos.x, player.pos.z, r.x, r.z)} of you`; }
+    c.querySelector('.qs-from').textContent = T`At ${r.from}, day ${r.day}`;
+    if (r.x !== undefined) { const d = Math.hypot(r.x - player.pos.x, r.z - player.pos.z); c.querySelector('.qs-way').textContent = T`${Math.round(d)} blocks ${wayTo(player.pos.x, player.pos.z, r.x, r.z)} of you`; }
     el.appendChild(c);
   }
 }
@@ -9739,14 +9862,14 @@ function readTreasureMap(s) {
   let t = s.pack > 0 && packs.get(s.pack)?.treasure !== undefined ? treasures.find((tr) => tr.id === packs.get(s.pack).treasure) : null;
   if (!t) {
     t = treasureSpot(player.pos.x, player.pos.z);
-    if (!t) { toast('The map is too faded to read', 1800); return; }
+    if (!t) { toast(T`The map is too faded to read`, 1800); return; }
     treasures.push(t);
     s.pack = newPack({ treasure: t.id });
     inventory.onChange();
   }
-  if (t.found) { toast('This treasure has been found', 1800); return; }
+  if (t.found) { toast(T`This treasure has been found`, 1800); return; }
   const dx = t.x + 0.5 - player.pos.x, dz = t.z + 0.5 - player.pos.z, d = Math.hypot(dx, dz);
-  toast(d < 3 ? 'X marks the spot: dig here!' : `X marks the spot: ${Math.round(d)} blocks ${pointName(dx, dz)} (it's on your world map)`, 3000);
+  toast(d < 3 ? T`X marks the spot: dig here!` : T`X marks the spot: ${Math.round(d)} blocks ${pointName(dx, dz)} (it's on your world map)`, 3000);
   sound.click();
 }
 let treasureTimer = 0;
@@ -9888,7 +10011,7 @@ function tickPets(dt) {
         const [id, a, b] = CAT_GIFTS[Math.floor(Math.random() * CAT_GIFTS.length)];
         loose.spawn({ id, count: a + Math.floor(Math.random() * (b - a + 1)) }, { x: cat.pos.x, y: cat.pos.y + 0.4, z: cat.pos.z }, { x: 0, y: 2, z: 0 }, 0.5);
         sound.mob('cat', 0.8);
-        toast(`Your cat has left you a present: ${itemName(id)}`, 2500);
+        toast(T`Your cat has left you a present: ${itemName(id)}`, 2500);
       }
     }
   }
@@ -9909,7 +10032,7 @@ const HERDABLE = new Set(['duck', 'buffalo', 'alpaca', 'yak', 'pig', 'chicken'])
 const TRACK_RANGE = [0, 100, 250, 600];
 let wolfAt = null; // the wolf whose panel is open
 const cleanWolfName = (t) => String(t).replace(/[\u0000-\u001f\u007f|<>]/g, '').trim().slice(0, 16);
-const wolfLabel = (m) => m.petName ?? 'Your wolf';
+const wolfLabel = (m) => m.petName ?? T`Your wolf`;
 const myWolves = () => mobs.mobs.filter((m) => m.kind === 'wolf' && m.tame && !m.puppet && !m.dying);
 function trainWolf(m, skill, xp) {
   m.train ??= { guard: 0, herd: 0, track: 0 };
@@ -9918,7 +10041,7 @@ function trainWolf(m, skill, xp) {
   const now = wolfLevel(m.train[skill]);
   if (now > was) {
     sound.ding(0.4);
-    toast(`${wolfLabel(m)} gets better at ${WOLF_SKILLS.find(([k]) => k === skill)[1].toLowerCase()}ing: ${'★'.repeat(now)}${'☆'.repeat(3 - now)}`, 2400);
+    toast(T`${wolfLabel(m)} gets better at ${WOLF_SKILLS.find(([k]) => k === skill)[1].toLowerCase()}ing: ${'★'.repeat(now)}${'☆'.repeat(3 - now)}`, 2400);
     if (now >= 3) achieve('packleader');
   }
   if (wolfAt === m) renderWolfPanel();
@@ -9945,17 +10068,17 @@ function trackTargets(m) {
 
 function startHerd(m) {
   const lv = wolfLevel(m.train?.herd);
-  if (!lv) { toast(`${wolfLabel(m)} doesn't know how to herd yet: teach it with a treat`, 2000); return; }
+  if (!lv) { toast(T`${wolfLabel(m)} doesn't know how to herd yet: teach it with a treat`, 2000); return; }
   endWolfJob(m); m.sitting = false; m.post = null;
   m.job = { kind: 'herd', t: 90, max: 3 * lv + 1, done: 0, animal: null, at: 0, herded: new Set(), bark: 0 };
   sound.mob('wolf', 0.8);
-  toast(`${wolfLabel(m)} runs off to round up the animals`, 1800);
+  toast(T`${wolfLabel(m)} runs off to round up the animals`, 1800);
 }
 function startTrack(m, t) {
   endWolfJob(m); m.sitting = false; m.post = null;
   m.job = { kind: 'track', x: t.x, z: t.z, name: t.name, t: 900, bark: 0 };
   sound.mob('wolf', 0.8);
-  toast(`${wolfLabel(m)} sniffs the ground, and sets off ${wayTo(player.pos.x, player.pos.z, t.x, t.z)}: follow it to ${t.name}`, 2600);
+  toast(T`${wolfLabel(m)} sniffs the ground, and sets off ${wayTo(player.pos.x, player.pos.z, t.x, t.z)}: follow it to ${t.name}`, 2600);
 }
 function tickWolves(dt) {
   for (const m of mobs.mobs) {
@@ -9969,7 +10092,7 @@ function tickWolves(dt) {
 function tickHerd(m, j, dt) {
   const lv = wolfLevel(m.train?.herd), range = 12 + 8 * lv;
   const done = () => {
-    toast(j.done ? `${wolfLabel(m)} has brought in ${j.done} animal${j.done > 1 ? 's' : ''}` : `${wolfLabel(m)} found nothing to round up`, 2200);
+    toast(j.done ? T`${wolfLabel(m)} has brought in ${j.done} animal${j.done > 1 ? 's' : ''}` : T`${wolfLabel(m)} found nothing to round up`, 2200);
     sound.mob('wolf', 0.6); endWolfJob(m);
   };
   if (j.t <= 0 || j.done >= j.max) { done(); return; }
@@ -10001,11 +10124,11 @@ function tickTrack(m, j) {
   const toT = Math.hypot(j.x - m.pos.x, j.z - m.pos.z), dp = Math.hypot(player.pos.x - m.pos.x, player.pos.z - m.pos.z);
   if (toT < 4 || Math.hypot(j.x - player.pos.x, j.z - player.pos.z) < 6) {
     sound.howl();
-    toast(`${wolfLabel(m)} has tracked down ${j.name}!`, 2600);
+    toast(T`${wolfLabel(m)} has tracked down ${j.name}!`, 2600);
     trainWolf(m, 'track', 3); achieve('scent'); endWolfJob(m);
     return;
   }
-  if (j.t <= 0) { toast(`${wolfLabel(m)} has lost the scent`, 2000); endWolfJob(m); return; }
+  if (j.t <= 0) { toast(T`${wolfLabel(m)} has lost the scent`, 2000); endWolfJob(m); return; }
   // it waits for you if you fall behind (barking now and then), and sets off again once you catch up
   if (dp > 14) m.hold = true;
   else if (m.hold && dp < 8) m.hold = false;
@@ -10020,7 +10143,7 @@ function blowWhistle() {
     if (Math.hypot(m.pos.x - player.pos.x, m.pos.z - player.pos.z) > 96) continue;
     endWolfJob(m); m.sitting = false; m.post = null; m.fetch = null; n++;
   }
-  toast(n ? (n > 1 ? `${n} wolves come running` : `${wolfLabel(myWolves().find((m) => !m.sitting && !m.job))} comes running`) : 'No wolf of yours is near enough to hear it', 1600);
+  toast(n ? (n > 1 ? T`${n} wolves come running` : T`${wolfLabel(myWolves().find((m) => !m.sitting && !m.job))} comes running`) : T`No wolf of yours is near enough to hear it`, 1600);
 }
 
 function openWolfPanel(m) {
@@ -10059,14 +10182,14 @@ function renderWolfPanel() {
     row.querySelector('.bar > div').style.width = `${next ? Math.round(((xp - prev) / (next - prev)) * 100) : 100}%`;
     const b = document.createElement('button');
     b.className = 'btn small';
-    b.textContent = 'Teach (1 treat)';
+    b.textContent = T`Teach (1 treat)`;
     b.disabled = !treats || xp >= LESSON_CAP;
-    b.title = xp >= LESSON_CAP ? 'The last star only comes from practice' : treats ? '' : 'You have no wolf treats';
+    b.title = xp >= LESSON_CAP ? T`The last star only comes from practice` : treats ? '' : T`You have no wolf treats`;
     b.addEventListener('click', () => teachWolf(m, k));
     row.appendChild(b);
     rows.appendChild(row);
   }
-  $('wolf-treats').textContent = `Treats: ${treats}${treats ? '' : ' (make them from raw fish and wheat)'}`;
+  $('wolf-treats').textContent = T`Treats: ${treats}${treats ? '' : T` (make them from raw fish and wheat)`}`;
   const orders = $('wolf-orders');
   orders.innerHTML = '';
   const order = (text, fn, ok = true) => {
@@ -10076,23 +10199,23 @@ function renderWolfPanel() {
     orders.appendChild(b);
   };
   const guard = wolfLevel(m.train?.guard);
-  if (m.sitting) order('Follow me', () => { m.sitting = false; m.post = null; toast(`${wolfLabel(m)} follows you again`, 1500); });
-  else order(guard ? 'Stay and guard here' : 'Stay here', () => { endWolfJob(m); m.sitting = true; m.state = 'idle'; m.post = { x: m.pos.x, y: m.pos.y, z: m.pos.z }; toast(guard ? `${wolfLabel(m)} stays here and keeps guard` : `${wolfLabel(m)} sits and waits here`, 1500); });
-  order(m.job?.kind === 'herd' ? 'Rounding up…' : 'Round up animals', () => startHerd(m), wolfLevel(m.train?.herd) > 0 && m.job?.kind !== 'herd');
-  if (m.job) order('Stop', () => { endWolfJob(m); toast(`${wolfLabel(m)} comes back to you`, 1500); });
+  if (m.sitting) order(T`Follow me`, () => { m.sitting = false; m.post = null; toast(T`${wolfLabel(m)} follows you again`, 1500); });
+  else order(guard ? T`Stay and guard here` : T`Stay here`, () => { endWolfJob(m); m.sitting = true; m.state = 'idle'; m.post = { x: m.pos.x, y: m.pos.y, z: m.pos.z }; toast(guard ? T`${wolfLabel(m)} stays here and keeps guard` : T`${wolfLabel(m)} sits and waits here`, 1500); });
+  order(m.job?.kind === 'herd' ? T`Rounding up…` : T`Round up animals`, () => startHerd(m), wolfLevel(m.train?.herd) > 0 && m.job?.kind !== 'herd');
+  if (m.job) order('Stop', () => { endWolfJob(m); toast(T`${wolfLabel(m)} comes back to you`, 1500); });
   const list = $('wolf-track');
   list.innerHTML = '';
-  if (!wolfLevel(m.train?.track)) { list.innerHTML = '<p class="hint">Teach it to track, and it can lead you places.</p>'; return; }
+  if (!wolfLevel(m.train?.track)) { list.innerHTML = T`<p class="hint">Teach it to track, and it can lead you places.</p>`; return; }
   const ts = trackTargets(m);
-  if (!ts.length) { list.innerHTML = '<p class="hint">There\'s no scent it can follow from here.</p>'; return; }
+  if (!ts.length) { list.innerHTML = T`<p class="hint">There's no scent it can follow from here.</p>`; return; }
   for (const t of ts.slice(0, 8)) {
     const row = document.createElement('div');
     row.className = 'gate-row';
     row.innerHTML = '<span class="wolf-icon">🐾</span><b></b><small></small>';
     row.querySelector('b').textContent = t.name;
-    row.querySelector('small').textContent = `${Math.round(t.d)} blocks ${wayTo(player.pos.x, player.pos.z, t.x, t.z)}`;
+    row.querySelector('small').textContent = T`${Math.round(t.d)} blocks ${wayTo(player.pos.x, player.pos.z, t.x, t.z)}`;
     const b = document.createElement('button');
-    b.className = 'btn small'; b.textContent = 'Track';
+    b.className = 'btn small'; b.textContent = T`Track`;
     b.addEventListener('click', () => { startTrack(m, t); closeWolfPanel(); });
     row.appendChild(b);
     list.appendChild(row);
@@ -10137,7 +10260,7 @@ function growVillage(v, n = 1) {
   if (g.deals >= DEALS_PER_HOUSE * (g.built.length + 1) && g.built.length < (v.layout === 2 ? GROW_MAX[v.size] ?? 2 : 6)) {
     if (v.layout === 2) { startSite(v, g); return; }
     const h = buildVillageHouse(v);
-    if (h) { g.built.push(h); v.houses.push({ ...h }); toast(`${v.name} is doing well: the villagers have built a new house`, 3000); }
+    if (h) { g.built.push(h); v.houses.push({ ...h }); toast(T`${v.name} is doing well: the villagers have built a new house`, 3000); }
   }
 }
 // Find a level, clear patch 16-22 blocks from the well (in loaded ground) and build a house like the others.
@@ -10244,7 +10367,7 @@ function startSite(v, g) {
     if (!ok) continue;
     g.site = { b: { kind: 'house', x: p.x, y: p.y, z: p.z, face: p.face, style: houseStyle(v.size, v.biome, Math.random()), size: Math.random() < 0.5 ? 'small' : 'long', ...(p.road ? { road: p.road } : {}) }, i: 0, scaf: [] };
     withShingles(g.site.b); // (F4)
-    if (Math.hypot(p.x - player.pos.x, p.z - player.pos.z) < 96) toast(`${v.name} is doing well: the villagers have started building a new house`, 3000);
+    if (Math.hypot(p.x - player.pos.x, p.z - player.pos.z) < 96) toast(T`${v.name} is doing well: the villagers have started building a new house`, 3000);
     return;
   }
 }
@@ -10313,7 +10436,7 @@ function tickSite(v, dt) {
   v.houses.push({ ...h });
   g.site = null; v.siteAt = null;
   g.fillDay = day;
-  if (Math.hypot(b.x - player.pos.x, b.z - player.pos.z) < 96) toast(`The new house in ${v.name} is finished. It's waiting for someone to move in`, 3200);
+  if (Math.hypot(b.x - player.pos.x, b.z - player.pos.z) < 96) toast(T`The new house in ${v.name} is finished. It's waiting for someone to move in`, 3200);
 }
 // A bed a morning in a house the village has built: whoever's bed it is (see villageFolk) moves in, or is born.
 function fillBeds(v) {
@@ -10330,7 +10453,7 @@ function fillBeds(v) {
     const folk = villageFolk(v, g.grown), f = folk.filter((o) => o.house === vh).at(-1);
     if (f?.role === 'child') f.youth = CHILD_TIME; // (a newborn: the longest to grow up)
     if (Math.hypot(v.x - player.pos.x, v.z - player.pos.z) < 96 && f) {
-      toast(f.role === 'child' ? `A baby has been born in ${v.name}` : h.moved === 1 ? `A family has moved into the new house in ${v.name}` : `Someone new has come to live in ${v.name}`, 3000);
+      toast(f.role === 'child' ? T`A baby has been born in ${v.name}` : h.moved === 1 ? T`A family has moved into the new house in ${v.name}` : T`Someone new has come to live in ${v.name}`, 3000);
     }
   }
 }
@@ -10425,7 +10548,7 @@ function tickVillages(dt) {
     bellDay = day;
     const d = Math.hypot(v.x + 2 - player.pos.x, v.z - player.pos.z);
     const fest = festivalToday();
-    if (d < 64) { sound.ding(Math.max(0.15, 1 - d / 64)); setTimeout(() => sound.ding(Math.max(0.15, 1 - d / 64) * 0.8), 700); toast(fest ? `The bell rings in ${v.name}: it's the ${fest.name}! Stalls and requests pay double today, and there are fireworks after dark` : `The bell rings in ${v.name}: the villagers are up and about`, fest ? 4000 : 2600); }
+    if (d < 64) { sound.ding(Math.max(0.15, 1 - d / 64)); setTimeout(() => sound.ding(Math.max(0.15, 1 - d / 64) * 0.8), 700); toast(fest ? T`The bell rings in ${v.name}: it's the ${fest.name}! Stalls and requests pay double today, and there are fireworks after dark` : T`The bell rings in ${v.name}: the villagers are up and about`, fest ? 4000 : 2600); }
   }
   mobs.festival = !!festivalToday();
   if (v) tickFestival(v, hours, dt);
@@ -10453,9 +10576,9 @@ function readSignpost(x, z) {
   const here = world.generator.nearestVillage(x, z, 1), inHere = here && Math.hypot(here.x - x, here.z - z) < (here.radius ?? 30) + 12;
   const near = villagesAround(x, z).filter((e, i, all) => !(inHere && e.v.name === here.name) && all.findIndex((o) => o.v.name === e.v.name) === i).slice(0, 4); // (the nearest of any name)
   sound.click();
-  if (!near.length) { toast('The signpost\'s arms are blank: there are no villages within 600 blocks of here', 2600); return; }
+  if (!near.length) { toast(T`The signpost's arms are blank: there are no villages within 600 blocks of here`, 2600); return; }
   const arms = near.map((e) => `${e.v.name}, ${Math.round(e.d / 10) * 10} blocks ${wayTo(x, z, e.v.x, e.v.z)}`).join(' · ');
-  toast(`${inHere ? `${here.name} · ` : ''}Signpost: ${arms}`, 4500);
+  toast(T`${inHere ? `${here.name} · ` : ''}Signpost: ${arms}`, 4500);
 }
 // Where a village's signposts go: just off the side of each main road where it runs out (outside the gate of a
 // walled city), its arm pointing out along the road. [{ i, x, z, f }]
@@ -10760,22 +10883,22 @@ function openWagon(x, z) {
 function closeWagon() { $('wagon').classList.add('hidden'); wagonFrom = null; paused = false; }
 function renderWagon() {
   const v = wagonFrom, list = $('wagon-list');
-  $('wagon-title').textContent = `The ${v.name} wagon`;
+  $('wagon-title').textContent = T`The ${v.name} wagon`;
   list.innerHTML = '';
   const dests = visited.filter((e) => e.key !== villageKey(v)).map((e) => ({ ...e, d: Math.hypot(e.x - v.x, e.z - v.z) })).sort((a, b) => a.d - b.d);
-  $('wagon-hint').textContent = dests.length ? '"Where to? I go anywhere you\'ve been, by the roads. Time passes on the way, mind."'
-    : '"I only go to places you know. Come back once you\'ve been to another village!"';
+  $('wagon-hint').textContent = dests.length ? T`"Where to? I go anywhere you've been, by the roads. Time passes on the way, mind."`
+    : T`"I only go to places you know. Come back once you've been to another village!"`;
   for (const e of dests) {
     const guard = quests.some((q) => q.kind === 'escort' && q.to.key === e.key); // (riding guard: you go free)
     const fare = guard ? 0 : wagonFare(e.d, v), hours = wagonHours(e.d), have = inventory.count(COIN) >= fare;
     const row = document.createElement('div');
     row.className = 'recipe';
-    row.innerHTML = `<span class="ing${have ? '' : ' missing'}" title="${itemName(COIN)}"><img src="${icons[COIN]}" alt="">${fare}</span><span class="arrow">→</span>` +
+    row.innerHTML = `<span class="ing${have ? '' : T` missing`}" title="${itemName(COIN)}"><img src="${icons[COIN]}" alt="">${fare}</span><span class="arrow">→</span>` +
       `<span class="name"></span>`;
-    row.querySelector('.name').innerHTML = `<b></b> <small>${Math.round(e.d / 10) * 10} blocks ${wayTo(v.x, v.z, e.x, e.z)} · ${hours} hour${hours > 1 ? 's' : ''}${guard ? ' · riding guard 🛡' : ''}</small>`;
+    row.querySelector('.name').innerHTML = T`<b></b> <small>${Math.round(e.d / 10) * 10} blocks ${wayTo(v.x, v.z, e.x, e.z)} · ${hours} hour${hours > 1 ? 's' : ''}${guard ? T` · riding guard 🛡` : ''}</small>`;
     row.querySelector('b').textContent = e.name;
     const b = document.createElement('button');
-    b.className = 'btn'; b.textContent = 'Travel'; b.disabled = !have;
+    b.className = 'btn'; b.textContent = T`Travel`; b.disabled = !have;
     b.addEventListener('click', () => travelTo(e, fare, hours));
     row.appendChild(b);
     list.appendChild(row);
@@ -10820,7 +10943,7 @@ function halfway(from, to) {
 async function travelTo(e, fare, hours) {
   if (inventory.count(COIN) < fare) return;
   const to = villageFromKey(e.key, e.x, e.z), from = wagonFrom;
-  if (!to) { toast('The wagoner has never heard of the place', 2000); return; }
+  if (!to) { toast(T`The wagoner has never heard of the place`, 2000); return; }
   $('wagon').classList.add('hidden');
   if (ridingMob) dismount();
   if (riding) getOutOfCart();
@@ -10843,21 +10966,21 @@ async function travelTo(e, fare, hours) {
     await new Promise((res) => setTimeout(res, 900));
     $('sleep').classList.remove('show');
     wagonFrom = null; paused = false;
-    toast('The wagon lurches to a stop: there\'s something in the road ahead...', 3000);
+    toast(T`The wagon lurches to a stop: there's something in the road ahead...`, 3000);
     return;
   }
   let note = '';
   if (ev === 'wheel') {
-    if (inventory.count(PLANKS) >= 4) { inventory.remove(PLANKS, 4); note = 'A wheel cracked on the way, and you mended it with 4 of your planks.'; }
-    else if (together) note = 'A wheel cracked on the way: everyone got out to push.';
-    else { hours += 2; note = 'A wheel cracked on the way, and it took two hours to mend.'; }
+    if (inventory.count(PLANKS) >= 4) { inventory.remove(PLANKS, 4); note = T`A wheel cracked on the way, and you mended it with 4 of your planks.`; }
+    else if (together) note = T`A wheel cracked on the way: everyone got out to push.`;
+    else { hours += 2; note = T`A wheel cracked on the way, and it took two hours to mend.`; }
   } else if (ev === 'pedlar') {
     const [id, n] = PEDLAR_GIFTS[Math.floor(Math.random() * PEDLAR_GIFTS.length)];
     giveDrops([[id, n]]);
-    note = `A pedlar shared the road and gave you ${n > 1 ? `${n} × ` : ''}${itemName(id).toLowerCase()} for the company.`;
+    note = T`A pedlar shared the road and gave you ${n > 1 ? `${n} × ` : ''}${itemName(id).toLowerCase()} for the company.`;
   } else if (ev === 'passenger') {
     const r = hearRumour(to, 'a passenger on the wagon');
-    note = `A passenger said: "${r.text}."${r.kind !== 'tip' ? ' (It\'s on your map.)' : ''}`;
+    note = T`A passenger said: "${r.text}."${r.kind !== 'tip' ? ' (It\'s on your map.)' : ''}`;
   }
   await arriveBy(to, together ? 0 : hours, note);
 }
@@ -10876,7 +10999,7 @@ async function arriveBy(to, hours, note = '', fade = false) {
   wagonFrom = null; paused = false;
   addRep(to, 1);
   achieve('wagon');
-  toast(`${hours > 0 ? `After ${hours} hour${hours > 1 ? 's' : ''} on the road, the` : 'The'} wagon sets you down in ${to.name}.${note ? ` ${note}` : ''}`, note ? 6000 : 3500);
+  toast(T`${hours > 0 ? T`After ${hours} hour${hours > 1 ? 's' : ''} on the road, the` : T`The`} wagon sets you down in ${to.name}.${note ? ` ${note}` : ''}`, note ? 6000 : 3500);
   // (riding guard: the bounty's paid when you get there)
   const q = quests.find((a) => a.kind === 'escort' && a.to.key === villageKey(to));
   if (q) setTimeout(() => finishQuest(q, to), 1200);
@@ -10909,16 +11032,16 @@ function tickAmbush(dt) {
       a.mobs.push(m);
     }
     sound.boom(0.3);
-    toast('Ambush! Creatures pour out of the ditch at the wagon: fight them off!', 3500);
+    toast(T`Ambush! Creatures pour out of the ditch at the wagon: fight them off!`, 3500);
     return;
   }
-  if (Math.hypot(player.pos.x - a.x, player.pos.z - a.z) > 40) { quit('You\'ve left the wagon behind: it rolls on without you.'); return; }
+  if (Math.hypot(player.pos.x - a.x, player.pos.z - a.z) > 40) { quit(T`You've left the wagon behind: it rolls on without you.`); return; }
   if (a.mobs.some((m) => !m.dying && mobs.mobs.includes(m))) return;
   if ((a.clear += dt) < 1.5) return;
   ambush = null;
   achieve('ambush');
   giveDrops([[COIN, 3]]);
-  arriveBy(a.to, a.rest, 'You beat off the ambush on the way, and the grateful wagoner gave you 3 coins.', true);
+  arriveBy(a.to, a.rest, T`You beat off the ambush on the way, and the grateful wagoner gave you 3 coins.`, true);
 }
 $('btn-close-wagon').addEventListener('click', closeWagon);
 $('wagon').addEventListener('click', (ev) => { if (ev.target.id === 'wagon') closeWagon(); });
@@ -10930,8 +11053,8 @@ $('wagon').addEventListener('click', (ev) => { if (ev.target.id === 'wagon') clo
 // then a buried chest. What you hear goes on your world map and in your quest log (J).
 let rumours = []; // [{ text, kind, x, z, day, from }]: the last few you've heard
 const RUMOURS_A_DAY = 3, RUMOUR_RANGE = 384, RUMOURS_KEPT = 8;
-const TAVERN_ADJ = ['Sleepy', 'Merry', 'Crooked', 'Golden', 'Rusty', 'Laughing', 'Wandering', 'Thirsty', 'Lucky', 'Drowsy', 'Painted', 'Hungry', 'Silver', 'Muddy', 'Whistling', 'Patient'];
-const TAVERN_NOUN = ['Badger', 'Lantern', 'Kettle', 'Heron', 'Anvil', 'Goose', 'Barrel', 'Fox', 'Owl', 'Wheel', 'Plough', 'Otter', 'Hare', 'Bucket', 'Acorn', 'Ferret'];
+const TAVERN_ADJ = [T`Sleepy`, T`Merry`, T`Crooked`, T`Golden`, T`Rusty`, T`Laughing`, T`Wandering`, T`Thirsty`, T`Lucky`, T`Drowsy`, T`Painted`, T`Hungry`, T`Silver`, T`Muddy`, T`Whistling`, T`Patient`];
+const TAVERN_NOUN = [T`Badger`, T`Lantern`, T`Kettle`, T`Heron`, T`Anvil`, T`Goose`, T`Barrel`, T`Fox`, T`Owl`, T`Wheel`, T`Plough`, T`Otter`, T`Hare`, T`Bucket`, T`Acorn`, T`Ferret`];
 function tavernName(v) {
   let h = 2166136261;
   for (const c of `${world.generator.seed}:${villageKey(v)}:tavern`) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); }
@@ -11106,7 +11229,7 @@ function tavernRow(cost, html, label, ok, go, icon = '📖') {
   const row = document.createElement('div'), have = cost === null || inventory.count(COIN) >= cost;
   row.className = cost === null ? 'recipe special' : 'recipe';
   row.innerHTML = cost === null ? `<span class="qicon">${icon}</span><span class="name">${html}</span>`
-    : `<span class="ing${have ? '' : ' missing'}" title="${itemName(COIN)}"><img src="${icons[COIN]}" alt="">${cost}</span><span class="arrow">→</span><span class="name">${html}</span>`;
+    : `<span class="ing${have ? '' : T` missing`}" title="${itemName(COIN)}"><img src="${icons[COIN]}" alt="">${cost}</span><span class="arrow">→</span><span class="name">${html}</span>`;
   if (!label) { $('tavern-list').appendChild(row); return; }
   const b = document.createElement('button');
   b.className = 'btn'; b.textContent = label; b.disabled = !have || !ok;
@@ -11116,8 +11239,8 @@ function tavernRow(cost, html, label, ok, go, icon = '📖') {
 }
 function renderTavern() {
   const { v, g } = tavernAt;
-  $('tavern-title').textContent = g.tavern?.name ?? `The ${v.name} tavern`;
-  $('tavern-hint').textContent = tavernAt.said ?? (sky.time > 0.46 ? '"Evening! Come in out of the dark. What\'ll it be?"' : '"Welcome, traveller. Sit yourself down: what can I get you?"');
+  $('tavern-title').textContent = g.tavern?.name ?? T`The ${v.name} tavern`;
+  $('tavern-hint').textContent = tavernAt.said ?? (sky.time > 0.46 ? T`"Evening! Come in out of the dark. What'll it be?"` : T`"Welcome, traveller. Sit yourself down: what can I get you?"`);
   $('tavern-list').innerHTML = '';
   for (const [id, c0] of TAVERN_FARE) {
     const c = tradeCost(c0, v);
@@ -11129,11 +11252,11 @@ function renderTavern() {
     });
   }
   const room = tradeCost(ROOM_COINS, v);
-  tavernRow(room, `<b>A room for the night</b> <small>${canSleepNow() ? 'sleep till morning' : 'from the evening on'}</small>`, 'Rent', canSleepNow(), () => rentRoom(room));
+  tavernRow(room, T`<b>A room for the night</b> <small>${canSleepNow() ? 'sleep till morning' : 'from the evening on'}</small>`, 'Rent', canSleepNow(), () => rentRoom(room));
   companionRows(v);
   homeRow(v, g);
   const heard = g.rumourDay === day ? g.rumourN ?? 0 : 0;
-  tavernRow(ROUND_COINS, `<b>Stand a round</b> <small>${heard < RUMOURS_A_DAY ? 'and hear the talk' : 'they\'ve told you all they know today'}</small>`, 'Listen', heard < RUMOURS_A_DAY, standRound);
+  tavernRow(ROUND_COINS, T`<b>Stand a round</b> <small>${heard < RUMOURS_A_DAY ? 'and hear the talk' : 'they\'ve told you all they know today'}</small>`, 'Listen', heard < RUMOURS_A_DAY, standRound);
   // (village polish 3) the bounty board: bounties to claim here, and the ones going
   const key = villageKey(v);
   for (const q of quests) {
@@ -11143,14 +11266,14 @@ function renderTavern() {
   }
   for (const q of bountyOffers(world.generator, v, periodOf(day), visited, peacefulNow())) {
     if ((g.qTaken ?? []).includes(q.id) || quests.some((a) => a.id === q.id)) continue;
-    tavernRow(null, `<b>${q.text}</b> <small>📌 bounty: ${questReward(q)}</small>`, 'Take it', quests.length < MAX_QUESTS, () => { if (acceptQuest(q, v)) tavernAt.said = '"I\'ll pin your name to it. Good luck out there."'; renderTavern(); }, QUEST_ICON[q.kind]);
+    tavernRow(null, `<b>${q.text}</b> <small>📌 bounty: ${questReward(q)}</small>`, T`Take it`, quests.length < MAX_QUESTS, () => { if (acceptQuest(q, v)) tavernAt.said = '"I\'ll pin your name to it. Good luck out there."'; renderTavern(); }, QUEST_ICON[q.kind]);
   }
   // (village polish 2) the innkeeper's tale
   const t = taleFor(world.generator, v);
   if (tale?.home.key === key && tale.step === 2) tavernRow(null, `<b>Tell ${tale.teller} how the story ends</b> <small>${tale.coins} coins and two skill books</small>`, 'Tell', true, () => { finishTale(v); renderTavern(); });
   else if (tale?.home.key === key) tavernRow(null, `<b>${tale.teller}'s tale</b> <small>${taleStep(tale)[0]}</small>`, '', false, () => {});
   else if (t && !talesDone.includes(key)) {
-    tavernRow(null, `<b>${t.teller}, the innkeeper, has a story</b> <small>${tale ? 'finish the tale you\'re following first' : 'about a lair, and someone who never came home'}</small>`, 'Hear it', !tale, () => { startTale(t); renderTavern(); });
+    tavernRow(null, `<b>${t.teller}, the innkeeper, has a story</b> <small>${tale ? 'finish the tale you\'re following first' : 'about a lair, and someone who never came home'}</small>`, T`Hear it`, !tale, () => { startTale(t); renderTavern(); });
   }
 }
 // ---------- (gaps B) companions for hire ----------
@@ -11170,7 +11293,7 @@ function companionRows(v) {
   const key = villageKey(v), c = companion, cost = tradeCost(COMPANION_COINS, v);
   if (c && c.down !== null && c.home.key === key) {
     const ready = day > c.down;
-    tavernRow(null, `<b>${c.name} is ${ready ? 'back on their feet' : 'mending upstairs'}</b> <small>${ready ? `and ready to go, to day ${c.until}` : 'come back tomorrow'}</small>`, 'Bring along', ready, () => {
+    tavernRow(null, `<b>${c.name} is ${ready ? 'back on their feet' : 'mending upstairs'}</b> <small>${ready ? `and ready to go, to day ${c.until}` : 'come back tomorrow'}</small>`, T`Bring along`, ready, () => {
       c.down = null;
       spawnCompanion(player.pos.x + 1, player.pos.y + 0.2, player.pos.z + 1);
       tavernAt.said = `"Thanks for waiting," says ${c.name}. "Let's go."`;
@@ -11211,14 +11334,14 @@ function spawnCompanion(x, y, z, o = {}) {
 mobs.onCompanionDown = (m) => {
   if (!companion) return;
   companion.down = day;
-  toast(`${m.name} is badly hurt, and limps back to the tavern in ${companion.home.name} to mend. Call in there tomorrow to take them on again.`, 4200);
+  toast(T`${m.name} is badly hurt, and limps back to the tavern in ${companion.home.name} to mend. Call in there tomorrow to take them on again.`, 4200);
 };
 // Each morning: a companion whose days are up goes home.
 function companionMorning() {
   if (!companion || day < companion.until) return;
   const m = companionMob();
   if (m) m.dying = 0.4;
-  toast(`${companion.name} has served the days you paid for, and heads back to ${companion.home.name}. Good luck out there!`, 4000);
+  toast(T`${companion.name} has served the days you paid for, and heads back to ${companion.home.name}. Good luck out there!`, 4000);
   companion = null;
 }
 function loadCompanion(c) {
@@ -11260,14 +11383,14 @@ function homeRow(v, g) {
   const key = villageKey(v), mine = homes.find((e) => e.key === key);
   if (mine) {
     const here = bedSpawn && bedSpawn.x === mine.bed.x && bedSpawn.y === mine.bed.y && bedSpawn.z === mine.bed.z;
-    tavernRow(null, `<b>Your house in ${v.name}</b> <small>${here ? 'you wake up there' : 'sleep in its bed to wake up there again'}</small>`, '', false, () => {}, '🏡');
+    tavernRow(null, T`<b>Your house in ${v.name}</b> <small>${here ? 'you wake up there' : 'sleep in its bed to wake up there again'}</small>`, '', false, () => {}, '🏡');
     return;
   }
   const h = houseForSale(v);
   if (!h) return;
   const cost = tradeCost(HOME_COINS[h.size] ?? 50, v), friend = (g.rep ?? 0) >= HOME_REP;
   const what = h.size === 'small' ? 'a cottage' : h.size === 'tall' ? 'a tall house' : 'a long house';
-  tavernRow(cost, `<b>A house of your own</b> <small>${friend ? `${what}, bed and all` : `only for friends of ${v.name}`}</small>`, 'Buy', friend, () => buyHome(v, h, cost));
+  tavernRow(cost, T`<b>A house of your own</b> <small>${friend ? `${what}, bed and all` : `only for friends of ${v.name}`}</small>`, 'Buy', friend, () => buyHome(v, h, cost));
 }
 function buyHome(v, h, cost) {
   if (inventory.count(COIN) < cost || homes.some((e) => e.key === villageKey(v))) return;
@@ -11332,27 +11455,27 @@ function rumourPlaces(v) {
 }
 const knownPlace = (p) => places.some((q) => q.kind === p.kind && Math.abs(q.x - p.x) < 8 && Math.abs(q.z - p.z) < 8)
   || (p.kind === 'village' && visited.some((e) => e.key === p.key));
-const LAIR_NAMES = { tomb: 'Old Tomb', crypt: 'Frozen Crypt', fortress: 'Fire Fortress' };
+const LAIR_NAMES = { tomb: T`Old Tomb`, crypt: T`Frozen Crypt`, fortress: T`Fire Fortress` };
 const RUMOUR_SAYS = {
-  ruin: (w) => `A shepherd swears there's an old ruined house ${w}, with books still on the shelves`,
-  wreck: (w) => `A fisherman says a ship broke up on the rocks ${w}: her hold might be full yet`,
-  lighthouse: (w) => `On a clear night you can see a lighthouse's beam ${w}`,
-  volcano: (w) => `There's a mountain ${w} that smokes and rumbles. Keep away, they say, unless you're after obsidian`,
-  temple: (w) => `Divers talk of a temple drowned under the sea ${w}`,
-  island: (w) => `A balloonist swears there's land floating in the sky ${w}`,
-  lair: (w, p) => `Nobody goes near the ${LAIR_NAMES[p.lair].toLowerCase()} ${w}: something guards it, and what it guards is gold`,
-  village: (w, p) => `There's a place called ${p.name} ${w}. Good people, and they're always after trade`,
-  treasure: (w) => `An old sailor drank here once and talked of a chest he buried ${w}. Nobody believed him`,
+  ruin: (w) => T`A shepherd swears there's an old ruined house ${w}, with books still on the shelves`,
+  wreck: (w) => T`A fisherman says a ship broke up on the rocks ${w}: her hold might be full yet`,
+  lighthouse: (w) => T`On a clear night you can see a lighthouse's beam ${w}`,
+  volcano: (w) => T`There's a mountain ${w} that smokes and rumbles. Keep away, they say, unless you're after obsidian`,
+  temple: (w) => T`Divers talk of a temple drowned under the sea ${w}`,
+  island: (w) => T`A balloonist swears there's land floating in the sky ${w}`,
+  lair: (w, p) => T`Nobody goes near the ${LAIR_NAMES[p.lair].toLowerCase()} ${w}: something guards it, and what it guards is gold`,
+  village: (w, p) => T`There's a place called ${p.name} ${w}. Good people, and they're always after trade`,
+  treasure: (w) => T`An old sailor drank here once and talked of a chest he buried ${w}. Nobody believed him`,
 };
 const RUMOUR_TIPS = [
-  'They say wine kept down in a cellar, in the cool and the dark, comes out finer',
-  'Old Bram swears more gloomlings come out when it storms',
-  'Make friends with a village and its people give you better prices. Be its hero, better still',
-  'On the fourth day of every season there\'s a festival: stalls and requests pay double',
-  'Bees, they say, make different honey from different flowers',
-  'Ask the guards to teach you, and they\'ll show you how to fight. Not cheap, mind',
-  'A wagon waits on every village square, to take you anywhere you\'ve been before',
-  'The villagers always have a job or two going: ask any of them',
+  T`They say wine kept down in a cellar, in the cool and the dark, comes out finer`,
+  T`Old Bram swears more gloomlings come out when it storms`,
+  T`Make friends with a village and its people give you better prices. Be its hero, better still`,
+  T`On the fourth day of every season there's a festival: stalls and requests pay double`,
+  T`Bees, they say, make different honey from different flowers`,
+  T`Ask the guards to teach you, and they'll show you how to fight. Not cheap, mind`,
+  T`A wagon waits on every village square, to take you anywhere you've been before`,
+  T`The villagers always have a job or two going: ask any of them`,
 ];
 // A spot for a buried chest 120 to 280 blocks from (x0, z0), on dry land: a treasure, or null.
 function treasureSpot(x0, z0) {
@@ -11418,6 +11541,7 @@ $('tavern').addEventListener('click', (ev) => { if (ev.target.id === 'tavern') c
 // fireworks after dark.
 const REP_TIERS = [[60, 'Hero', 0.65], [30, 'Friend', 0.8], [10, 'Neighbour', 1], [0, 'Stranger', 1]];
 const repTier = (rep) => REP_TIERS.find(([n]) => rep >= n);
+const repName = (tier) => ({ Hero: T`hero`, Friend: T`friend`, Neighbour: T`neighbour`, Stranger: T`stranger` })[tier] ?? tier; // (F8: shown, in the player's language)
 function villageEntry(v) {
   villageHouses(v);
   let g = villageGrowth.get(villageKey(v));
@@ -11431,7 +11555,7 @@ function addRep(v, n) {
   g.rep = Math.min(100, g.rep + n);
   const after = repTier(g.rep);
   if (after !== before) {
-    toast(after[1] === 'Hero' ? `${v.name} calls you its hero! The villagers give you their best prices` : `The people of ${v.name} count you a ${after[1].toLowerCase()} now${after[2] < 1 ? ': they give you better prices' : ''}`, 3200);
+    toast(after[1] === 'Hero' ? T`${v.name} calls you its hero! The villagers give you their best prices` : T`The people of ${v.name} count you a ${repName(after[1])} now${after[2] < 1 ? T`: they give you better prices` : ''}`, 3200);
     if (after[1] === 'Hero') achieve('hero');
   }
 }
@@ -11439,8 +11563,8 @@ function addRep(v, n) {
 const tradeCost = (n, v) => (v ? Math.max(1, Math.round(n * repTier(repOf(v))[2])) : n);
 function tradeGreeting(v) {
   const t = v ? repTier(repOf(v))[1] : 'Stranger';
-  return { Stranger: '"Hello, traveller. Have a look at what I can offer."', Neighbour: '"Welcome, neighbour! Have a look at what I can offer."',
-    Friend: '"Ah, my friend! For you, a better price."', Hero: '"Our hero! Take anything you like, for next to nothing."' }[t];
+  return { Stranger: T`"Hello, traveller. Have a look at what I can offer."`, Neighbour: T`"Welcome, neighbour! Have a look at what I can offer."`,
+    Friend: T`"Ah, my friend! For you, a better price."`, Hero: T`"Our hero! Take anything you like, for next to nothing."` }[t];
 }
 // [item, how many, coins]
 const REQUESTS = [[BREAD, 6, 4], [CARROT, 12, 3], [POTATO, 12, 3], [EGG, 8, 3], [WOOL, 8, 4], [LOG, 24, 3], [PLANKS, 32, 3], [COBBLE, 48, 3],
@@ -11452,28 +11576,28 @@ function requestFor(v, d = day) {
   const pool = [...REQUESTS, ...SEASON_REQUESTS[seasonOf(d)]];
   return pool[Math.abs(h) % pool.length];
 }
-const FESTIVALS = [{ name: 'Blossom Fair' }, { name: 'Midsummer Feast' }, { name: 'Harvest Festival' }, { name: 'Frost Fair' }];
+const FESTIVALS = [{ name: T`Blossom Fair` }, { name: T`Midsummer Feast` }, { name: T`Harvest Festival` }, { name: T`Frost Fair` }];
 const festivalToday = (d = day) => ((d - 1) % SEASON_DAYS === 3 ? FESTIVALS[seasonOf(d)] : null);
 function ringBell(x, z, held) {
   const v = world.generator.nearestVillage(x, z, 1);
   sound.ding();
-  if (!v) { toast('Ding!', 1500); return; }
+  if (!v) { toast(T`Ding!`, 1500); return; }
   const g = villageEntry(v), [id, n, coins] = requestFor(v), fest = festivalToday(), tier = repTier(g.rep)[1];
-  const head = `${v.name}${fest ? ` (the ${fest.name})` : ''}: you are a ${tier.toLowerCase()} here.`;
+  const head = T`${v.name}${fest ? T` (the ${fest.name})` : ''}: you are a ${repName(tier)} here.`;
   if (fest && held && isFine(held.id)) { showProduce(v, g, held); return; }
   if (fest && held && contestScore(held.id, seasonOf(day))) { foodContest(v, g, held, fest); return; }
-  if (g.reqDay === day) { toast(`${head} You've done what they asked today: come back tomorrow`, 3000); return; }
+  if (g.reqDay === day) { toast(T`${head} You've done what they asked today: come back tomorrow`, 3000); return; }
   if (held?.id === id && inventory.count(id) >= n) {
     inventory.remove(id, n);
     const pay = coins * (fest ? 2 : 1);
     giveDrops([[COIN, pay]]);
     g.reqDay = day;
     sound.pop(); setTimeout(() => sound.ding(0.6), 250);
-    toast(`The people of ${v.name} thank you for the ${itemName(id).toLowerCase()} and pay you ${pay} coin${pay > 1 ? 's' : ''}`, 3200);
+    toast(T`The people of ${v.name} thank you for the ${itemName(id).toLowerCase()} and pay you ${pay} coin${pay > 1 ? 's' : ''}`, 3200);
     addRep(v, 8);
     return;
   }
-  toast(`${head} Today they need ${n} × ${itemName(id)} (${coins * (fest ? 2 : 1)} coins): tap the bell holding them${fest ? '. Bring fine produce for the show, and a dish for the food contest!' : ''}${villageQuests(v).length ? '. There are jobs going too: ask any villager' : ''}`, 4000);
+  toast(T`${head} Today they need ${n} × ${itemName(id)} (${coins * (fest ? 2 : 1)} coins): tap the bell holding them${fest ? T`. Bring fine produce for the show, and a dish for the food contest!` : ''}${villageQuests(v).length ? T`. There are jobs going too: ask any villager` : ''}`, 4000);
 }
 // Decorations round the well: flowers in spring, lanterns in summer, jack-o'-lanterns in autumn and snowmen in winter.
 // They go up on the morning of the festival and come down the next day (unless you've moved them).
@@ -11533,20 +11657,20 @@ function hangRopeLadder(t) {
     while (y > 1 && BLOCKS[world.get(x, y - 1, z)]?.ropeLadder) y--;
     y--;
   } else {
-    if (!d.solid) { toast('Rope ladders hang from the side of a solid block'); return; }
+    if (!d.solid) { toast(T`Rope ladders hang from the side of a solid block`); return; }
     let dx = t.nx, dz = t.nz;
     if (t.ny === 1) { const l = player.lookDir(); [dx, dz] = Math.abs(l.x) > Math.abs(l.z) ? [Math.sign(l.x), 0] : [0, Math.sign(l.z)]; } // over the edge
-    else if (t.ny !== 0) { toast('Rope ladders hang from the side of a block, or over the edge of a drop'); return; }
+    else if (t.ny !== 0) { toast(T`Rope ladders hang from the side of a block, or over the edge of a drop`); return; }
     x = t.x + dx; y = t.y; z = t.z + dz; f = FACING_DIRS.findIndex(([fx, fz]) => fx === dx && fz === dz);
   }
   const held = inventory.held();
   let n = 0;
   while (n < Math.min(held.count, MAX_ROPE) && y > world.minY && world.get(x, y, z) === AIR) { world.setBlock(x, y, z, ROPE_LADDER + f); n++; y--; }
-  if (!n) { toast('There\'s no room for the ladder to hang there'); return; }
+  if (!n) { toast(T`There's no room for the ladder to hang there`); return; }
   takeFromHeld(n);
   sound.place('wool');
   const more = y > world.minY && world.get(x, y, z) === AIR;
-  toast(`The rope ladder unrolls ${n} block${n > 1 ? 's' : ''} down${more ? ': it doesn\'t reach the bottom yet (tap it with more)' : ''}`, 2000);
+  toast(T`The rope ladder unrolls ${n} block${n > 1 ? 's' : ''} down${more ? T`: it doesn't reach the bottom yet (tap it with more)` : ''}`, 2000);
 }
 function rollUpRope(x, y, z) {
   let n = 0;
@@ -11558,7 +11682,7 @@ function rollUpRope(x, y, z) {
 const MAX_BRIDGE = 48;
 function layBridge(t) {
   const d = BLOCKS[t.id];
-  if (!d.solid && d.bridge == null) { toast('Lay a rope bridge out from the top of a solid block'); return; }
+  if (!d.solid && d.bridge == null) { toast(T`Lay a rope bridge out from the top of a solid block`); return; }
   const l = player.lookDir(), along = Math.abs(l.x) > Math.abs(l.z), dx = along ? Math.sign(l.x) : 0, dz = along ? 0 : Math.sign(l.z), a = along ? 1 : 0;
   const held = inventory.held(), max = Math.min(held.count, MAX_BRIDGE);
   let x = t.x, z = t.z, n = 0, reached = false;
@@ -11571,11 +11695,11 @@ function layBridge(t) {
     if (world.get(x, t.y + 1, z) === AIR) world.setBlock(x, t.y + 1, z, BRIDGE_RAIL + a);
     n++;
   }
-  if (!n) { toast('There\'s nowhere to lay a bridge that way'); return; }
+  if (!n) { toast(T`There's nowhere to lay a bridge that way`); return; }
   if (!reached && n === max) { const id = world.get(x + dx, t.y, z + dz); reached = id !== AIR && BLOCKS[id]?.bridge == null; }
   takeFromHeld(n);
   sound.place('wood');
-  toast(`You lay out ${n} block${n > 1 ? 's' : ''} of rope bridge${reached ? ' to the other side' : ': it doesn\'t reach across yet (tap its end with more)'}`, 2200);
+  toast(T`You lay out ${n} block${n > 1 ? 's' : ''} of rope bridge${reached ? T` to the other side` : T`: it doesn't reach across yet (tap its end with more)`}`, 2200);
 }
 
 
@@ -11636,20 +11760,20 @@ function chamberFrom(from, top) {
 }
 function workLock(x, y, z) {
   sound.place('wood');
-  if (lockJobs.some((j) => j.wheel === `${x},${y},${z}`)) { toast('The lock is already working', 1500); return; }
+  if (lockJobs.some((j) => j.wheel === `${x},${y},${z}`)) { toast(T`The lock is already working`, 1500); return; }
   const L = findLock(x, y, z);
-  if (!L) { toast('A sluice wheel works the lock beside it: stand it on the bank, next to the chamber', 3000); return; }
-  if (L.tooBig) { toast('That isn\'t a lock chamber: the water beside the wheel needs walls and lock gates all round', 3000); return; }
-  if (L.noGates || !L.ends.size) { toast('The chamber needs lock gates in its walls, with canal water beyond them', 3000); return; }
+  if (!L) { toast(T`A sluice wheel works the lock beside it: stand it on the bank, next to the chamber`, 3000); return; }
+  if (L.tooBig) { toast(T`That isn't a lock chamber: the water beside the wheel needs walls and lock gates all round`, 3000); return; }
+  if (L.noGates || !L.ends.size) { toast(T`The chamber needs lock gates in its walls, with canal water beyond them`, 3000); return; }
   const levels = [...L.ends.keys()].sort((a, b) => a - b);
-  if (levels.length < 2) { toast('The canals on either side are at the same level: no lock is needed', 2500); return; }
+  if (levels.length < 2) { toast(T`The canals on either side are at the same level: no lock is needed`, 2500); return; }
   // go to the next level up, or back to the bottom once it's at the top
   const target = levels.find((l) => l > L.level) ?? levels[0];
   // shut every gate first
   for (const [gx, gy, gz] of L.gates) { const k = `${gx},${gy},${gz}`; if (openGates.has(k)) { world.setBlock(gx, gy, gz, LOCK_GATE); openGates.delete(k); } }
   lockJobs.push({ wheel: `${x},${y},${z}`, cells: L.cells, level: L.level, target, open: L.ends.get(target), timer: 0.6 });
   sound.splash(true);
-  toast(target > L.level ? 'The sluices open: the lock is filling' : 'The sluices open: the lock is draining', 2200);
+  toast(target > L.level ? T`The sluices open: the lock is filling` : T`The sluices open: the lock is draining`, 2200);
 }
 function tickLocks(dt) {
   if (!lockJobs.length) return;
@@ -11668,7 +11792,7 @@ function tickLocks(dt) {
     for (const [x, y, z] of j.open) { world.setBlock(x, y, z, y <= j.target ? WATER : AIR); openGates.set(`${x},${y},${z}`, LOCK_GATE); }
     sound.place('wood');
     const [x, , z] = j.cells[0];
-    if (Math.hypot(x - player.pos.x, z - player.pos.z) < 32) toast('The lock gates swing open', 1800);
+    if (Math.hypot(x - player.pos.x, z - player.pos.z) < 32) toast(T`The lock gates swing open`, 1800);
     achieve('lock');
     lockJobs.splice(i, 1);
   }
@@ -11688,7 +11812,7 @@ function loosenStalactite(x, y, z, wait = 0.8) {
   shaking.push({ x, y, z, wait });
   const d = Math.hypot(x + 0.5 - player.pos.x, y - player.pos.y, z + 0.5 - player.pos.z);
   if (d < 16) { sound.crackle(1 - d / 16); smoke.puff(x + 0.5, y + 0.9, z + 0.5, { grey: 0.6, size: 0.25, life: 1.2, rise: -0.4, spread: 0.4 }); }
-  if (d < 6 && !rockWarned) { rockWarned = true; toast('Crack! Something overhead is coming loose: look out', 2200); }
+  if (d < 6 && !rockWarned) { rockWarned = true; toast(T`Crack! Something overhead is coming loose: look out`, 2200); }
 }
 function clearRocks() { for (const r of fallingRocks) scene.remove(r.mesh); fallingRocks.length = 0; shaking.length = 0; }
 function tickStalactites(dt) {
@@ -11715,7 +11839,7 @@ function tickStalactites(dt) {
     fallingRocks.splice(i, 1);
     const d = Math.hypot(r.x - p.x, r.y - p.y, r.z - p.z);
     if (d < 20) sound.breakBlock('stone');
-    if (hit) damage(armoured(4), 'Struck by a falling stalactite');
+    if (hit) damage(armoured(4), T`Struck by a falling stalactite`);
     else if (Math.random() < 0.5) loose.spawn(STALACTITE, { x: r.x, y: Math.floor(tip) + 1.1, z: r.z }, { x: 0, y: 2, z: 0 }, 0);
   }
   if ((rockTimer -= dt) > 0) return;
@@ -11761,7 +11885,7 @@ function whereIs(x, y, z) {
 function takeFromChest(x, y, z, q) {
   const kind = stationKind(world.get(x, y, z));
   if (!kind || !STATION_KINDS[kind].storage) return 0;
-  if (Math.hypot(x + 0.5 - player.pos.x, y + 0.5 - player.pos.y, z + 0.5 - player.pos.z) > TAKE_REACH + 0.5) { toast('That one\'s too far away to reach'); return 0; }
+  if (Math.hypot(x + 0.5 - player.pos.x, y + 0.5 - player.pos.y, z + 0.5 - player.pos.z) > TAKE_REACH + 0.5) { toast(T`That one's too far away to reach`); return 0; }
   q = String(q).trim().toLowerCase();
   const st = stations.get(x, y, z, kind);
   let moved = 0;
@@ -11772,7 +11896,7 @@ function takeFromChest(x, y, z, q) {
     st.inputs[i] = left ? { ...s, count: left } : null;
   });
   inventory.onChange();
-  if (moved) sound.pop(); else toast('Inventory full: dropped at your feet');
+  if (moved) sound.pop(); else toast(T`Inventory full: dropped at your feet`);
   return moved;
 }
 let chestMark = null; // { group, until }
@@ -11810,7 +11934,7 @@ function renderChestResults() {
   const q = $('chest-search').value, box = $('chest-results');
   if (!q.trim()) { box.innerHTML = ''; return; }
   const found = searchChests(q);
-  if (!found.length) { box.innerHTML = `<div class="cs-none">No chest within ${SEARCH_REACH} blocks holds “${escapeHtml(q.trim())}”.</div>`; return; }
+  if (!found.length) { box.innerHTML = T`<div class="cs-none">No chest within ${SEARCH_REACH} blocks holds “${escapeHtml(q.trim())}”.</div>`; return; }
   box.innerHTML = '';
   for (const r of found.slice(0, 12)) {
     const el = document.createElement('div');
@@ -11818,12 +11942,12 @@ function renderChestResults() {
     el.innerHTML = `<div class="cs-head"><b>${r.name}</b><span>${whereIs(r.x, r.y, r.z)}</span></div>` +
       `<div class="cs-items">${r.items.map((it) => `<span class="cs-item"><img src="${icons[it.id]}" alt="" width="20" height="20">${it.count} ${escapeHtml(itemName(it.id))}</span>`).join('')}</div>`;
     const show = document.createElement('button');
-    show.className = 'btn small'; show.textContent = 'Show';
-    show.addEventListener('click', () => { closeInventory(); markChest(r.x, r.y, r.z); toast(`${r.name}: ${whereIs(r.x, r.y, r.z)} (look for the gold outline)`, 3500); });
+    show.className = 'btn small'; show.textContent = T`Show`;
+    show.addEventListener('click', () => { closeInventory(); markChest(r.x, r.y, r.z); toast(T`${r.name}: ${whereIs(r.x, r.y, r.z)} (look for the gold outline)`, 3500); });
     el.firstChild.appendChild(show);
     if (r.dist <= TAKE_REACH + 0.5) {
       const take = document.createElement('button');
-      take.className = 'btn small'; take.textContent = 'Take';
+      take.className = 'btn small'; take.textContent = T`Take`;
       take.addEventListener('click', () => { picked = -1; takeFromChest(r.x, r.y, r.z, q); renderInventory(); renderChestResults(); });
       el.firstChild.appendChild(take);
     }
@@ -11919,7 +12043,7 @@ function useRecordPlayer(x, y, z, id) {
   const k = (BLOCKS[id].record + 1) % (RECORD_MOODS.length + 1);
   world.setBlock(x, y, z, RECORD_PLAYER + k);
   sound.click();
-  toast(k ? `Record player: "${RECORD_NAMES[k - 1]}"` : 'Record player: stopped', 1800);
+  toast(k ? T`Record player: "${RECORD_NAMES[k - 1]}"` : T`Record player: stopped`, 1800);
   recordTimer = 0;
 }
 // The nearest record player playing within earshot: { mood, gain } for the music, or null. (Looked for now and then.)
@@ -11948,26 +12072,31 @@ function recordGain(r) {
 // boots, shield), kept with the item frames (as a string, so it's shared in multiplayer like them).
 function standGear(x, y, z) {
   const v = frames.get(x, y, z);
-  try { const a = typeof v === 'string' && v[0] === 'A' ? JSON.parse(v.slice(1)) : null; if (Array.isArray(a)) return [0, 1, 2, 3, 4].map((i) => a[i] ?? null); } catch { /* (none) */ }
-  return [null, null, null, null, null];
+  try { const a = typeof v === 'string' && v[0] === 'A' ? JSON.parse(v.slice(1)) : null; if (Array.isArray(a)) return [0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => a[i] ?? null); } catch { /* (none) */ }
+  return [null, null, null, null, null, null, null, null, null];
 }
 function useStand(x, y, z) {
   const gear = standGear(x, y, z);
-  if (gear.every((g) => !g) && armour.every((a) => !a)) { toast('Wear some armour, then tap the stand to hang it up', 2000); return; }
+  if (gear.every((g) => !g) && armour.every((a) => !a) && clothes.every((c) => !c)) { toast(T`Wear some armour or clothes, then tap the stand to hang them up`, 2000); return; }
   const mine = armour.map((id, i) => (id ? [id, armourWear[i] ?? 0, armourEnch[i] ?? null] : null));
   for (let i = 0; i < 5; i++) {
     const g = gear[i];
     armour[i] = g?.[0] ?? null; armourWear[i] = g?.[1] ?? 0; armourEnch[i] = g?.[2] ?? null;
   }
+  // (F7) and the clothes: [id, dye] (or [BANNER, design] for a cape)
+  for (let k = 0; k < 4; k++) mine.push(clothes[k] ? [clothes[k].id, clothes[k].id === BANNER ? clothes[k].pat ?? '0' : clothes[k].dye ?? -1] : null);
+  for (let k = 0; k < 4; k++) clothes[k] = standCloth(gear[5 + k], k);
+  refreshLook();
   frames.set(x, y, z, mine.some(Boolean) ? 'A' + JSON.stringify(mine) : 0);
   inventory.onChange();
   sound.pop();
-  toast(`You swap armour with the stand · armour ${Math.round(armourShare() * 100)}%`, 1800);
+  toast(T`You swap armour with the stand · armour ${Math.round(armourShare() * 100)}%`, 1800);
 }
 function standDrops(x, y, z) {
   const gear = standGear(x, y, z);
   frames.remove(x, y, z);
-  return gear.filter(Boolean).map(([id]) => [id, 1]);
+  for (let k = 0; k < 4; k++) { const c = standCloth(gear[5 + k], k); if (c) inventory.addItem(c); } // (F7: clothes keep their colour)
+  return gear.slice(0, 5).filter(Boolean).map(([id]) => [id, 1]);
 }
 
 // Creative undo: the blocks each tap or break of yours changes are noted (old blocks first), and Ctrl+Z (or the
@@ -11994,11 +12123,11 @@ function endUndo() {
 function undoEdit() {
   if (!creative) return;
   const step = undoStack.pop();
-  if (!step) { toast('Nothing to undo', 1200); return; }
+  if (!step) { toast(T`Nothing to undo`, 1200); return; }
   net.capture++;
   try { for (let i = step.length - 1; i >= 0; i--) { const [x, y, z, id] = step[i]; world.setBlock(x, y, z, id); } } finally { net.capture--; }
   sound.click();
-  toast(`Undone (${step.length} block${step.length === 1 ? '' : 's'}) · ${undoStack.length} more`, 1200);
+  toast(T`Undone (${step.length} block${step.length === 1 ? '' : 's'}) · ${undoStack.length} more`, 1200);
 }
 
 // ---------- v28 E: fine crops, festival shows, special trades ----------
@@ -12020,7 +12149,7 @@ function fineHarvest(drops, x, y, z) {
 }
 // On a festival day the village holds a show: tap the bell with fine produce to enter it (once a day).
 function showProduce(v, g, held) {
-  if (g.showDay === day) { toast(`You've already entered ${v.name}'s show today`, 2500); return; }
+  if (g.showDay === day) { toast(T`You've already entered ${v.name}'s show today`, 2500); return; }
   g.showDay = day;
   const id = held.id, n = Math.min(held.count, 3);
   takeFromHeld(n);
@@ -12028,12 +12157,12 @@ function showProduce(v, g, held) {
   giveDrops([[COIN, pay]]);
   addRep(v, 4 * n);
   sound.ding(); setTimeout(() => sound.ding(0.7), 220); setTimeout(() => sound.ding(0.9), 440);
-  toast(`Your ${itemName(id).toLowerCase()} win${n > 1 ? '' : 's'} ${place} prize at ${v.name}'s show! (${pay} coins)${n < 3 ? ' Show three for first prize' : ''}`, 3500);
+  toast(T`Your ${itemName(id).toLowerCase()} win${n > 1 ? '' : 's'} ${place} prize at ${v.name}'s show! (${pay} coins)${n < 3 ? T` Show three for first prize` : ''}`, 3500);
 }
 // (v34) The food contest, on festival days too: one dish a day. First prize pays 16 coins (and a rosette in your
 // achievements), second 9, third 4.
 function foodContest(v, g, held, fest) {
-  if (g.contestDay === day) { toast(`You've already entered ${v.name}'s food contest today`, 2500); return; }
+  if (g.contestDay === day) { toast(T`You've already entered ${v.name}'s food contest today`, 2500); return; }
   g.contestDay = day;
   const id = held.id, score = contestScore(id, seasonOf(day)), fav = FESTIVAL_FAVOURITES[seasonOf(day)].includes(id);
   takeFromHeld(1);
@@ -12042,8 +12171,8 @@ function foodContest(v, g, held, fest) {
   addRep(v, 4 * n);
   if (n === 3) achieve('contest');
   sound.ding(); setTimeout(() => sound.ding(0.8), 220); if (n === 3) setTimeout(() => sound.ding(1), 440);
-  const tip = n < 3 ? (fav ? ' Try something more filling next time' : ` The judges at the ${fest.name} like ${FESTIVAL_FAVOURITES[seasonOf(day)].slice(0, 3).map((f) => itemName(f).toLowerCase()).join(', ')}`) : '';
-  toast(`Your ${itemName(id).toLowerCase()} takes ${place} prize in ${v.name}'s food contest! (${pay} coins)${tip}`, 4000);
+  const tip = n < 3 ? (fav ? T` Try something more filling next time` : T` The judges at the ${fest.name} like ${FESTIVAL_FAVOURITES[seasonOf(day)].slice(0, 3).map((f) => itemName(f).toLowerCase()).join(', ')}`) : '';
+  toast(T`Your ${itemName(id).toLowerCase()} takes ${place} prize in ${v.name}'s food contest! (${pay} coins)${tip}`, 4000);
 }
 // Friends of a village are offered something special by each of its trades, and its heroes something more.
 const SPECIAL_TRADES = {
@@ -12072,11 +12201,11 @@ function trainerTrades(m) {
 function readSkillBook(id) {
   const s = ITEMS[id].skillBook, st = skills[s];
   if (!st) return;
-  if (creative) { toast('There is nothing to learn in creative mode', 1500); return; }
-  if (st.level >= MAX_LEVEL) { toast(`You know all there is to know about ${SKILL[s].name.toLowerCase()}`, 2000); return; }
+  if (creative) { toast(T`There is nothing to learn in creative mode`, 1500); return; }
+  if (st.level >= MAX_LEVEL) { toast(T`You know all there is to know about ${SKILL[s].name.toLowerCase()}`, 2000); return; }
   inventory.consumeHeld();
   sound.pop();
-  toast(`You read the ${ITEMS[id].name} from cover to cover, and learn a good deal about ${SKILL[s].name.toLowerCase()}`, 2600);
+  toast(T`You read the ${ITEMS[id].name} from cover to cover, and learn a good deal about ${SKILL[s].name.toLowerCase()}`, 2600);
   train(s, Math.max(10, Math.round(xpToNext(st.level) * 0.5)));
   achieve('scholar');
 }
@@ -12089,7 +12218,7 @@ function specialTrades(m) {
 // ---------- v28 D: horse gear, stables with hay, honey varieties ----------
 // Saddlebags: while riding, 🎒 opens them (with your backpack below).
 function openSaddlebags(m) {
-  openStation(0, 0, 0, { store: { kind: 'chest', inputs: m.bags }, title: 'Saddlebags' });
+  openStation(0, 0, 0, { store: { kind: 'chest', inputs: m.bags }, title: T`Saddlebags` });
 }
 // A stable's manger holds wheat (a hay bale is nine). Each horse kept there eats one when it needs it and is
 // then rested: 15% faster and higher-jumping, for five minutes of riding.
@@ -12097,11 +12226,11 @@ const mangers = new Map(); // "x,y,z" of a stable -> wheat in its manger
 const MANGER_MAX = 90, RESTED_TIME = 300;
 function stockStable(x, y, z, id) {
   const k = `${x},${y},${z}`, have = mangers.get(k) ?? 0, add = id === HAY_BALE ? 9 : 1;
-  if (have + add > MANGER_MAX) { toast(`The manger is full (${have} wheat)`, 1500); return; }
+  if (have + add > MANGER_MAX) { toast(T`The manger is full (${have} wheat)`, 1500); return; }
   mangers.set(k, have + add);
   inventory.consumeHeld();
   sound.place('grass');
-  toast(`The manger holds ${have + add} wheat: horses kept here eat it and come out rested (15% faster, and jump higher)`, 2500);
+  toast(T`The manger holds ${have + add} wheat: horses kept here eat it and come out rested (15% faster, and jump higher)`, 2500);
 }
 let stableTimer = 0;
 function tickStables(dt) {
@@ -12138,12 +12267,12 @@ function fitUpgrade(x, y, z, upId) {
   if (why) { toast(why, 2500); return false; }
   const st = stations.get(x, y, z, kind), k = UPGRADES[upId];
   st.up ??= { speed: 0, eff: 0, yield: 0 };
-  if ((st.up[k] ?? 0) >= 2) { toast(`This ${STATION_KINDS[kind].name.toLowerCase()} already has two ${itemName(upId).toLowerCase()}s`, 2500); return false; }
+  if ((st.up[k] ?? 0) >= 2) { toast(T`This ${STATION_KINDS[kind].name.toLowerCase()} already has two ${itemName(upId).toLowerCase()}s`, 2500); return false; }
   st.up[k] = (st.up[k] ?? 0) + 1;
   inventory.consumeHeld();
   sound.place('metal');
   const say = { speed: `works ${Math.round(1.5 ** st.up.speed * 100) / 100}× as fast`, eff: `burns ${Math.round((1 - 0.67 ** st.up.eff) * 100)}% less fuel`, yield: `gives one more ${st.up.yield * 12}% of the time` }[k];
-  toast(`${itemName(upId)} fitted: the ${STATION_KINDS[kind].name.toLowerCase()} now ${say}`, 3000);
+  toast(T`${itemName(upId)} fitted: the ${STATION_KINDS[kind].name.toLowerCase()} now ${say}`, 3000);
   achieve('upgrade');
   return true;
 }
@@ -12173,20 +12302,20 @@ function pileAt(x, y, z) {
   return { cells, open };
 }
 function lightCharcoalPile(x, y, z, [nx, ny, nz]) {
-  if (piles.some((p) => p.cells.some(([cx, cy, cz]) => cx === x && cy === y && cz === z))) { toast('That pile is already smouldering', 1500); return true; }
+  if (piles.some((p) => p.cells.some(([cx, cy, cz]) => cx === x && cy === y && cz === z))) { toast(T`That pile is already smouldering`, 1500); return true; }
   const P = pileAt(x, y, z), hole = [x + nx, y + ny, z + nz];
-  if (P.tooBig) { toast(`That's too many logs for one pile (at most ${MAX_PILE})`); return true; }
+  if (P.tooBig) { toast(T`That's too many logs for one pile (at most ${MAX_PILE})`); return true; }
   const others = P.open.filter(([ox, oy, oz]) => ox !== hole[0] || oy !== hole[1] || oz !== hole[2]);
   if (P.cells.length < 2 || others.length) {
     // not a covered pile: just a torch on a log, unless it nearly is one
-    if (P.cells.length >= 4 && others.length <= 6) { toast(`Cover the pile over with earth first: ${others.length} more gap${others.length > 1 ? 's' : ''} to fill (leave only the hole you light it through)`, 3000); return true; }
+    if (P.cells.length >= 4 && others.length <= 6) { toast(T`Cover the pile over with earth first: ${others.length} more gap${others.length > 1 ? 's' : ''} to fill (leave only the hole you light it through)`, 3000); return true; }
     return false;
   }
   inventory.consumeHeld();
   const t = PILE_TIME + PILE_PER_LOG * P.cells.length;
   piles.push({ cells: P.cells, hole, left: t, total: t, puff: 0 });
   sound.crackle?.(0.8);
-  toast(`The pile catches and starts to smoulder (${P.cells.length} logs, about ${Math.round(t / 60 * 10) / 10} minutes). Keep the air out!`, 3500);
+  toast(T`The pile catches and starts to smoulder (${P.cells.length} logs, about ${Math.round(t / 60 * 10) / 10} minutes). Keep the air out!`, 3500);
   return true;
 }
 function tickPiles(dt) {
@@ -12207,13 +12336,13 @@ function tickPiles(dt) {
       piles.splice(i, 1);
       for (const [x, y, z] of p.cells) if (world.get(x, y, z) === LOG && Math.random() < 0.6) igniteAt(x, y, z, true);
       for (const [x, y, z] of leaks.slice(0, 6)) igniteAt(x, y, z);
-      if (Math.hypot(hx - player.pos.x, hz - player.pos.z) < 40) toast('Air got into the charcoal pile and it flared up!', 2500);
+      if (Math.hypot(hx - player.pos.x, hz - player.pos.z) < 40) toast(T`Air got into the charcoal pile and it flared up!`, 2500);
       continue;
     }
     if (p.left <= 0) {
       piles.splice(i, 1);
       for (const [x, y, z] of p.cells) world.setBlock(x, y, z, CHARCOAL_HEAP);
-      if (Math.hypot(hx - player.pos.x, hz - player.pos.z) < 40) toast(`The charcoal pile has burnt down: ${p.cells.length} heaps of charcoal under the earth`, 3000);
+      if (Math.hypot(hx - player.pos.x, hz - player.pos.z) < 40) toast(T`The charcoal pile has burnt down: ${p.cells.length} heaps of charcoal under the earth`, 3000);
       achieve('charcoal');
     }
   }
@@ -12240,7 +12369,7 @@ function tickPuzzles(dt) {
     const t = g.templeAt(pcx + dx, pcz + dz);
     if (t && world.chunkAt(t.x, t.z) && world.get(...t.gate[0]) === VAULT_GATE) {
       const ok = t.levers.every(([x, y, z], i) => { const d = BLOCKS[world.get(x, y, z)]; return d?.switch === 'lever' && d.on === t.code[i]; });
-      if (ok) openVault(t.gate, true, 'With a deep grinding, the vault gate sinks into the floor');
+      if (ok) openVault(t.gate, true, T`With a deep grinding, the vault gate sinks into the floor`);
     }
     const il = g.islandAt(pcx + dx, pcz + dz);
     if (il && world.chunkAt(il.x, il.z) && world.get(...il.gate[0]) === VAULT_GATE) {
@@ -12253,7 +12382,7 @@ function tickPuzzles(dt) {
       if (il.order[steps.length - 1] !== k) {
         islandSteps.set(key, []);
         if (sound.ready) sound.tone(140, 0.35, 0.25, 'square', 90);
-        toast('Clunk. The plates reset: that wasn\'t the right order', 2000);
+        toast(T`Clunk. The plates reset: that wasn't the right order`, 2000);
       } else if (steps.length === 3) {
         islandSteps.delete(key);
         openVault(il.gate, false, 'Click, click, click... and the vault gate slides away');
@@ -12278,14 +12407,14 @@ function airPumpNear(dt) {
 
 // ---------- v26 C: crop rotation ----------
 // The soil remembers what grew in it last (see world.planted): the same crop again tires it.
-const CROP_NAMES = { wheat: 'wheat', carrot: 'carrots', potato: 'potatoes', pumpkin: 'pumpkins', grape: 'grapes', onion: 'onions', tomato: 'tomatoes', herb: 'herbs' };
+const CROP_NAMES = { wheat: T`wheat`, carrot: T`carrots`, potato: T`potatoes`, pumpkin: T`pumpkins`, grape: T`grapes`, onion: T`onions`, tomato: T`tomatoes`, herb: T`herbs` };
 const cropKind = (id) => (isWheat(id) ? 'wheat' : BLOCKS[id]?.crop?.kind ?? null);
 function notePlanting(x, y, z, id) {
   const kind = cropKind(id);
   if (!kind) return 0;
   const tired = world.planted(x, y - 1, z, kind);
-  if (world.soilRich(x, y - 1, z)) toast('The beans have left this soil rich: this crop will grow faster', 2200);
-  else if (tired >= 1) toast(`This soil is ${tired >= 3 ? 'worn out' : tired === 2 ? 'tired' : 'a little tired'} from ${CROP_NAMES[kind]}: rotate crops, rest it a season, or fertilise it`, 2600);
+  if (world.soilRich(x, y - 1, z)) toast(T`The beans have left this soil rich: this crop will grow faster`, 2200);
+  else if (tired >= 1) toast(T`This soil is ${tired >= 3 ? T`worn out` : tired === 2 ? 'tired' : T`a little tired`} from ${CROP_NAMES[kind]}: rotate crops, rest it a season, or fertilise it`, 2600);
   return tired;
 }
 
@@ -12308,13 +12437,13 @@ function feedHearth(x, y, z, held) {
   const per = HEARTH_FUEL[held.id];
   const k = `${x},${y},${z}`, left = hearths.get(k) ?? 0;
   const n = Math.max(0, Math.min(held.count, Math.ceil((MAX_HEARTH - left) / per)));
-  if (!n) { toast('The fireplace is full of fuel', 1500); return; }
+  if (!n) { toast(T`The fireplace is full of fuel`, 1500); return; }
   takeFromHeld(n);
   hearths.set(k, left + n * per);
   const id = world.get(x, y, z);
   if (!BLOCKS[id].lit) world.setBlock(x, y, z, id + 4);
   sound.crackle(1);
-  toast(`The fire will burn for ${hearthTime(left + n * per)}${chimneyTop(x, y, z) ? '' : ' (build a chimney on top for the smoke)'}`, 2200);
+  toast(T`The fire will burn for ${hearthTime(left + n * per)}${chimneyTop(x, y, z) ? '' : T` (build a chimney on top for the smoke)`}`, 2200);
 }
 const hearthTime = (t) => (t >= 90 ? `${Math.round(t / 60)} minutes` : `${Math.ceil(t)} seconds`);
 // The top of the chimney over a fireplace: the y of the topmost chimney block, or 0 for none.
@@ -12345,7 +12474,7 @@ function tickHearths(dt) {
       // no chimney: smoke billows out of the front into the room
       const [dx, dz] = FACING_DIRS[BLOCKS[id].facing];
       if (Math.random() < 0.5) smoke.puff(x + 0.5 + dx * 0.6, y + 0.8, z + 0.5 + dz * 0.6, { grey: 0.45, size: 0.4, life: 3, rise: 0.5, spread: 0.4 });
-      if (near < 6 && !smokyWarned) { smokyWarned = true; toast('The room is filling with smoke! Build a chimney up from the fireplace.', 3000); }
+      if (near < 6 && !smokyWarned) { smokyWarned = true; toast(T`The room is filling with smoke! Build a chimney up from the fireplace.`, 3000); }
     }
   }
 }
@@ -12372,7 +12501,7 @@ function lightning(x, z) {
   const id = world.get(x, y, z);
   if (isFlammable(id)) { igniteAt(x, y, z, true); for (const [dx, dy, dz] of SIDES6) if (Math.random() < 0.5) igniteAt(x + dx, y + dy, z + dz, true); }
   else if (world.get(x, y + 1, z) === AIR && !world.isWater(x, y, z) && Math.random() < 0.3 && BLOCKS[id]?.solid) igniteAt(x, y + 1, z);
-  if (d < 3 && Math.abs(player.pos.y - y) < 4) damage(6, 'Struck by lightning');
+  if (d < 3 && Math.abs(player.pos.y - y) < 4) damage(6, T`Struck by lightning`);
   for (const m of mobs.mobs) if (!m.dying && Math.hypot(m.pos.x - x - 0.5, m.pos.z - z - 0.5) < 2.5) { m.burning = 4; if (m.spec.hostile && !m.spec.boss && !m.spec.summoned) m.dying = 0.4; } // ((F6) not a guardian, or what it calls up)
   chargeStormglass(x, y, z); // (F6)
   return true;
@@ -12404,7 +12533,7 @@ function tickFires(dt) {
     if (!wet && world.get(x, y - 1, z) === DRY_GRASS) spreadGrassFire(x, y, z, step); // (E7: a dry summer's grass burns)
     nearest = Math.min(nearest, Math.hypot(x + 0.5 - player.pos.x, y + 0.5 - player.pos.y, z + 0.5 - player.pos.z));
     // standing in it burns
-    if (Math.floor(player.pos.x) === x && Math.floor(player.pos.z) === z && (Math.floor(player.pos.y) === y || Math.floor(player.pos.y + 1) === y)) damage(1, 'Burned');
+    if (Math.floor(player.pos.x) === x && Math.floor(player.pos.z) === z && (Math.floor(player.pos.y) === y || Math.floor(player.pos.y + 1) === y)) damage(1, T`Burned`);
   }
   if (nearest < 16 && Math.random() < 0.7) sound.crackle(1 - nearest / 16);
 }
@@ -12421,7 +12550,7 @@ function tickStorm(dt) {
   // hail: a sting now and then if you're out in it with nothing on your head
   if (weather.kind === 'hail' && weather.level > 0.5 && !armour[0]) {
     hailIn -= dt;
-    if (hailIn <= 0) { hailIn = 3 + Math.random() * 3; damage(1, 'Pelted by hailstones'); }
+    if (hailIn <= 0) { hailIn = 3 + Math.random() * 3; damage(1, T`Pelted by hailstones`); }
   }
 }
 
@@ -12431,10 +12560,10 @@ function tickStorm(dt) {
 // brings snow instead of rain.
 const SEASON_DAYS = 6;
 const SEASONS = [
-  { name: 'Spring', grow: 1.25, arrives: 'spring is here: fresh leaves and quick-growing crops' },
-  { name: 'Summer', grow: 1.5, arrives: 'summer: crops grow fastest now' },
-  { name: 'Autumn', grow: 1, arrives: 'autumn: the leaves are turning' },
-  { name: 'Winter', grow: 0.35, arrives: 'winter: frost, snow, and crops that barely grow' },
+  { name: T`Spring`, grow: 1.25, arrives: T`spring is here: fresh leaves and quick-growing crops` },
+  { name: T`Summer`, grow: 1.5, arrives: T`summer: crops grow fastest now` },
+  { name: T`Autumn`, grow: 1, arrives: T`autumn: the leaves are turning` },
+  { name: T`Winter`, grow: 0.35, arrives: T`winter: frost, snow, and crops that barely grow` },
 ];
 const seasonOf = (d) => Math.floor((d - 1) / SEASON_DAYS) % 4;
 let shownSeason = -1;
@@ -12478,6 +12607,7 @@ const perf = { frames: 0, since: 0, fps: 0 };
 let wallDt = 0;
 function frame(now) {
   requestAnimationFrame(frame);
+  if (saverSkips(now)) return; // (F7: the battery saver's frame rate)
   const dt = Math.min((now - last) / 1000, 0.05);
   wallDt = Math.min((now - last) / 1000, 1); // (v48: real time, for Auto graphics and resolution, which watch slow frames)
   last = now;
@@ -12490,7 +12620,7 @@ function frame(now) {
     if (openStationAt && (stationRefresh -= dt) <= 0) { stationRefresh = 0.15; renderStation(); }
   } catch (err) { reportError(err); }
   // (F1) the time each frame may spend loading and meshing land: less on a phone, whose frames have less to spare
-  try { world.update(player.pos.x, player.pos.z, scene, materials, isPhone ? 3 : 6, dt, player.pos.y); } catch (err) { reportError(err); }
+  try { world.update(player.pos.x, player.pos.z, scene, materials, isPhone || saving() ? 3 : 6, dt, player.pos.y); } catch (err) { reportError(err); }
   farLand.hush = inHush(player.pos.x); // (R1: the distant land is the world's; there's none in the Hush)
   farLand.update(player.pos, Math.floor(player.pos.x / CHUNK), Math.floor(player.pos.z / CHUNK), settings.viewDistance);
   gfx.sunDir.copy(sky.sunDir); gfx.clouds = sky.cloudInfo(); gfx.overcast = weather?.overcast ?? 0; gfx.underwater = !!player.eyeInWater;
@@ -12523,11 +12653,11 @@ function updatePerf(now) {
   perf.since = now;
   if (!settings.perf) return;
   const st = world.stats(player.pos.x, player.pos.z);
-  $('perf').textContent = `${perf.fps} fps · view ${settings.viewDistance * CHUNK} blocks · ${fmtRes(renderer.getPixelRatio())} (${renderer.domElement.width}×${renderer.domElement.height})\n` +
-    `chunks: ${st.loaded} loaded, ${st.drawn} drawn, ${st.waiting} waiting` +
-    (st.pending ? `, ${st.pending} reading` : '') + (st.failed ? `, ${st.failed} failed` : '') +
-    `\nanimals: ${mobs.animals} · creatures: ${mobs.creatures} (${difficulty().name})` +
-    (lastError ? `\nlast error: ${lastError}` : '');
+  $('perf').textContent = T`${perf.fps} fps · view ${settings.viewDistance * CHUNK} blocks · ${fmtRes(renderer.getPixelRatio())} (${renderer.domElement.width}×${renderer.domElement.height})\n` +
+    T`chunks: ${st.loaded} loaded, ${st.drawn} drawn, ${st.waiting} waiting` +
+    (st.pending ? T`, ${st.pending} reading` : '') + (st.failed ? T`, ${st.failed} failed` : '') +
+    T`\nanimals: ${mobs.animals} · creatures: ${mobs.creatures} (${difficulty().name})` +
+    (lastError ? T`\nlast error: ${lastError}` : '');
 }
 
 function stepGame(now, dt) {
@@ -12615,7 +12745,7 @@ function stepGame(now, dt) {
           const dmg = base * (arrow.silver ? 2 : 1) * (1 + skillPerk(arrow.spear ? 'melee' : 'ranged', arrow.spear ? 'meleeDmg' : 'arrowDmg')), wasDying = !!m.dying;
           if (arrow.spear && hasEnch(arrow.spear, 'flame') && !m.spec.burns) m.burning = 4;
           giveDrops(mobs.hurt(m, dmg, from, false, { pierce: !!arrow.bolt }));
-          if (mobs.blocked) toast(`The ${SPECIES[m.kind].name?.toLowerCase() ?? m.kind}'s slab turns it aside`, 1200);
+          if (mobs.blocked) toast(T`The ${SPECIES[m.kind].name?.toLowerCase() ?? m.kind}'s slab turns it aside`, 1200);
           else if (!wasDying) foughtSkill(arrow.spear ? 'melee' : 'ranged', m, dmg);
         }
         else mobs.bump(m, from);
@@ -12623,7 +12753,7 @@ function stepGame(now, dt) {
       onSpearLost: (a) => dropSpear(a),
       onHitPlayer: (dmg, from, a) => {
         if (dead || dodging() || shieldBlocks(from, dmg)) return;
-        damage(armoured(dmg), a?.from && SPECIES[a.from] ? SPECIES[a.from].cause : a?.trap ? 'A dart trap got you.' : 'A thornspitter shot you full of thorns.');
+        damage(armoured(dmg), a?.from && SPECIES[a.from] ? SPECIES[a.from].cause : a?.trap ? T`A dart trap got you.` : T`A thornspitter shot you full of thorns.`);
         if (SPECIES[a?.from]?.shot === 'frost' && !guarded('chill')) { ailments.chill = Math.min(1.5, ailments.chill + 0.35); }
       },
     });
@@ -12666,9 +12796,9 @@ function stepGame(now, dt) {
   if (coordsTimer <= 0) {
     coordsTimer = 0.25;
     applySeason();
-    $('coords').textContent = `Day ${day} · ${SEASONS[seasonOf(day)].name}   X ${Math.floor(player.pos.x)}  Y ${Math.floor(player.pos.y)}  Z ${Math.floor(player.pos.z)}` +
+    $('coords').textContent = T`Day ${day} · ${SEASONS[seasonOf(day)].name}   X ${Math.floor(player.pos.x)}  Y ${Math.floor(player.pos.y)}  Z ${Math.floor(player.pos.z)}` +
       (inventory.count(GOLD_CLOCK) ? `   🕰 ${clockTime()}` : '') + (inventory.count(COMPASS) ? `   🧭 ${compassText()}` : '') +
-      (effectsText() ? `   ${effectsText()}` : '') + (boarded?.sail ? `   ⛵ wind from the ${windFrom()}` : '');
+      (effectsText() ? `   ${effectsText()}` : '') + (boarded?.sail ? T`   ⛵ wind from the ${windFrom()}` : '');
   }
 
   const eye = player.eye;
@@ -12698,7 +12828,7 @@ function stepGame(now, dt) {
     day++; caneToday = 0;
     if (stakes === 'hardcore' && day >= 10 && !creative) achieve('hardcore');
     const turned = seasonOf(day) !== seasonOf(day - 1);
-    toast(turned ? `Day ${day}: ${SEASONS[seasonOf(day)].arrives}` : `Day ${day}`, turned ? 4000 : 2500);
+    toast(turned ? T`Day ${day}: ${SEASONS[seasonOf(day)].arrives}` : T`Day ${day}`, turned ? 4000 : 2500);
     applySeason();
   }
   lightUniforms.uFlicker.value = 0.93 + 0.04 * Math.sin(now * 0.011) + 0.03 * Math.sin(now * 0.029);
@@ -12767,21 +12897,21 @@ window.minicraft = {
 // A bee scoop takes the colony out of a wild hive (one with honey in it): a princess and a drone or two of the
 // local species, and whatever comb was in it. The empty hive is left behind for a new swarm.
 function scoopHive(x, y, z, tid) {
-  if (BLOCKS[tid].apiary) { toast('An apiary\'s bees won\'t leave it: scoop a wild hive', 2200); return; }
+  if (BLOCKS[tid].apiary) { toast(T`An apiary's bees won't leave it: scoop a wild hive`, 2200); return; }
   const lv = BLOCKS[tid].hive;
-  if (lv < 1) { toast('No bees have moved into this hive yet', 2000); return; }
+  if (lv < 1) { toast(T`No bees have moved into this hive yet`, 2000); return; }
   const sp = wildSpecies(world.generator.biomeAt(x, z)), drones = 1 + (Math.random() < 0.5 ? 1 : 0);
   world.setBlock(x, y, z, BEE_HIVE);
   giveDrops([[princessOf(sp), 1], [droneOf(sp), drones], ...(lv > 1 ? [[HONEYCOMB, lv - 1]] : [])]);
   sound.pop();
-  toast(`You scoop up a colony of ${BEE_SPECIES[sp].name.toLowerCase()} bees: a princess and ${drones === 1 ? 'a drone' : 'two drones'}`, 2500);
+  toast(T`You scoop up a colony of ${BEE_SPECIES[sp].name.toLowerCase()} bees: a princess and ${drones === 1 ? T`a drone` : T`two drones`}`, 2500);
   achieve('bees');
 }
 apiculture.onYoung = (x, y, z, sp, mate, kids) => {
   const fresh = kids.filter((k) => k !== sp && k !== mate);
   if (!fresh.length) return;
   achieve('mutation');
-  if (Math.hypot(x + 0.5 - player.pos.x, z + 0.5 - player.pos.z) < 32) toast(`A new kind of bee in the bee house: ${[...new Set(fresh)].map((k) => BEE_SPECIES[k].name.toLowerCase()).join(' and ')}!`, 3000);
+  if (Math.hypot(x + 0.5 - player.pos.x, z + 0.5 - player.pos.z) < 32) toast(T`A new kind of bee in the bee house: ${[...new Set(fresh)].map((k) => BEE_SPECIES[k].name.toLowerCase()).join(' and ')}!`, 3000);
 };
 
 // ---------- v32: tree taps ----------
@@ -12798,9 +12928,9 @@ function useTap(x, y, z, tid) {
     world.setBlock(x, y, z, TREE_TAP);
     giveDrops([[LATEX, lv]]);
     sound.pop();
-    toast(`You take ${lv} latex from the tap`, 1500);
+    toast(T`You take ${lv} latex from the tap`, 1500);
     achieve('latex');
-  } else toast(world.tapOnTree(x, y, z) ? `Latex is dripping slowly into the tap (0/${MAX_LATEX})` : 'Put the tap against a tree trunk: latex drips into it', 2000);
+  } else toast(world.tapOnTree(x, y, z) ? T`Latex is dripping slowly into the tap (0/${MAX_LATEX})` : T`Put the tap against a tree trunk: latex drips into it`, 2000);
 }
 window.minicraft.useTap = useTap;
 
@@ -12812,13 +12942,13 @@ function useDetonator(held, target) {
   const id = target && world.get(target.x, target.y, target.z);
   if (target && (id === DEMO_CHARGE || id === DEMO_CHARGE + 1)) {
     const i = links.findIndex(([x, y, z]) => x === target.x && y === target.y && z === target.z);
-    if (i >= 0) { links.splice(i, 1); world.setBlock(target.x, target.y, target.z, DEMO_CHARGE); toast(`Charge unlinked (${links.length} linked)`, 1500); }
-    else if (links.length >= DETONATOR_LINKS) toast(`A detonator can only hold ${DETONATOR_LINKS} charges`, 1800);
-    else { links.push([target.x, target.y, target.z]); world.setBlock(target.x, target.y, target.z, DEMO_CHARGE + 1); toast(`Charge linked (${links.length} linked). Stand well back, then use the detonator.`, 2200); }
+    if (i >= 0) { links.splice(i, 1); world.setBlock(target.x, target.y, target.z, DEMO_CHARGE); toast(T`Charge unlinked (${links.length} linked)`, 1500); }
+    else if (links.length >= DETONATOR_LINKS) toast(T`A detonator can only hold ${DETONATOR_LINKS} charges`, 1800);
+    else { links.push([target.x, target.y, target.z]); world.setBlock(target.x, target.y, target.z, DEMO_CHARGE + 1); toast(T`Charge linked (${links.length} linked). Stand well back, then use the detonator.`, 2200); }
     sound.click(); inventory.onChange();
     return;
   }
-  if (!links.length) { toast('No charges linked: tap demolition charges with the detonator first', 2000); return; }
+  if (!links.length) { toast(T`No charges linked: tap demolition charges with the detonator first`, 2000); return; }
   let fired = 0, far = 0;
   for (const [x, y, z] of links) {
     if (world.get(x, y, z) !== DEMO_CHARGE + 1) continue;
@@ -12829,8 +12959,8 @@ function useDetonator(held, target) {
   held.links = far ? links.filter(([x, y, z]) => world.get(x, y, z) === DEMO_CHARGE + 1 && !fuses.has(`${x},${y},${z}`)) : [];
   inventory.onChange();
   sound.click();
-  if (fired) { toast(`Detonating ${fired} charge${fired > 1 ? 's' : ''}!${far ? ` (${far} out of range)` : ''}`, 2000); achieve('demolition'); }
-  else toast(far ? 'The linked charges are out of range' : 'None of the linked charges are left', 2000);
+  if (fired) { toast(T`Detonating ${fired} charge${fired > 1 ? 's' : ''}!${far ? T` (${far} out of range)` : ''}`, 2000); achieve('demolition'); }
+  else toast(far ? T`The linked charges are out of range` : T`None of the linked charges are left`, 2000);
 }
 window.minicraft.useDetonator = useDetonator;
 // ---------- (next B) mornings ----------
@@ -12848,7 +12978,7 @@ function tickMorning() {
   vigilMorning(); // (R5)
   if (finale?.step === 5 && !finale.dim && day >= (finale.won ?? day) + RISE_DAYS) {
     finale.dim = true;
-    toast('Far off at the Starfall, the star flickers and dims: the Gloam has gathered itself again.', 5000);
+    toast(T`Far off at the Starfall, the star flickers and dims: the Gloam has gathered itself again.`, 5000);
   }
 }
 
@@ -12861,7 +12991,7 @@ function tickMorning() {
 const SETTLE_R = 32, SETTLE_MAX = 12, SETTLE_STORE_DAYS = 5;
 const SETTLER_NAMES = ['Aldo', 'Briony', 'Cass', 'Dorran', 'Elspeth', 'Fen', 'Gwyn', 'Hal', 'Ida', 'Jory', 'Kit', 'Linnet', 'Merrow', 'Nell', 'Orrin', 'Pell', 'Quill', 'Rue', 'Sable', 'Tobin', 'Una', 'Vesper', 'Wren', 'Yarrow'];
 const SETTLE_NAMES = ['Hearthrest', 'Brightwater', 'Stonecross', 'Larkfield', 'Fernholt', 'Wildmere', 'Kettlebrook', 'Ambervale', 'Thistledown', 'Copperhill'];
-const SETTLE_SIZES = [[10, 'Town'], [6, 'Village'], [3, 'Hamlet'], [0, 'Homestead']];
+const SETTLE_SIZES = [[10, T`Town`], [6, T`Village`], [3, T`Hamlet`], [0, T`Homestead`]];
 const settleSize = (n) => SETTLE_SIZES.find(([k]) => n >= k)[1];
 // what each kind of settler makes for you, each morning
 const SETTLER_MAKES = { farmer: [BK.BREAD, 2], cook: [BK.BAKED_FISH, 2], blacksmith: [BK.IRON_INGOT, 1], cleric: [BK.HEAL_TEA, 1], fisher: [BK.RAW_FISH, 3] };
@@ -12884,9 +13014,9 @@ function settleVillage() {
 }
 // Why a founding stone can't go here, or null.
 function cantFound(x, z) {
-  if (settlement) return `You've founded ${settlement.name} already (tap its stone to pack it up while no one lives there)`;
+  if (settlement) return T`You've founded ${settlement.name} already (tap its stone to pack it up while no one lives there)`;
   const v = world.generator.nearestVillage(x, z, 2);
-  if (v && Math.hypot(v.x - x, v.z - z) < 96) return `Too close to ${v.name}: found your own place further off`;
+  if (v && Math.hypot(v.x - x, v.z - z) < 96) return T`Too close to ${v.name}: found your own place further off`;
   return null;
 }
 function foundSettlement(x, y, z) {
@@ -12897,7 +13027,7 @@ function foundSettlement(x, y, z) {
   places.push({ kind: 'settlement', x, z, name: settlement.name });
   const g = villageEntry(settleV); g.rep = Math.max(g.rep ?? 0, 40); // (your own people count you a friend)
   sound.ding(0.6);
-  toast(`You founded ${settlement.name}! Build homes round the stone (a bed with a roof over it): each morning, someone new moves into an empty one.`, 5500);
+  toast(T`You founded ${settlement.name}! Build homes round the stone (a bed with a roof over it): each morning, someone new moves into an empty one.`, 5500);
 }
 // The beds round the stone that count as homes: under a roof, and not the one you sleep in yourself.
 function settleHomes() {
@@ -12944,7 +13074,7 @@ function settlementMorning() {
   for (const p of [...s.settlers]) {
     if (homesNow.some((h) => sameBed(h, p.bed))) continue;
     s.settlers.splice(s.settlers.indexOf(p), 1);
-    toast(`${p.name} has no home in ${s.name} any more, and moves on.`, 3500);
+    toast(T`${p.name} has no home in ${s.name} any more, and moves on.`, 3500);
   }
   // what they've made since yesterday
   const days = Math.min(SETTLE_STORE_DAYS, Math.max(0, day - (s.last ?? day)));
@@ -12963,7 +13093,7 @@ function settlementMorning() {
     const job = pickJob();
     const p = { name, sex: SETTLER_NAMES.indexOf(name) % 2 ? 'f' : 'm', job, work: settleWork(job), bed: free[0], day };
     s.settlers.push(p);
-    toast(`${name} the ${(JOB_NAMES[job] ?? 'Farmer').toLowerCase()} has moved into ${s.name}! (${s.settlers.length} living there)`, 4000);
+    toast(T`${name} the ${(JOB_NAMES[job] ?? 'Farmer').toLowerCase()} has moved into ${s.name}! (${s.settlers.length} living there)`, 4000);
     sound.pop();
     achieve('founder');
     if (s.settlers.length >= 10) achieve('township');
@@ -13000,11 +13130,11 @@ function renderSettlement() {
   if (!s) { closeSettlement(); return; }
   const homesNow = settleHomes(), free = homesNow.filter((h) => !s.settlers.some((p) => sameBed(h, p.bed))).length;
   $('settle-name').value = s.name;
-  $('settle-size').textContent = `${settleSize(s.settlers.length)} · founded on day ${s.day} · ${s.settlers.length} of ${SETTLE_MAX} living here`;
-  $('settle-hint').textContent = free ? `${free} home${free > 1 ? 's' : ''} standing empty: someone will move in tomorrow morning.` : s.settlers.length >= SETTLE_MAX ? 'Every home is full, and the place is as big as it gets.'
-    : 'No empty homes: build another (a bed with a roof over it, within 32 blocks of the stone) and someone will move in.';
-  $('settle-folk').innerHTML = s.settlers.length ? s.settlers.map((p) => `<li><b>${p.name}</b>, ${(JOB_NAMES[p.job] ?? 'Farmer').toLowerCase()} <small>since day ${p.day}</small></li>`).join('') : '<li><small>No one yet.</small></li>';
-  $('settle-store').innerHTML = s.store.length ? s.store.map(([id, n]) => `<span class="ing" title="${itemName(id)}"><img src="${icons[id]}" alt="">${n}</span>`).join('') : '<small>Nothing yet: your settlers bring what they make each morning.</small>';
+  $('settle-size').textContent = T`${settleSize(s.settlers.length)} · founded on day ${s.day} · ${s.settlers.length} of ${SETTLE_MAX} living here`;
+  $('settle-hint').textContent = free ? T`${free} home${free > 1 ? 's' : ''} standing empty: someone will move in tomorrow morning.` : s.settlers.length >= SETTLE_MAX ? T`Every home is full, and the place is as big as it gets.`
+    : T`No empty homes: build another (a bed with a roof over it, within 32 blocks of the stone) and someone will move in.`;
+  $('settle-folk').innerHTML = s.settlers.length ? s.settlers.map((p) => `<li><b>${p.name}</b>, ${(JOB_NAMES[p.job] ?? 'Farmer').toLowerCase()} <small>since day ${p.day}</small></li>`).join('') : T`<li><small>No one yet.</small></li>`;
+  $('settle-store').innerHTML = s.store.length ? s.store.map(([id, n]) => `<span class="ing" title="${itemName(id)}"><img src="${icons[id]}" alt="">${n}</span>`).join('') : T`<small>Nothing yet: your settlers bring what they make each morning.</small>`;
   $('settle-collect').disabled = !s.store.length;
   $('settle-pack').classList.toggle('hidden', s.settlers.length > 0);
 }
@@ -13031,7 +13161,7 @@ $('settle-pack').addEventListener('click', () => {
   settlement = null; settleV = null;
   places = places.filter((p) => p.kind !== 'settlement');
   closeSettlement();
-  toast('You pack up the founding stone, to set it down somewhere else.', 2500);
+  toast(T`You pack up the founding stone, to set it down somewhere else.`, 2500);
 });
 $('settle-close').addEventListener('click', closeSettlement);
 $('settle').addEventListener('click', (e) => { if (e.target.id === 'settle') closeSettlement(); });
@@ -13052,7 +13182,7 @@ function loadSettlement(o) {
 // A shrine whose guardian you beat stirs again a year (24 days) later, and what rises is stronger each time:
 // half as much health again, a quarter as much harm again, for every time it's been beaten. It leaves more
 // behind, too. The Gloam gathers itself again each year as well (see the Fallen Star).
-const RISE_DAYS = 24, RISEN = ['', 'Risen', 'Twice Risen', 'Thrice Risen'];
+const RISE_DAYS = 24, RISEN = ['', T`Risen`, T`Twice Risen`, T`Thrice Risen`];
 let risen = {}; // shrine "x,y,z" -> { day: when last beaten, level: times beaten }
 const risenTitle = (n) => RISEN[n] ?? `Risen ${n} Times`;
 function riseLevel(m, level, name) {
@@ -13069,7 +13199,7 @@ function stirShrine(x, y, z, shrine, name) {
   if (day < r.day + RISE_DAYS) return;
   net.capture++; try { world.setBlock(x, y, z, shrine); } finally { net.capture--; }
   sound.boom(0.3);
-  toast(`The shrine stirs again: ${name} has gathered its strength, and waits, ${risenTitle(r.level).toLowerCase()}.`, 4000);
+  toast(T`The shrine stirs again: ${name} has gathered its strength, and waits, ${risenTitle(r.level).toLowerCase()}.`, 4000);
 }
 // The rewards for beating one risen again, over what it always leaves.
 const risenSpoils = (level) => (level > 0 ? [[BK.GOLD_INGOT, 2 * level], [BK.CRYSTAL_SHARD, 2 * level], ...(level >= 2 ? [[BK.STARSTEEL_INGOT, level - 1]] : [])] : []);
@@ -13085,40 +13215,40 @@ window.minicraft.gapsB = { // (gaps B) for tests
 function useMould(x, y, z, tid, held) {
   if (tid === CHOC_MOULD) {
     const fill = MOULD_FILLS.find((f) => f.liquid === held?.id);
-    if (!fill) { toast('Pour melted chocolate, melted toffee or honey syrup into the mould (from a cooking pot)', 2400); return; }
+    if (!fill) { toast(T`Pour melted chocolate, melted toffee or honey syrup into the mould (from a cooking pot)`, 2400); return; }
     inventory.consumeHeld();
-    if (inventory.add(GLASS_BOTTLE, 1)) toast('Inventory full: dropped at your feet');
+    if (inventory.add(GLASS_BOTTLE, 1)) toast(T`Inventory full: dropped at your feet`);
     world.setBlock(x, y, z, fill.poured);
     sound.pour();
     const chill = world.mouldChill(x, y, z);
-    toast(`Poured. Leave it to set${chill > 1 ? ': it\'s nice and cold here, so it won\'t be long' : chill < 1 ? ', though it\'s too warm here for it to set quickly' : ''}.`, 2200);
+    toast(T`Poured. Leave it to set${chill > 1 ? T`: it's nice and cold here, so it won't be long` : chill < 1 ? T`, though it's too warm here for it to set quickly` : ''}.`, 2200);
     return;
   }
   const { fill, stage } = mouldFill(tid);
-  if (stage < 3) { toast(stage === 1 ? 'It\'s still runny' : 'It\'s nearly set', 1500); return; }
+  if (stage < 3) { toast(stage === 1 ? T`It's still runny` : T`It's nearly set`, 1500); return; }
   world.setBlock(x, y, z, CHOC_MOULD);
   sound.click();
   giveDrops([[fill.out, MOULD_BARS]]);
   if (fill.out === CHOC_BAR) achieve('chocolate');
 }
 function eatCakeSlice(x, y, z, tid) {
-  if (hunger > MAX_HUNGER - 1) { toast('You\'re not hungry'); return; }
+  if (hunger > MAX_HUNGER - 1) { toast(T`You're not hungry`); return; }
   const k = tid - CHOC_CAKE;
   hunger = Math.min(MAX_HUNGER, hunger + 5 * (1 + skillPerk('cooking', 'filling')));
   health = Math.min(MAX_HEALTH, health + 2);
   effects.fed = Math.max(effects.fed, 100);
   world.setBlock(x, y, z, k + 1 < CAKE_SLICES ? tid + 1 : AIR);
   sound.eat();
-  toast(k + 1 < CAKE_SLICES ? `Ate a slice of chocolate cake (${CAKE_SLICES - k - 1} left)` : 'Ate the last slice of chocolate cake', 1500);
+  toast(k + 1 < CAKE_SLICES ? T`Ate a slice of chocolate cake (${CAKE_SLICES - k - 1} left)` : T`Ate the last slice of chocolate cake`, 1500);
   renderHunger(); renderHealth();
 }
 window.minicraft.useMould = useMould;
 window.minicraft.eatCakeSlice = eatCakeSlice;
 
 // ---------- (next Ca) sea voyages: isles, their harbourmasters, sea charts ----------
-const ISLE_SAYS = { harbour: 'a harbour and a harbourmaster', camp: 'a castaway\'s camp', treasure: 'an X in the sand' };
+const ISLE_SAYS = { harbour: T`a harbour and a harbourmaster`, camp: T`a castaway's camp`, treasure: T`an X in the sand` };
 PLACE_NAMES.isle = 'Isle';
-RUMOUR_SAYS.isle = (w, p) => `Sailors talk of an isle called ${p.name} ${w}, with ${ISLE_SAYS[p.isle] ?? 'palms on it'}. You'd want a boat`;
+RUMOUR_SAYS.isle = (w, p) => T`Sailors talk of an isle called ${p.name} ${w}, with ${ISLE_SAYS[p.isle] ?? 'palms on it'}. You'd want a boat`;
 // the things left in a castaway's chest, and buried on a treasure isle
 const CAMP_LOOT = [
   [BK.COCONUT, 2, 5, 0.8], [BK.OYSTER, 2, 6, 0.6], [PEARL, 1, 2, 0.5], [STRING, 2, 6, 0.6], [BK.SAILCLOTH, 1, 2, 0.4], [FISHING_ROD, 1, 1, 0.3], [COIN, 2, 8, 0.6],
@@ -13148,7 +13278,7 @@ function tickIsles(dt) {
     const d = Math.hypot(t.x - p.x, t.z - p.z);
     if (d < 64 && !isleKnown(t)) {
       markIsle(t);
-      toast(`You sight an isle: ${t.name}. It's on your map`, 2500);
+      toast(T`You sight an isle: ${t.name}. It's on your map`, 2500);
       sound.pop();
     }
     if (d < t.R && p.y < SEA_LEVEL + 12 && p.y > SEA_LEVEL - 2) achieve('landfall');
@@ -13170,12 +13300,12 @@ function readSeaChart() {
   const g = world.generator, p = player.pos;
   const isles = (g.islesNear?.(p.x, p.z, 700) ?? []).filter((t) => !isleKnown(t)).map((t) => ({ t, d: Math.hypot(t.x - p.x, t.z - p.z) }))
     .filter((e) => e.d <= 700).sort((a, b) => a.d - b.d).slice(0, 3);
-  if (!isles.length) { toast('The chart shows no isles you don\'t already know within sailing distance', 2500); return; }
+  if (!isles.length) { toast(T`The chart shows no isles you don't already know within sailing distance`, 2500); return; }
   for (const { t } of isles) markIsle(t);
   inventory.consumeHeld();
   sound.click();
   const { t, d } = isles[0];
-  toast(`The chart shows ${isles.length === 1 ? 'an isle' : `${isles.length} isles`}, now on your map. The nearest is ${t.name}, ${Math.round(d / 10) * 10} blocks ${pointName(t.x - p.x, t.z - p.z)}`, 4000);
+  toast(T`The chart shows ${isles.length === 1 ? T`an isle` : T`${isles.length} isles`}, now on your map. The nearest is ${t.name}, ${Math.round(d / 10) * 10} blocks ${pointName(t.x - p.x, t.z - p.z)}`, 4000);
 }
 window.minicraft.isles = () => world.generator.islesNear(player.pos.x, player.pos.z, 400).map((t) => ({ ...t }));
 Object.assign(window.minicraft, { windAngle, windFrom, tickIsles, readSeaChart, isleLoot, putVehicle });
@@ -13207,7 +13337,7 @@ function startQuake(x = player.pos.x, z = player.pos.z, tell = true) {
   if (quake) return false;
   quake = { t: QUAKE_SECS + QUAKE_RUMBLE, x, z, rockIn: QUAKE_RUMBLE, near: Math.hypot(x - player.pos.x, z - player.pos.z) < 48 };
   sound.thunder?.(0.5, false);
-  toast('The ground rumbles under your feet…', 2200);
+  toast(T`The ground rumbles under your feet…`, 2200);
   if (tell && mpOn()) net.send({ t: 'hazard', k: 'quake', x, z });
   return true;
 }
@@ -13255,7 +13385,7 @@ function tickQuake(dt) {
     }
   }
   if (quake.t <= 0) {
-    if (quake.near && !dead) { toast('The shaking stops. The dust settles.', 2000); achieve('quake'); }
+    if (quake.near && !dead) { toast(T`The shaking stops. The dust settles.`, 2000); achieve('quake'); }
     quake = null;
   }
 }
@@ -13272,7 +13402,7 @@ function tickHazardRocks(dt) {
     scene.remove(r.mesh);
     hazardRocks.splice(i, 1);
     if (Math.hypot(r.x - p.x, r.y - p.y, r.z - p.z) < 24) sound.breakBlock('stone');
-    if (hit && !dead) damage(armoured(3), 'Crushed by falling rock');
+    if (hit && !dead) damage(armoured(3), T`Crushed by falling rock`);
     // it comes to rest as a heap of rubble where it lands
     if (landed && world.get(bx, by + 1, bz) === AIR && !(Math.floor(p.x) === bx && Math.floor(p.z) === bz && Math.abs(p.y - by - 1) < 2)) world.setBlock(bx, by + 1, bz, RED_SAND);
   }
@@ -13300,7 +13430,7 @@ function startFlood() {
   for (let i = cells.length - 1; i > 0; i--) if (cells.findIndex((c) => c[0] === cells[i][0] && c[1] === cells[i][1] && c[2] === cells[i][2]) < i) cells.splice(i, 1);
   for (let i = cells.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [cells[i], cells[j]] = [cells[j], cells[i]]; }
   flood = { t: FLOOD_SECS, todo: cells.slice(0, FLOOD_MAX), cells: [], washIn: 1 };
-  toast('After the storm the water is rising over its banks: keep to high ground, and watch your crops', 3500);
+  toast(T`After the storm the water is rising over its banks: keep to high ground, and watch your crops`, 3500);
   if (mpOn()) net.send({ t: 'hazard', k: 'flood', x: px, z: pz });
   return true;
 }
@@ -13338,7 +13468,7 @@ function tickFlood(dt) {
     for (const c of f.cells) if (world.get(...c) === WATER) world.setBlock(...c, AIR);
     const was = f.cells.length;
     flood = null;
-    if (was) { toast('The floodwater is going down', 2200); achieve('flood'); }
+    if (was) { toast(T`The floodwater is going down`, 2200); achieve('flood'); }
   }
 }
 
@@ -13357,7 +13487,7 @@ function startWildfire() {
     else continue;
     world.setBlock(fx, fy, fz, FIRE); fires.set(`${fx},${fy},${fz}`, 4 + Math.random() * 3);
     wildfire = { x: fx, z: fz, quiet: 0 };
-    toast(`Smoke on the wind to the ${pointName(fx - player.pos.x, fz - player.pos.z)}: a grass fire, and the wind is bringing it this way. Get clear, or dig a firebreak`, 4500);
+    toast(T`Smoke on the wind to the ${pointName(fx - player.pos.x, fz - player.pos.z)}: a grass fire, and the wind is bringing it this way. Get clear, or dig a firebreak`, 4500);
     if (mpOn()) net.send({ t: 'hazard', k: 'fire', x: fx, z: fz });
     return true;
   }
@@ -13387,7 +13517,7 @@ function tickWildfire(dt) {
   for (const k of fires.keys()) { const [x, , z] = k.split(',').map(Number); if (Math.hypot(x - wildfire.x, z - wildfire.z) < 96) { near = true; break; } }
   wildfire.quiet = near ? 0 : wildfire.quiet + dt;
   if (wildfire.quiet > 4) {
-    if (!dead && Math.hypot(player.pos.x - wildfire.x, player.pos.z - wildfire.z) < 96) { toast('The fire has burned itself out', 2000); achieve('wildfire'); }
+    if (!dead && Math.hypot(player.pos.x - wildfire.x, player.pos.z - wildfire.z) < 96) { toast(T`The fire has burned itself out`, 2000); achieve('wildfire'); }
     wildfire = null;
   }
 }
@@ -13436,7 +13566,7 @@ const modUseCtx = (id) => ({
 bindGame({
   toast: (text, secs = 2.5) => toast(escapeHtml(text), Math.max(0.5, Math.min(20, +secs || 2.5)) * 1000),
   player,
-  health: () => health, setHealth: (v) => { health = Math.max(0, Math.min(MAX_HEALTH, +v || 0)); if (health <= 0 && !dead) damage(1, 'Done in by a mod'); },
+  health: () => health, setHealth: (v) => { health = Math.max(0, Math.min(MAX_HEALTH, +v || 0)); if (health <= 0 && !dead) damage(1, T`Done in by a mod`); },
   hunger: () => hunger, setHunger: (v) => { hunger = Math.max(0, Math.min(MAX_HUNGER, +v || 0)); },
   held: () => inventory.heldId(),
   give: (id, n) => { if (!id || !(ITEMS[id] || isBlock(id))) return false; inventory.add(id, Math.max(1, n | 0)); return true; },
@@ -13464,7 +13594,7 @@ function closeModsPanel() {
 function renderModsPanel() {
   const box = $('mod-list'), list = modList();
   box.innerHTML = '';
-  if (!list.length) { box.innerHTML = '<p class="hint">No mods yet. Add one below: try the example mod to see what a mod can do.</p>'; return; }
+  if (!list.length) { box.innerHTML = T`<p class="hint">No mods yet. Add one below: try the example mod to see what a mod can do.</p>`; return; }
   for (const e of list) {
     const got = modsLoaded.find((m) => m.id === e.id);
     const row = document.createElement('div');
@@ -13472,20 +13602,20 @@ function renderModsPanel() {
     row.innerHTML = '<div class="mod-info"><b></b><small></small></div>';
     row.querySelector('b').textContent = `${got?.name || e.name}${got?.version ? ` ${got.version}` : ''}`;
     const small = row.querySelector('small');
-    if (!e.on) small.textContent = 'Off';
-    else if (!got) small.textContent = 'Added: reload the game to load it';
-    else if (!got.ok) { small.textContent = `Didn't load: ${got.error}`; small.classList.add('err'); }
+    if (!e.on) small.textContent = T`Off`;
+    else if (!got) small.textContent = T`Added: reload the game to load it`;
+    else if (!got.ok) { small.textContent = T`Didn't load: ${got.error}`; small.classList.add('err'); }
     else {
       const bits = [got.blocks.length && `${got.blocks.length} block${got.blocks.length > 1 ? 's' : ''}`, got.items.length && `${got.items.length} item${got.items.length > 1 ? 's' : ''}`,
         got.recipes && `${got.recipes} recipe${got.recipes > 1 ? 's' : ''}`, got.commands.length && got.commands.join(' ')].filter(Boolean);
-      small.textContent = `Loaded${bits.length ? `: ${bits.join(', ')}` : ''}`;
+      small.textContent = T`Loaded${bits.length ? `: ${bits.join(', ')}` : ''}`;
     }
     const tog = document.createElement('button');
     tog.className = 'btn small toggle' + (e.on ? ' on' : '');
-    tog.textContent = e.on ? 'On' : 'Off';
+    tog.textContent = e.on ? T`On` : T`Off`;
     tog.addEventListener('click', () => { saveModList(modList().map((m) => (m.id === e.id ? { ...m, on: !m.on } : m))); renderModsPanel(); });
     const del = document.createElement('button');
-    del.className = 'btn small'; del.textContent = 'Remove';
+    del.className = 'btn small'; del.textContent = T`Remove`;
     del.addEventListener('click', () => { saveModList(modList().filter((m) => m.id !== e.id)); renderModsPanel(); });
     row.append(tog, del);
     box.appendChild(row);
@@ -13496,11 +13626,11 @@ function addMod(entry) {
   const base = (entry.name || 'mod').toLowerCase().replace(/\.m?js$/, '').replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30) || 'mod';
   let id = base, k = 2;
   while (list.some((m) => m.id === id)) id = `${base}-${k++}`;
-  if (entry.url && list.some((m) => m.url === entry.url)) { toast('That mod is already added', 1600); return; }
+  if (entry.url && list.some((m) => m.url === entry.url)) { toast(T`That mod is already added`, 1600); return; }
   list.push({ id, name: entry.name.slice(0, 40), ...(entry.url ? { url: entry.url } : { src: entry.src }), on: true });
   saveModList(list);
   renderModsPanel();
-  toast(`Added "${escapeHtml(entry.name)}": reload the game to load it`, 2500);
+  toast(T`Added "${escapeHtml(entry.name)}": reload the game to load it`, 2500);
 }
 $('btn-mods').addEventListener('click', openModsPanel);
 $('btn-close-mods').addEventListener('click', closeModsPanel);
@@ -13520,7 +13650,7 @@ $('mod-file').addEventListener('change', async (e) => {
   const f = e.target.files?.[0];
   e.target.value = '';
   if (!f) return;
-  if (f.size > 512 * 1024) { toast('That file is too big for a mod (half a megabyte at most)', 2500); return; }
+  if (f.size > 512 * 1024) { toast(T`That file is too big for a mod (half a megabyte at most)`, 2500); return; }
   addMod({ name: f.name, src: await f.text() });
 });
 $('btn-mod-reload').addEventListener('click', () => window.location.reload());
@@ -13550,16 +13680,16 @@ function goToHush() {
   if (inHush(player.pos.x)) return Promise.resolve(false);
   hushReturn = { x: player.pos.x, y: player.pos.y, z: player.pos.z };
   const L = HUSH_LANDING;
-  return realmStep(L.x + 0.5, L.y + 0.02, L.z + 0.5, 0, () => toast('The Hush: everything is very still', 2500)).then(() => true);
+  return realmStep(L.x + 0.5, L.y + 0.02, L.z + 0.5, 0, () => toast(T`The Hush: everything is very still`, 2500)).then(() => true);
 }
 function leaveHush() {
   if (!inHush(player.pos.x)) return Promise.resolve(false);
   // back where you left the world from; or failing that your bed, or where the world began
   const to = worldReturn();
   hushReturn = null;
-  return realmStep(to.x, to.y, to.z, NaN, () => toast('Back in the world', 2000)).then(() => true);
+  return realmStep(to.x, to.y, to.z, NaN, () => toast(T`Back in the world`, 2000)).then(() => true);
 }
-function updateHushButton() { $('btn-hush').textContent = inHush(player?.pos.x ?? 0) ? 'Back to the world' : 'Go to the Hush'; }
+function updateHushButton() { $('btn-hush').textContent = inHush(player?.pos.x ?? 0) ? T`Back to the world` : T`Go to the Hush`; }
 $('btn-hush').addEventListener('click', () => { $('menu').classList.add('hidden'); paused = false; if (inHush(player.pos.x)) leaveHush(); else goToHush(); });
 Object.assign(window.minicraft, { goToHush, leaveHush, inHush: () => inHush(player.pos.x), HUSH_LANDING });
 Object.defineProperty(window.minicraft, 'hushReturn', { get: () => hushReturn, configurable: true });
@@ -13577,13 +13707,13 @@ const twinSpot = (x, z) => ({ x: HUSH_X + Math.floor(x / 8), z: Math.max(0, Math
 function openOtherDoor() {
   const g = gateAt, v = g && gateOf(g.x, g.y, g.z);
   if (!v || v[2] !== '1' || inHush(g.x)) return false;
-  if (!inventory.count(PORTAL_KEY)) { toast('It takes a second portal key to open the other door', 2500); return false; }
+  if (!inventory.count(PORTAL_KEY)) { toast(T`It takes a second portal key to open the other door`, 2500); return false; }
   inventory.remove(PORTAL_KEY, 1);
   frames.set(g.x, g.y, g.z, `W${v[1]}2|${gateName(v)}`);
   sound.ding(0.5);
   achieve('threshold'); // (R6)
-  toast('The second key turns, and the ring\'s light pales to gold. Through it, something very quiet is waiting.', 4000);
-  $('gates-head').textContent = 'Threshold';
+  toast(T`The second key turns, and the ring's light pales to gold. Through it, something very quiet is waiting.`, 4000);
+  $('gates-head').textContent = T`Threshold`;
   renderGatePanel();
   return true;
 }
@@ -13608,7 +13738,7 @@ async function crossThreshold() {
     closeGatePanel();
     const to = worldReturn();
     hushReturn = null;
-    await realmStep(to.x, to.y, to.z, NaN, () => toast('Back in the world', 2000));
+    await realmStep(to.x, to.y, to.z, NaN, () => toast(T`Back in the world`, 2000));
     return true;
   }
   hushReturn = { x: g.x + 0.5, y: g.y + 1.02, z: g.z + 0.5 }; // (the gate you came through)
@@ -13618,7 +13748,7 @@ async function crossThreshold() {
   if (twin) { await travelGate(twin); updateHushButton(); return true; }
   closeGatePanel();
   twinBuild = { x: at.x, z: at.z, name, f: +v[1], t: 20 };
-  await realmStep(at.x + 0.5, 100, at.z + 0.5, NaN, () => toast('The Hush: everything is very still', 2500));
+  await realmStep(at.x + 0.5, 100, at.z + 0.5, NaN, () => toast(T`The Hush: everything is very still`, 2500));
   return true;
 }
 // The twin is built once its part of the Hush has loaded: on the island top nearest the spot (with a little room
@@ -13661,7 +13791,7 @@ function tickThresholds(dt) {
     const [fx, fz] = FACING_DIRS[b.f] ?? [0, 1];
     player.yaw = Math.atan2(-fx, -fz); player.pitch = 0;
   }, 0);
-  toast(`You step out at ${b.name}'s twin, in the Hush`, 2500);
+  toast(T`You step out at ${b.name}'s twin, in the Hush`, 2500);
 }
 // the highest solid block in a column (-1 for none)
 function topSolid(x, z) {
@@ -13708,7 +13838,7 @@ function mistGivesBack() {
   player.vel.set(0, 0, 0); fallTop = null;
   if (ridingMob) dismount();
   damage(Math.min(MIST_HURT, health - 1), 'mist');
-  toast('The mist gives you back', 2500);
+  toast(T`The mist gives you back`, 2500);
 }
 const HUSH_LOOT = [
   [BK.GLEAM_INGOT, 1, 3, 0.6], [BK.LANTERN_POD, 2, 6, 0.8], [BK.CRYSTAL_SHARD, 2, 5, 0.6], [BK.COIN, 4, 12, 0.7],
@@ -13737,13 +13867,13 @@ mobs.onQuietSpawn = (m) => {
 };
 // The Hush Lantern: from the Hush, home to your bed (or where the world began), once a day.
 function useHushLantern() {
-  if (!inHush(player.pos.x)) { toast('Its light only means something in the Hush', 2000); return Promise.resolve(false); }
-  if (lanternDay === day) { toast('The lantern\'s light is spent for today: it burns again tomorrow', 2500); return Promise.resolve(false); }
+  if (!inHush(player.pos.x)) { toast(T`Its light only means something in the Hush`, 2000); return Promise.resolve(false); }
+  if (lanternDay === day) { toast(T`The lantern's light is spent for today: it burns again tomorrow`, 2500); return Promise.resolve(false); }
   lanternDay = day;
   const s = bedSpawn && !inHush(bedSpawn.x) ? null : world.generator.findSpawn();
   const to = s ? { x: s.x + 0.5, y: s.h + 1, z: s.z + 0.5 } : { x: bedSpawn.x + 0.5, y: bedSpawn.y + 1, z: bedSpawn.z + 0.5 };
   hushReturn = null;
-  return realmStep(to.x, to.y, to.z, NaN, () => toast('The lantern\'s light carries you home', 2500)).then(() => true);
+  return realmStep(to.x, to.y, to.z, NaN, () => toast(T`The lantern's light carries you home`, 2500)).then(() => true);
 }
 function tickHushLife() {
   // a mist cloak lets you drift down slowly (sneak to drop)
@@ -13772,7 +13902,7 @@ Object.defineProperty(window.minicraft, 'lanternDay', { get: () => lanternDay, s
 // for the Dawnstone and the Hushblade. A year on it comes again, stronger. Steps: 0 the Landing, 1 the spires, 2 the
 // Unlit, 3 done. Playing together, the spires are shared (they're blocks), and so is the fight.
 let vigil = null; // { step, lit: [5 × bool], level, won, dim }
-const VIGIL_STEPS = ['Reach the Landing', 'Light the five shard spires', 'Face the Unlit at the Landing, in the dim half', 'The Vigil is kept'];
+const VIGIL_STEPS = [T`Reach the Landing`, T`Light the five shard spires`, T`Face the Unlit at the Landing, in the dim half`, T`The Vigil is kept`];
 const KINDLE_TIME = 60, KINDLE_REACH = 28;
 let kindle = null; // the spire being held here: { k, x, y, z, left, wave }
 let vigilTimer = 0;
@@ -13790,16 +13920,16 @@ function nearLandingAnyone(r) {
 }
 function useSpireCrown(x, y, z, tid, held) {
   const k = [0, 1, 2, 3, 4].find((i) => { const c = spireAt(i).crown; return c[0] === x && c[1] === y && c[2] === z; });
-  if (tid === BK.SPIRE_CROWN + 2) { toast('The spire burns, steady and bright. Nothing of the dark comes near it.', 2400); return; }
-  if (tid === BK.SPIRE_CROWN + 1) { toast(kindle ? `Hold the spire! ${Math.ceil(kindle.left)} seconds to go` : 'A star mote kindles in the crown. Someone is holding this spire.', 2200); return; }
-  if (held?.id !== BK.STAR_MOTE) { toast('A crown of crystal round a dark hollow, the size of a star mote. Set one in it in the dim half.', 2800); return; }
-  if (!hushDim()) { toast('The crown won\'t take the mote while the Hush is bright: wait for the dim half.', 2600); return; }
+  if (tid === BK.SPIRE_CROWN + 2) { toast(T`The spire burns, steady and bright. Nothing of the dark comes near it.`, 2400); return; }
+  if (tid === BK.SPIRE_CROWN + 1) { toast(kindle ? T`Hold the spire! ${Math.ceil(kindle.left)} seconds to go` : T`A star mote kindles in the crown. Someone is holding this spire.`, 2200); return; }
+  if (held?.id !== BK.STAR_MOTE) { toast(T`A crown of crystal round a dark hollow, the size of a star mote. Set one in it in the dim half.`, 2800); return; }
+  if (!hushDim()) { toast(T`The crown won't take the mote while the Hush is bright: wait for the dim half.`, 2600); return; }
   if (k === undefined || kindle) return;
   inventory.consumeHeld();
   setQuiet(x, y, z, BK.SPIRE_CROWN + 1);
   kindle = { k, x, y, z, left: KINDLE_TIME, wave: 2 };
   sound.ding(0.5);
-  toast('The mote kindles in the crown, and the dark notices. Hold the spire for a minute!', 4000);
+  toast(T`The mote kindles in the crown, and the dark notices. Hold the spire for a minute!`, 4000);
 }
 // Holding a spire: waves of echoes and hushwings (none in a peaceful world), and if you go too far off (or fall), the
 // mote gutters out and drops back out of the crown.
@@ -13810,12 +13940,12 @@ function tickKindle(dt) {
   if (dead || !there || Math.hypot(player.pos.x - K.x - 0.5, player.pos.z - K.z - 0.5) > KINDLE_REACH) {
     kindle = null;
     if (there) { setQuiet(K.x, K.y, K.z, BK.SPIRE_CROWN); loose.spawn({ id: BK.STAR_MOTE, count: 1 }, { x: K.x + 0.5, y: K.y + 1.2, z: K.z + 0.5 }, { x: 0, y: 2, z: 0 }, 0.5); }
-    toast('The mote gutters out and falls from the crown: the spire wasn\'t held.', 3500);
+    toast(T`The mote gutters out and falls from the crown: the spire wasn't held.`, 3500);
     return;
   }
   const was = Math.ceil(K.left);
   K.left -= dt;
-  if (was !== Math.ceil(K.left) && [30, 10].includes(Math.ceil(K.left))) toast(`Hold on: ${Math.ceil(K.left)} seconds`, 1500);
+  if (was !== Math.ceil(K.left) && [30, 10].includes(Math.ceil(K.left))) toast(T`Hold on: ${Math.ceil(K.left)} seconds`, 1500);
   if ((K.wave -= dt) <= 0 && K.left > 4) {
     K.wave = 12;
     if (settings.difficulty !== 'peaceful') {
@@ -13840,7 +13970,7 @@ function lightSpire(k) {
   achieve('spire'); // (R6)
   for (const m of mobs.mobs) if (m.spec.hostile && !m.spec.boss && !m.dying && !m.puppet && Math.hypot(m.pos.x - s.x, m.pos.z - s.z) < BK.SPIRE_WARD) m.dying = 0.4;
   sound.levelUp?.() ?? sound.ding(1);
-  toast(`The spire is lit! Its light spreads over the islands round it (${spiresLit()} of 5).`, 4000);
+  toast(T`The spire is lit! Its light spreads over the islands round it (${spiresLit()} of 5).`, 4000);
   modEmit('spireLit', k);
   checkVigil();
   saveGame();
@@ -13864,7 +13994,7 @@ function checkVigil() {
   if (vigil.step === 1 && spiresLit() === 5) {
     vigil.step = 2;
     sound.boom(0.4);
-    toast('With the fifth spire lit, the faint star overhead flares. Something that was hiding from its light stirs... Go to the Landing in the dim half.', 7000);
+    toast(T`With the fifth spire lit, the faint star overhead flares. Something that was hiding from its light stirs... Go to the Landing in the dim half.`, 7000);
   }
 }
 function nearAnyoneElse(x, z, r) {
@@ -13886,7 +14016,7 @@ function tickVigil(dt) {
   if (!vigil && Math.hypot(player.pos.x - L.x, player.pos.z - L.z) < 40) {
     vigil = { step: 1, lit: [false, false, false, false, false], level: 0 };
     sound.ding(0.4);
-    toast('Overhead, a great faint star. As you look up, a hush falls deeper still: five spires wait to be lit round the Landing. (It\'s in your quest log, J)', 7000);
+    toast(T`Overhead, a great faint star. As you look up, a hush falls deeper still: five spires wait to be lit round the Landing. (It's in your quest log, J)`, 7000);
   }
   if (!vigil) return;
   checkVigil();
@@ -13899,9 +14029,9 @@ function summonUnlit() {
   if (!m) return null;
   m.angry = 1e6;
   Object.assign(m, { split: 6, drain: 10 });
-  riseLevel(m, vigil?.step === 3 ? vigil.level ?? 1 : 0, 'The Unlit');
+  riseLevel(m, vigil?.step === 3 ? vigil.level ?? 1 : 0, T`The Unlit`);
   sound.boom(0.6);
-  toast(`The star's light gutters, and a hole in it comes down to the Landing: ${m.bossName ?? 'the Unlit'}!`, 4500);
+  toast(T`The star's light gutters, and a hole in it comes down to the Landing: ${m.bossName ?? T`the Unlit`}!`, 4500);
   return m;
 }
 // The fight: it splits off shades of itself throughout; from 60% it drinks the light out of lamps near it to heal;
@@ -13910,7 +14040,7 @@ function tickUnlit(u, dt) {
   const L = HUSH_LANDING;
   if (!nearLandingAnyone(56)) {
     u.dying = 0.01;
-    if (inHush(player.pos.x) && Math.hypot(player.pos.x - L.x, player.pos.z - L.z) < 200) toast('The Unlit draws back into the dark. It will come again, in the dim half.', 3000);
+    if (inHush(player.pos.x) && Math.hypot(player.pos.x - L.x, player.pos.z - L.z) < 200) toast(T`The Unlit draws back into the dark. It will come again, in the dim half.`, 3000);
     return;
   }
   u.angry = 1e6;
@@ -13941,7 +14071,7 @@ function tickUnlit(u, dt) {
     if (drunk) {
       u.hp = Math.min(u.hpMax ?? u.spec.hp, u.hp + drunk * 0.05 * (u.hpMax ?? u.spec.hp));
       sound.whoosh?.() ?? sound.pop();
-      toast(drunk > 1 ? `The Unlit drinks the light out of ${drunk} lamps near it, and mends` : 'The Unlit drinks the light out of a lamp near it, and mends', 2200);
+      toast(drunk > 1 ? T`The Unlit drinks the light out of ${drunk} lamps near it, and mends` : T`The Unlit drinks the light out of a lamp near it, and mends`, 2200);
     }
   }
 }
@@ -13955,7 +14085,7 @@ function netVigil(m) {
   for (const k of mobs.mobs) if ((k.kind === 'unlit' || k.kind === 'unlitshade') && !k.dying) k.dying = 0.4;
   const L = HUSH_LANDING;
   if (dead || !inHush(player.pos.x) || Math.hypot(player.pos.x - L.x, player.pos.z - L.z) > 64) return; // (only those who were there)
-  toast(`${m.name ?? 'A friend'} strikes the last blow!`, 2500);
+  toast(T`${m.name ?? T`A friend`} strikes the last blow!`, 2500);
   vigilWon(Math.min(8, Math.max(0, m.lv | 0)));
 }
 function vigilWon(level = 0) {
@@ -13964,7 +14094,7 @@ function vigilWon(level = 0) {
     vigil.level = Math.min(8, Math.max(vigil.level ?? 1, level) + 1); vigil.won = day; vigil.dim = false;
     giveDrops([[COIN, 100], [BK.STAR_MOTE, 2], ...risenSpoils(Math.max(1, level))]);
     sound.levelUp?.() ?? sound.ding(1);
-    toast('The star burns full again. The Unlit will come back, a year from now, and stronger.', 4000);
+    toast(T`The star burns full again. The Unlit will come back, a year from now, and stronger.`, 4000);
     saveGame();
     return;
   }
@@ -13974,7 +14104,7 @@ function vigilWon(level = 0) {
   for (let i = 0; i < 5; i++) setTimeout(() => fireworks.launch(L.x + (Math.random() - 0.5) * 12, L.y + 1, L.z + (Math.random() - 0.5) * 12), i * 450);
   sound.levelUp?.() ?? sound.ding(1);
   achieve('vigil');
-  toast('The Unlit comes apart into the light. The Vigil is kept! Take the Dawnstone home: no creature of the dark comes near it.', 6000);
+  toast(T`The Unlit comes apart into the light. The Vigil is kept! Take the Dawnstone home: no creature of the dark comes near it.`, 6000);
   saveGame();
 }
 function loadVigil(v) {
@@ -13989,7 +14119,7 @@ function loadVigil(v) {
 function vigilMorning() {
   if (vigil?.step === 3 && !vigil.dim && day >= (vigil.won ?? day) + RISE_DAYS) {
     vigil.dim = true;
-    if (inHush(player.pos.x)) toast('Overhead, the star dims: the Unlit has gathered itself again. It waits for the dim half, at the Landing.', 5000);
+    if (inHush(player.pos.x)) toast(T`Overhead, the star dims: the Unlit has gathered itself again. It waits for the dim half, at the Landing.`, 5000);
   }
 }
 function vigilCard(el) {
@@ -13998,15 +14128,15 @@ function vigilCard(el) {
   const c = document.createElement('div');
   c.className = 'qs-card';
   c.innerHTML = '<div class="qs-head"><span class="qicon">✧</span><b></b></div><div class="qs-from"></div><div class="qs-prog"></div><div class="qs-way"></div>';
-  c.querySelector('b').textContent = st === 3 ? 'The Vigil: the Unlit returns' : `The Vigil (step ${st + 1} of 3)`;
-  c.querySelector('.qs-from').textContent = 'The faint star over the Hush · reward: the Dawnstone and the Hushblade';
-  c.querySelector('.qs-prog').textContent = st === 1 ? `${VIGIL_STEPS[1]}: ${spiresLit()} of 5 lit` : VIGIL_STEPS[Math.min(st, 2)];
+  c.querySelector('b').textContent = st === 3 ? T`The Vigil: the Unlit returns` : T`The Vigil (step ${st + 1} of 3)`;
+  c.querySelector('.qs-from').textContent = T`The faint star over the Hush · reward: the Dawnstone and the Hushblade`;
+  c.querySelector('.qs-prog').textContent = st === 1 ? T`${VIGIL_STEPS[1]}: ${spiresLit()} of 5 lit` : VIGIL_STEPS[Math.min(st, 2)];
   let to = null;
-  if (st === 1) { const k = vigil.lit.findIndex((l) => !l); if (k >= 0) { const s = spireAt(k); to = { x: s.x, z: s.z, what: 'The next spire' }; } }
-  else to = { x: HUSH_LANDING.x, z: HUSH_LANDING.z, what: 'The Landing' };
+  if (st === 1) { const k = vigil.lit.findIndex((l) => !l); if (k >= 0) { const s = spireAt(k); to = { x: s.x, z: s.z, what: T`The next spire` }; } }
+  else to = { x: HUSH_LANDING.x, z: HUSH_LANDING.z, what: T`The Landing` };
   if (to) {
-    if (!inHush(player.pos.x)) c.querySelector('.qs-way').textContent = `${to.what} is in the Hush`;
-    else { const d = Math.hypot(to.x - player.pos.x, to.z - player.pos.z); c.querySelector('.qs-way').textContent = d < 16 ? `${to.what}: it's right here` : `${to.what}: ${Math.round(d)} blocks ${wayTo(player.pos.x, player.pos.z, to.x, to.z)}`; }
+    if (!inHush(player.pos.x)) c.querySelector('.qs-way').textContent = T`${to.what} is in the Hush`;
+    else { const d = Math.hypot(to.x - player.pos.x, to.z - player.pos.z); c.querySelector('.qs-way').textContent = d < 16 ? T`${to.what}: it's right here` : T`${to.what}: ${Math.round(d)} blocks ${wayTo(player.pos.x, player.pos.z, to.x, to.z)}`; }
   }
   el.appendChild(c);
 }
@@ -14030,8 +14160,8 @@ window.minicraft.vigil = { // (R5) for tests
 let wardens = {}; // "kind:x,z" (its temple's or island's middle) -> { level: times beaten, won: the day it last was }
 let charmDay = -1; // the day a weather charm was last used
 const WARDENS = {
-  bellwarden: { name: 'The Bellwarden', drops: [[BK.BELL_CLAPPER, 1], [BK.BRONZE_BELL, 1]], place: 'belfry', ach: 'bellwarden' },
-  squall: { name: 'The Squall', drops: [[BK.STORM_CORE, 1], [BK.WEATHER_CHARM, 1]], place: 'eyrie', ach: 'squall' },
+  bellwarden: { name: T`The Bellwarden`, drops: [[BK.BELL_CLAPPER, 1], [BK.BRONZE_BELL, 1]], place: 'belfry', ach: 'bellwarden' },
+  squall: { name: T`The Squall`, drops: [[BK.STORM_CORE, 1], [BK.WEATHER_CHARM, 1]], place: 'eyrie', ach: 'squall' },
 };
 const wardenKey = (kind, s) => `${kind}:${s.x},${s.z}`;
 const wardenDue = (k) => { const r = wardens[k]; return !r || day >= r.won + RISE_DAYS; };
@@ -14081,7 +14211,7 @@ function wakeBellwarden(t) {
   m.angry = 1e6;
   for (const [vx, vz] of [[5, 6], [9, 6], [7, 4]]) if (world.get(x0 + vx, b, z0 + vz) === BK.SEA_BRICK) world.setBlock(x0 + vx, b, z0 + vz, BK.BUBBLE_VENT);
   sound.boom(0.5); bellTone(1, 0.8);
-  toast(`The great bell stirs on its chains: ${m.bossName ?? 'the Bellwarden'} wakes! Breathe at the bubbling vents in the floor.`, 4500);
+  toast(T`The great bell stirs on its chains: ${m.bossName ?? T`the Bellwarden`} wakes! Breathe at the bubbling vents in the floor.`, 4500);
   return m;
 }
 function wakeSquall(il) {
@@ -14092,7 +14222,7 @@ function wakeSquall(il) {
   riseLevel(m, wardens[k]?.level ?? 0, WARDENS.squall.name);
   m.angry = 1e6;
   sound.thunder(0.8, true);
-  toast(`The storm gathers itself over the island: ${m.bossName ?? 'the Squall'} comes for what was taken! Strike its core while it's lit, just after it throws.`, 5000);
+  toast(T`The storm gathers itself over the island: ${m.bossName ?? T`the Squall`} comes for what was taken! Strike its core while it's lit, just after it throws.`, 5000);
   return m;
 }
 function checkWardens() {
@@ -14126,7 +14256,7 @@ function tickBellwarden(m, dt) {
   if (frac < 0.5 && (m.darkIn -= dt) <= 0) {
     m.darkIn = 1.6;
     const lamp = templeLamps(m.temple).find(([x, y, z]) => world.get(x, y, z) === SEA_LANTERN);
-    if (lamp) { world.setBlock(...lamp, BK.SEA_BRICK); if (!m.darkened) { m.darkened = true; toast('The Bellwarden drinks the light: the temple\'s lanterns go dark, one by one', 2500); } }
+    if (lamp) { world.setBlock(...lamp, BK.SEA_BRICK); if (!m.darkened) { m.darkened = true; toast(T`The Bellwarden drinks the light: the temple's lanterns go dark, one by one`, 2500); } }
   }
 }
 function tickSquall(m, dt) {
@@ -14134,7 +14264,7 @@ function tickSquall(m, dt) {
   if (!(weather.raining && weather.storm) || !anyoneNear(I.x, I.top, I.z, 64)) {
     m.dying = 0.01;
     for (const s of mobs.mobs) if (s.kind === 'squallet' && !s.dying && !s.puppet) s.dying = 0.4;
-    if (Math.hypot(player.pos.x - I.x, player.pos.z - I.z) < 64) toast('The Squall blows itself out. It will come back with the next storm.', 3000);
+    if (Math.hypot(player.pos.x - I.x, player.pos.z - I.z) < 64) toast(T`The Squall blows itself out. It will come back with the next storm.`, 3000);
     return;
   }
   m.angry = 1e6;
@@ -14147,10 +14277,10 @@ function tickSquall(m, dt) {
     m.split = true;
     for (let i = 0; i < 3; i++) {
       const a = (i / 3) * Math.PI * 2, s = mobs.spawn('squallet', m.pos.x + Math.cos(a) * 2, m.pos.y, m.pos.z + Math.sin(a) * 2);
-      if (s) { s.angry = 1e6; riseLevel(s, m.level ?? 0, 'Little Squall'); }
+      if (s) { s.angry = 1e6; riseLevel(s, m.level ?? 0, T`Little Squall`); }
     }
     sound.poof();
-    toast('The Squall tears itself apart: little squalls spin off it!', 2500);
+    toast(T`The Squall tears itself apart: little squalls spin off it!`, 2500);
   }
 }
 // what each game feels of a guardian near it (its own, or a puppet of another's)
@@ -14184,7 +14314,7 @@ function feelSquall(m, dt) {
   if (lit && !m.wasLit && !dead && d < 40) { // it throws lightning: at you, if you're in metal
     const metal = wearingMetal(), r = metal ? 0 : 3 + Math.random() * 3, a = Math.random() * Math.PI * 2;
     lightning(Math.floor(player.pos.x + Math.cos(a) * r), Math.floor(player.pos.z + Math.sin(a) * r));
-    if (metal && !m.warnedMetal) { m.warnedMetal = true; toast('The Squall\'s lightning finds your metal armour!', 2500); }
+    if (metal && !m.warnedMetal) { m.warnedMetal = true; toast(T`The Squall's lightning finds your metal armour!`, 2500); }
   }
   m.wasLit = lit;
   // its gusts push you toward the island's edge
@@ -14196,7 +14326,7 @@ function feelSquall(m, dt) {
       const gx = player.pos.x - I.x, gz = player.pos.z - I.z, gd = Math.hypot(gx, gz) || 1;
       player.kx = (gx / gd) * 11; player.kz = (gz / gd) * 11;
       sound.whoosh?.() ?? sound.swish();
-      toast('A gust shoves you toward the edge!', 1200);
+      toast(T`A gust shoves you toward the edge!`, 1200);
     }
   }
 }
@@ -14230,7 +14360,7 @@ function netWarden(m) {
   if (activeSlot !== MP_SLOT || !worldReady || !WARDENS[m.kind] || !Number.isFinite(m.x) || !Number.isFinite(m.z)) return;
   for (const k of mobs.mobs) if ((k.kind === m.kind || (m.kind === 'squall' && k.kind === 'squallet')) && !k.dying && Math.hypot(k.pos.x - m.x, k.pos.z - m.z) < 80) k.dying = 0.4;
   const near = !dead && Math.hypot(player.pos.x - m.x, player.pos.z - m.z) < 64;
-  if (near) toast(`${m.name ?? 'A friend'} strikes the last blow!`, 2500);
+  if (near) toast(T`${m.name ?? T`A friend`} strikes the last blow!`, 2500);
   wardenWon(m.kind, m.x, m.z, Math.min(8, Math.max(0, m.lv | 0)), false, !near);
 }
 function wardenWon(kind, x, z, level, mine, away = false) {
@@ -14247,8 +14377,8 @@ function wardenWon(kind, x, z, level, mine, away = false) {
   achieve(info.ach);
   sound.levelUp?.() ?? sound.ding(1);
   if (kind === 'bellwarden') bellTone(1, 1.2);
-  toast(kind === 'bellwarden' ? 'The Bellwarden falls silent, and the temple\'s lanterns come back on. It will wake again a year from now, stronger.'
-    : 'The Squall comes apart in a last thunderclap, and the storm eases. It will come again a year from now, stronger.', 5000);
+  toast(kind === 'bellwarden' ? T`The Bellwarden falls silent, and the temple's lanterns come back on. It will wake again a year from now, stronger.`
+    : T`The Squall comes apart in a last thunderclap, and the storm eases. It will come again a year from now, stronger.`, 5000);
   saveGame();
 }
 function loadWardens(save) {
@@ -14279,7 +14409,7 @@ function chargeStormglass(x, y, z) {
 function ringBronzeBell(x, y, z, fromNet = false, by = null) {
   const dx = x + 0.5 - player.pos.x, dz = z + 0.5 - player.pos.z, d = Math.hypot(dx, dz);
   bellTone(Math.max(0.25, 1 - d / 400));
-  if (d > 6) addChat(null, `${by ? `${by}'s bell` : 'A bell'} rings, ${Math.round(d)} blocks to the ${pointName(dx, dz)}`);
+  if (d > 6) addChat(null, T`${by ? T`${by}'s bell` : T`A bell`} rings, ${Math.round(d)} blocks to the ${pointName(dx, dz)}`);
   if (!fromNet && mpOn()) net.send({ t: 'bell', x, y, z });
 }
 machines.onBell = (x, y, z) => ringBronzeBell(x, y, z);
@@ -14289,11 +14419,11 @@ function netBell(m) {
 }
 // a weather charm: calls up the rain, or clears it, once a day
 function useWeatherCharm() {
-  if (charmDay === day) { toast('The charm is spent for today. It wakes again tomorrow.', 2500); return; }
+  if (charmDay === day) { toast(T`The charm is spent for today. It wakes again tomorrow.`, 2500); return; }
   charmDay = day;
   const rain = !weather.raining;
   sound.ding(0.6);
-  toast(rain ? 'You turn the charm: the clouds gather, and it starts to rain' : 'You turn the charm: the clouds break up, and the rain stops', 3000);
+  toast(rain ? T`You turn the charm: the clouds gather, and it starts to rain` : T`You turn the charm: the clouds break up, and the rain stops`, 3000);
   if (mpOn() && !net.isHost) { net.send({ t: 'charm', v: rain ? 'rain' : 'clear' }); return; }
   if (rain) weather.set(true); else weather.set(false);
   if (mpOn()) sendClock('admin');
@@ -14303,3 +14433,168 @@ window.minicraft.wardens = { // (F6) for tests
   wardenSite, templeLamps, wakeBellwarden, wakeSquall, checkWardens, tickWardens, winWarden, wardenWon, netWarden, ventUnder, wearingMetal, useWeatherCharm, ringBronzeBell, chargeStormglass, tidalHit,
   get air() { return air; }, set air(v) { air = v; },
 };
+
+// ---------- (F7) clothes ----------
+// Four slots beside the armour (hat, coat, legs, feet), only for looks: they're drawn over whatever armour you wear,
+// and that still counts. A banner in the coat slot is worn as a cape. Others see them (they travel with your look),
+// and so do photo mode, third person and armour stands. Made at a loom (tapped without a banner), recoloured there or
+// with a loaded paint roller; the village workers sell their own.
+const LOOM_CLOTHES = { clothes: true }; // (what the loom holds while it's making clothes)
+let loomCloth = null; // (the piece of clothing you came to the loom holding, to recolour)
+const fitsCloth = (s, k) => !s || clothSlot(s.id) === k || (k === 1 && s.id === BANNER);
+const cleanDye = (d) => (Number.isInteger(d) && d >= 0 && d < COLORS.length ? d : undefined);
+function clothStack(id, dye, pat) {
+  if (id === BANNER) { const p = cleanPat(pat); return { id, count: 1, ...(p && p !== '0' ? { pat: p } : {}) }; }
+  if (!isClothes(id)) return null;
+  const d = cleanDye(dye);
+  return { id, count: 1, ...(d !== undefined ? { dye: d } : {}) };
+}
+function loadClothes(list) {
+  for (let k = 0; k < 4; k++) {
+    const s = list?.[k];
+    clothes[k] = s && fitsCloth(s, k) ? clothStack(s.id, s.dye, s.pat) : null;
+  }
+  refreshLook();
+}
+// your look with what you're wearing, for your own figure and everyone else's game
+function lookNow() { return { ...settings.look, ...lookClothes(clothes, BANNER) }; }
+function refreshLook() {
+  const look = lookNow();
+  avatar.setLook(look); viewmodel.setLook(look);
+  if (net.live) net.send({ t: 'look', look });
+}
+// an armour stand's entry for a clothes slot ([id, dye] or [BANNER, design]) as a stack
+const standCloth = (g, k) => (Array.isArray(g) && (clothSlot(g[0]) === k || (k === 1 && g[0] === BANNER)) ? clothStack(g[0], g[1], g[1]) : null);
+// between the backpack and a clothes slot (i and j are panel slots, one of them a clothes slot)
+function swapClothes(i, j) {
+  const [k, s] = i >= CLOTHES_SLOT ? [i - CLOTHES_SLOT, j] : [j - CLOTHES_SLOT, i];
+  if (s >= ARMOUR_SLOT) return; // (not between two worn slots)
+  const item = inventory.slots[s];
+  if (!fitsCloth(item, k)) { toast(k === 1 ? T`Only a coat (or a banner, as a cape) goes there` : T`Only ${['a hat', '', 'trousers or a skirt', 'boots or shoes'][k]} go${k ? '' : 'es'} there`, 1800); return; }
+  inventory.slots[s] = clothes[k];
+  clothes[k] = item ? { ...item, count: 1 } : null;
+  sound.pop();
+  inventory.onChange();
+  refreshLook();
+}
+// tap holding a piece of clothing to put it on
+function wearHeldClothes() {
+  const held = inventory.held(), k = clothSlot(held.id);
+  inventory.slots[inventory.selected] = clothes[k];
+  clothes[k] = { ...held, count: 1 };
+  inventory.onChange();
+  sound.pop();
+  refreshLook();
+  toast(T`Wearing ${itemName(held.id).toLowerCase()}${Number.isInteger(held.dye) ? ` (${COLOUR_NAMES[held.dye].toLowerCase()})` : ''}`, 1500);
+}
+// a dyed piece's icon
+function clothIcon(id, dye) {
+  const cache = (clothIcon.cache ??= new Map()), key = id * 16 + dye;
+  let url = cache.get(key);
+  if (!url) {
+    const small = document.createElement('canvas'); small.width = small.height = 16;
+    paintCloth(small.getContext('2d'), id, dye);
+    const c = document.createElement('canvas'); c.width = c.height = 64;
+    const g = c.getContext('2d'); g.imageSmoothingEnabled = false; g.drawImage(small, 0, 0, 64, 64);
+    url = c.toDataURL();
+    cache.set(key, url);
+  }
+  return url;
+}
+// a loaded roller dropped on a piece of clothing in the inventory dyes it the roller's colour (a coat of paint)
+function rollerClothes(roller, piece) {
+  const { c, coats } = rollerLoad(roller);
+  if (!(roller.paint > 0) || coats <= 0) { toast(T`Load the roller with a dye first`, 1500); return true; }
+  if (piece.dye === c) { toast(T`It's ${COLOUR_NAMES[c].toLowerCase()} already`, 1200); return true; }
+  piece.dye = c;
+  if (coats > 1) roller.paint = c * 1000 + coats - 1; else delete roller.paint;
+  sound.place('wool');
+  toast(`${itemName(piece.id)}: ${COLOUR_NAMES[c].toLowerCase()}`, 1400);
+  inventory.onChange();
+  return true;
+}
+// The loom, tapped without a banner: make clothes (wool, or flowers for a crown, and a dye unless it's white), or
+// recolour the piece you're holding (a dye).
+const FLOWER_IDS = BK.FLOWERS.map((f) => f.id);
+const flowerCount = () => FLOWER_IDS.reduce((n, id) => n + inventory.count(id), 0);
+function clothCost(st) {
+  return st.flowers ? `${st.flowers} flowers` : `${st.wool} wool`;
+}
+function canMakeCloth(st, c) {
+  if (creative) return true;
+  if (st.flowers ? flowerCount() < st.flowers : inventory.count(WOOL) < st.wool) return false;
+  return c === 0 || inventory.count(DYE + c) > 0;
+}
+function openClothesLoom(held) {
+  loomStack = LOOM_CLOTHES;
+  loomCloth = held && isClothes(held.id) ? held : null;
+  if (loomCloth && Number.isInteger(loomCloth.dye)) loomColour = loomCloth.dye;
+  paused = true; controls.reset(); document.exitPointerLock?.();
+  $('loom').classList.remove('hidden');
+  $('loom-banner').classList.add('hidden'); $('loom-clothes').classList.remove('hidden');
+  renderClothesLoom();
+}
+function makeCloth(i) {
+  const st = CLOTH_STYLES[i], c = loomColour;
+  if (!canMakeCloth(st, c)) { toast(T`You need ${clothCost(st)}${c ? T` and ${COLOUR_NAMES[c].toLowerCase()} dye` : ''}`, 1800); return; }
+  if (!creative) {
+    if (st.flowers) { let n = st.flowers; for (const id of FLOWER_IDS) { const k = Math.min(n, inventory.count(id)); if (k) { inventory.remove(id, k); n -= k; } } }
+    else inventory.remove(WOOL, st.wool);
+    if (c) inventory.remove(DYE + c, 1);
+  }
+  if (inventory.addItem({ id: CLOTHES + i, count: 1, dye: c }) > 0) toast(T`Inventory full: dropped at your feet`);
+  else toast(T`Made ${COLOUR_NAMES[c].toLowerCase()} ${st.name.toLowerCase()}`, 1400);
+  sound.place('wool');
+  achieve('tailor');
+  renderClothesLoom();
+}
+function recolourCloth() {
+  const s = loomCloth, c = loomColour;
+  if (!s || inventory.slots.indexOf(s) < 0) { loomCloth = null; renderClothesLoom(); return; }
+  if (s.dye === c) return;
+  if (!creative && !inventory.count(DYE + c)) { toast(T`You need ${COLOUR_NAMES[c].toLowerCase()} dye for that`, 1800); return; }
+  if (!creative) inventory.remove(DYE + c, 1);
+  s.dye = c;
+  sound.place('wool');
+  inventory.onChange();
+  renderClothesLoom();
+}
+function renderClothesLoom() {
+  const sw = $('loom-cl-colours');
+  sw.textContent = '';
+  COLORS.forEach((c, i) => {
+    const b = document.createElement('button');
+    const has = creative || !i || inventory.count(DYE + i) > 0;
+    b.className = 'loom-swatch' + (i === loomColour ? ' on' : '') + (has ? '' : ' none');
+    b.style.background = `rgb(${c.rgb.join(',')})`;
+    b.title = b.ariaLabel = `${c.name}${has ? '' : T` (no dye)`}`;
+    b.addEventListener('click', () => { loomColour = i; renderClothesLoom(); });
+    sw.append(b);
+  });
+  const held = $('loom-cl-held');
+  held.textContent = '';
+  if (loomCloth && inventory.slots.indexOf(loomCloth) >= 0) {
+    const b = document.createElement('button');
+    b.className = 'btn small loom-copy';
+    const img = document.createElement('img'); img.src = clothIcon(loomCloth.id, loomColour); img.alt = '';
+    b.append(img, document.createTextNode(T` Dye your ${itemName(loomCloth.id).toLowerCase()} ${COLOUR_NAMES[loomColour].toLowerCase()} (a dye)`));
+    b.disabled = loomCloth.dye === loomColour;
+    b.addEventListener('click', recolourCloth);
+    held.append(b);
+  }
+  const box = $('loom-cl-styles');
+  box.textContent = '';
+  CLOTH_STYLES.forEach((st, i) => {
+    if (st.job) return; // (the workers' own clothes are bought from them)
+    const b = document.createElement('button');
+    b.className = 'loom-cloth' + (canMakeCloth(st, loomColour) ? '' : ' none');
+    b.title = b.ariaLabel = `${st.name}: ${clothCost(st)}`;
+    const img = document.createElement('img'); img.src = clothIcon(CLOTHES + i, loomColour); img.alt = '';
+    b.append(img);
+    b.addEventListener('click', () => makeCloth(i));
+    box.append(b);
+  });
+  const have = creative ? 'creative: nothing needed' : `you have ${inventory.count(WOOL)} wool, ${flowerCount()} flowers, ${loomColour ? `${inventory.count(DYE + loomColour)} ${COLOUR_NAMES[loomColour].toLowerCase()} dye` : 'white needs no dye'}`;
+  $('loom-cl-cost').textContent = `(${have})`;
+}
+Object.assign(window.minicraft, { clothes, lookNow, refreshLook, swapClothes, makeCloth, CLOTHES_SLOT, openClothesLoom, standGear, useStand, standDrops, renderInventory, applySaver, battery, saving, uiZoom, renderer, openMenu: () => $('btn-menu').click(), toast, LANGS });

@@ -3,6 +3,9 @@
 // a character like yours, with their name over their head, gliding smoothly between the updates.
 
 import * as THREE from 'three';
+import { t } from './i18n.js';
+// (F8) the server's words come as a key and values, shown in this player's language (or as the English text)
+const said = (m) => (typeof m.k === 'string' ? t.fmt(m.k, Array.isArray(m.v) ? m.v : []) : String(m.text ?? ''));
 import { Avatar } from './held.js';
 
 function nameTag(text) {
@@ -105,15 +108,15 @@ export class Net {
       case 'chat': this.d.on.chat?.(m.name, m.text, m.id === this.id); break;
       case 'pvp': this.pvp = !!m.on; this.d.on.pvp?.(this.pvp, m.by); break;
       case 'hit': if (this.pvp) this.d.on.hit?.(m, this.remotes.get(m.id)); break;
-      case 'note': this.d.on.chat?.(null, m.text, false, m.sys); break;
+      case 'note': this.d.on.chat?.(null, said(m), false, m.sys); break;
       case 'finale': this.d.on.finale?.(m); break;
       case 'vigil': this.d.on.vigil?.(m); break; // (R5) the Unlit beaten at the Landing
       case 'warden': this.d.on.warden?.(m); break; // (F6) the Bellwarden or the Squall beaten
       case 'bell': this.d.on.bell?.(m); break; // (F6) a bronze bell rung
       case 'hazard': this.d.on.hazard?.(m); break; // (E7)
       // (E1) admin
-      case 'denied': this.ended = { st: 'denied', text: String(m.text ?? '') }; break;
-      case 'kicked': this.ended = { st: 'kicked', text: String(m.text ?? '') }; break;
+      case 'denied': this.ended = { st: 'denied', text: said(m) }; break;
+      case 'kicked': this.ended = { st: 'kicked', text: said(m) }; break;
       case 'role': this.op = !!m.op; this.mayPvp = !!m.pvp; this.opsSet = !!m.opsSet; this.d.on.role?.(); break;
       case 'areas': this.areas = Array.isArray(m.l) ? m.l : []; break;
       case 'tp': if (Array.isArray(m.p) && m.p.every(Number.isFinite)) this.d.on.tp?.(m.p, m.by); break;

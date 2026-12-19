@@ -6,7 +6,9 @@
 //   Avatar        - a person made of boxes: you in photo mode and the third-person view, and other
 //                   players in multiplayer. It walks, swims, swings and holds what's in its hand.
 import * as THREE from 'three';
-import { BLOCKS, isBlock } from './blocks.js';
+import { BLOCKS, isBlock, COLORS } from './blocks.js';
+import { CLOTHES, CLOTH_STYLES, clothColour, clothBoxes, cleanClothes } from './clothes.js';
+import { drawBanner } from './heraldry.js';
 import { ATLAS_COLS } from './textures.js';
 
 // face brightness for box faces (+x, -x, +y, -y, +z, -z), matching the world's block shading
@@ -108,7 +110,7 @@ export function heldMesh(id, atlasTex, iconCanvases) {
 }
 
 // Is this item held like a tool (handle in the fist, pointing up and forward)?
-const toolLike = (id, ITEMS) => !!(ITEMS[id]?.tool || ITEMS[id]?.weapon || /rod|bow|sword|axe|pick|shovel|hoe|shears|wand|spanner|hammer|drill|saw|knife|scoop/i.test(ITEMS[id]?.name ?? ''));
+const toolLike = (id, ITEMS) => !!(ITEMS[id]?.tool || ITEMS[id]?.weapon || /rod|bow|sword|axe|pick|shovel|hoe|shears|wand|spanner|hammer|drill|saw|knife|scoop/i.test(ITEMS[id]?.nameEn ?? ITEMS[id]?.name ?? ''));
 
 // ---------- looks ----------
 
@@ -120,6 +122,12 @@ export const LOOKS = {
 };
 export const randomLook = () => Object.fromEntries(Object.entries(LOOKS).map(([k, list]) => [k, Math.floor(Math.random() * list.length)]));
 const lookColour = (look, part) => LOOKS[part][((look?.[part] ?? 0) % LOOKS[part].length + LOOKS[part].length) % LOOKS[part].length];
+// (F7) a worn coat with sleeves: the first-person arm's sleeve takes its colour
+const SLEEVED = new Set(['longcoat', 'jacket', 'robe', 'clericrobe', 'navycoat']);
+function sleeveColour(look) {
+  const e = cleanClothes(look).clothes[1];
+  return e && SLEEVED.has(CLOTH_STYLES[e[0]].key) ? clothColour(CLOTHES + e[0], e[1], COLORS) : lookColour(look, 'shirt');
+}
 
 function shadedBox(w, h, d, color) {
   const g = new THREE.BoxGeometry(w, h, d);
@@ -178,7 +186,7 @@ export class Viewmodel {
   }
 
   setLook(look) {
-    const skin = new THREE.Color(lookColour(look, 'skin')), shirt = new THREE.Color(lookColour(look, 'shirt'));
+    const skin = new THREE.Color(lookColour(look, 'skin')), shirt = new THREE.Color(sleeveColour(look));
     this.skin = skin; this.shirt = shirt;
   }
 
@@ -327,6 +335,26 @@ export class Avatar {
     glider.visible = false;
     this.body.add(glider);
     this.parts = { legL, legR, armL, armR, head, hand, glider };
+    // (F7) clothes, over everything else (and over armour, which isn't drawn), and a banner worn as a cape
+    const worn = cleanClothes(look);
+    for (const e of worn.clothes) {
+      if (!e) continue;
+      const id = CLOTHES + e[0];
+      for (const [part, size, col, pos] of clothBoxes(id, clothColour(id, e[1], COLORS))) this.box(part === 'body' ? B : this.parts[part], size, col, pos);
+    }
+    this.capeMat?.map?.dispose(); this.capeMat?.dispose(); this.capeMat = null;
+    if (worn.cape !== undefined) {
+      const cv = document.createElement('canvas'); cv.width = 20; cv.height = 40;
+      drawBanner(cv.getContext('2d'), worn.cape, 20, 40, COLORS.map((k) => k.rgb));
+      const tex = new THREE.CanvasTexture(cv);
+      tex.magFilter = THREE.NearestFilter; tex.colorSpace = THREE.SRGBColorSpace;
+      this.capeMat = new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide });
+      const g = new THREE.PlaneGeometry(0.56, 1.12); this.geos.push(g);
+      const cape = new THREE.Mesh(g, this.capeMat);
+      cape.position.set(0, 0.86, 0.17); cape.rotation.set(0.06, Math.PI, 0); // (the banner's front faces out behind you)
+      B.add(cape);
+      this.box(B, [0.6, 0.06, 0.3], 0x6e4a28, [0, 1.41, 0.02]); // (the bar across your shoulders it hangs from)
+    }
     this.heldShown = -1;
   }
 
@@ -382,12 +410,14 @@ export class Avatar {
     }
     lightColour(this.light, light);
     this.mat.color.copy(this.light);
+    if (this.capeMat) this.capeMat.color.copy(this.light);
     if (this.held) this.held.material.color.copy(this.light);
   }
 
   dispose() {
     for (const g of this.geos) g.dispose();
     this.mat.dispose();
+    this.capeMat?.map?.dispose(); this.capeMat?.dispose();
     this.held?.material.dispose();
     this.root.parent?.remove(this.root);
   }

@@ -2453,7 +2453,7 @@ RECIPES.push({ out: [MARKET_STALL, 1], in: [[PLANKS, 6], [LOG, 4], [WOOL, 3]], t
 // burning them away; rain puts it out.
 export const FIRE = 1347;
 block(FIRE, { name: 'Fire', sound: 'leaves', tex: T.FIRE, transparent: true, solid: false, shape: 'cross', hardness: 0, light: 13, drop: 0 });
-export const isFlammable = (id) => !!id && (isLeaves(id) || id === LOG || id === PLANKS || /(Wool|Log|Planks|Leaves)$/.test(BLOCKS[id]?.name ?? '')) && !BLOCKS[id]?.station;
+export const isFlammable = (id) => !!id && (isLeaves(id) || id === LOG || id === PLANKS || /(Wool|Log|Planks|Leaves)$/.test(BLOCKS[id]?.nameEn ?? BLOCKS[id]?.name ?? '')) && !BLOCKS[id]?.station;
 
 // ---------- v26 C: more crops ----------
 // Carrots and potatoes are planted as they are; pumpkin seeds grow a vine that sets a pumpkin on the ground
@@ -4228,6 +4228,16 @@ RECIPES.push(
   { out: [TIDAL_HAMMER, 1], in: [[BELL_CLAPPER, 1], [BRONZE_INGOT, 4], [STICK, 2]], table: true },
   { out: [STORMGLASS, 4], in: [[STORM_CORE, 1], [GLASS, 4], [COPPER_INGOT, 4]], table: true },
 );
+
+// ---------- (F7) clothes ----------
+// Hats, coats, legs and feet, worn over armour for looks (see clothes.js). Made at a loom (from wool, and a dye for
+// the colour), or bought from the village workers whose clothes they are.
+export { CLOTHES, CLOTH_STYLES, CLOTH_SLOTS, isClothes, clothSlot } from './clothes.js';
+import { CLOTHES as CLOTHES0, CLOTH_STYLES as STYLES0, CLOTH_SLOTS as SLOTS0 } from './clothes.js';
+STYLES0.forEach((st, i) => {
+  ITEMS[CLOTHES0 + i] = { name: st.name, stack: 1, clothes: st.slot,
+    about: `worn in the ${SLOTS0[st.slot].name.toLowerCase()} slot, over any armour (only for looks). ${st.job ? 'Village workers wear these' : 'Made at a loom'}; recolour it there with a dye, or with a loaded paint roller` };
+});
 
 // ---------- (E8) mods ----------
 // Mods add their own blocks with this (see mods.js): the same description as the game's own blocks use.
