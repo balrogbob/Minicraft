@@ -96,6 +96,8 @@ import { Paintings, paintingCells } from './paintings.js';
 import { Logic } from './logic.js';
 import { BOOK_QUILL, WRITTEN_BOOK, BLANK_ROLL, MUSIC_ROLL, INK, NOTE_BLOCK, NOTE_PITCHES, isNoteBlock, LECTERN, isLectern, PRINTING_PRESS, MUSIC_BOX, isMusicBox, INSTRUMENT_OF, TERRACOTTA as E2_TERRACOTTA } from './blocks.js';
 import { BLUEPRINT, BLUEPRINT_BOOK, BUILDERS_SATCHEL, MISSING_BLOCK } from './blocks.js';
+import { MAX_CHART, CHART_MARKS } from './writing.js';
+import { WEATHERVANE, FLEECE_COVER, TIDE_WATER, HOT_SPRING, TENDER_CROPS, CARTOGRAPHY_TABLE, CHART } from './blocks.js';
 import { PAINT_ROLLER, ROLLER_COATS, ROLLER_MAX, STAINED_PANE, GLAZED_TILE, POLYMER_BLOCK, PAINTED_DOOR } from './blocks.js';
 import { BP_MAX, MAX_CODE, capture as captureBp, encode as encodeBp, decode as decodeBp, transform as transformBp, solidCount as solidCountBp, toCode, fromCode, fileBytes, forgetTurns } from './blueprints.js';
 import { CellCloud } from './ghosts.js';
@@ -406,6 +408,7 @@ const net = new Net({ scene, atlas, icons: icons.canvases, ITEMS, on: {
   join: (name) => addChat(null, `${name} joined`), leave: (name) => addChat(null, `${name} left`), status: (st, why) => mpStatus(st, why),
   pvp: (on, by) => { addChat(null, on ? `${by ?? 'The host'} turned PvP on: players can hurt each other` : `${by ?? 'The host'} turned PvP off`); renderMp(); },
   hit: (m, r) => netHit(m, r), finale: (m) => netFinale(m), hazard: (m) => netHazard(m), vigil: (m) => netVigil(m),
+  warden: (m) => netWarden(m), bell: (m) => netBell(m), // (F6)
 } });
 let viewMode = 0; // 0 first person, 1 behind you, 2 facing you
 const VIEW_NAMES = ['First person', 'Third person (behind)', 'Third person (front)'];
@@ -568,6 +571,7 @@ const electricHooks = {
   signalAt: (x, y, z) => signalAt(x, y, z),
   daylight: () => sky.light,
   raining: () => weather.raining,
+  storm: () => weather.raining && weather.storm, // (F6) stormglass
   wants: (n) => {
     const d = BLOCKS[n.id];
     if (d.quarry) return machines.quarryWants(n.x, n.y, n.z);
@@ -856,6 +860,7 @@ async function startWorld(save, opts = {}) {
   signs.load(save?.signs);
   frames.load(save?.frames);
   forgetTurns(); bpDecoded.clear(); bpPlacesOf = null; closeBpBook(); closeBpName(false); loadGhosts(save?.ghosts); // (F3)
+  closeCarto(); // (F5)
   loose.load(save?.loose);
   pressedButtons.clear(); pressedPlates.clear(); detected.clear();
   logic.load(save?.logic);
@@ -949,8 +954,10 @@ async function startWorld(save, opts = {}) {
             ? { road: { x: g.site.b.road.x, z: g.site.b.road.z, dir: g.site.b.road.dir.map(Number), len: g.site.b.road.len, y: g.site.b.road.y, id: g.site.b.road.id } } : {}) }, i: g.site.i,
           scaf: (Array.isArray(g.site.scaf) ? g.site.scaf : []).filter((c) => Array.isArray(c) && c.length === 3 && c.every(Number.isFinite)) } } : {}) }]));
   beaconSpots = new Set(Array.isArray(save?.beacons) ? save.beacons.filter((k) => typeof k === 'string') : []);
-  if (save?.weather) weather.set(!!save.weather.raining, Math.max(10, +save.weather.timer || 60));
+  if (save?.weather) weather.set(!!save.weather.raining, Math.max(10, +save.weather.timer || 60), !!save.weather.storm);
   else weather.set(false);
+  weather.shared = null;
+  weather.plan = cleanPlan(save?.weather?.plan); weather.planAhead(); // (F5)
   creative = !!(save ? save.creative : opts.creative);
   // (gaps B) a world made before graves keeps everything you carry, as it always did; a new one leaves a grave
   stakes = STAKES.includes(save?.stakes) ? save.stakes : save && save.seed !== undefined && !(save.mpWorld !== undefined && !save.player) ? 'keep' : opts.hardcore ? 'hardcore' : 'grave';
@@ -1017,6 +1024,7 @@ async function startWorld(save, opts = {}) {
   loadCompanion(save?.companion);
   loadFinale(save?.finale);
   loadVigil(save?.vigil); // (R5)
+  loadWardens(save); // (F6)
   loadSettlement(save?.settlement);
   risen = {};
   for (const [k, r] of Object.entries(save?.risen ?? {})) if (/^-?\d+,-?\d+,-?\d+$/.test(k) && r && Number.isFinite(r.day) && Number.isFinite(r.level)) risen[k] = { day: r.day, level: Math.min(8, Math.max(0, r.level | 0)) };
@@ -1135,13 +1143,13 @@ function saveGame() {
     armourEnch: [...armourEnch],
     effects: { ...effects },
     caneToday,
-    weather: { raining: weather.raining, timer: Math.round(weather.timer) },
+    weather: { raining: weather.raining, timer: Math.round(weather.timer), storm: !!weather.storm, plan: weather.planAhead().map(([r, t, st]) => [r, Math.round(t), st]) },
     pets: mobs.pets(),
     waypoints,
     places, treasures, quests, questsDone, tale, oldWays, talesDone, visited, rumours, beacons: [...beaconSpots], catGiftDay, villageGrowth: [...villageGrowth], bellDay, fires: [...fires], hearths: [...hearths], openGates: [...openGates], mangers: [...mangers], piles: piles.map((p) => ({ cells: p.cells, hole: p.hole, left: p.left, total: p.total })), soil: [...(world.soil ?? [])].slice(-4000),
     time: sky.time,
     creative,
-    stakes, graves, ...(worldOver ? { over: true } : {}), companion: saveCompanion(), homes, finale, settlement, risen, ...(vigil ? { vigil } : {}),
+    stakes, graves, ...(worldOver ? { over: true } : {}), companion: saveCompanion(), homes, finale, settlement, risen, ...(vigil ? { vigil } : {}), wardens, charmDay,
     flying: player.flying,
     achievements: [...achieved], lands: [...landsSeen], guided,
     guidebook: { done: [...guideDone], claimed: [...guideClaimed] },
@@ -2523,7 +2531,7 @@ function hitMob() {
       * (m.spec.shadow ? ITEMS[inventory.heldId()]?.bane ?? 1 : 1); // ((R5) the Hushblade bites shadows twice as hard)
     if (hasEnch(held, 'flame') && !m.spec.burns) m.burning = 4;
     const wasDying = !!m.dying;
-    giveDrops(mobs.hurt(m, dmg, player.pos));
+    giveDrops(mobs.hurt(m, tidalHit(m, dmg), player.pos)); // ((F6) a tidal hammer)
     if (mobs.blocked) { toast(`It hides behind its slab: get round its side, or parry its swing`, 1500); wearOutHeld(1); return; }
     if (!wasDying) foughtSkill('melee', m, dmg);
     wearOutHeld(1);
@@ -3726,6 +3734,7 @@ mobs.onDefeat = (m) => {
   if (m.kind === 'hollowwarden') achieve('warden'); // (next Cb2)
   if (m.spec.finale) { winFinale(m); return; }
   if (m.kind === 'unlit') { winVigil(m); return; } // (R5)
+  if (WARDENS[m.kind]) { winWarden(m); return; } // (F6)
   if (!m.spec.boss || !m.shrine) return;
   const [x, y, z] = m.shrine.split(',').map(Number);
   const shrine = m.shrineId ?? BOSS_SHRINE, spent = m.spentId ?? SPENT_SHRINE;
@@ -4979,6 +4988,7 @@ function placeInner() {
   if (held?.id === COPY_WAND) { useWand(); return; }
   if (held?.id === BLUEPRINT) { useBlueprint(held); return; } // (F3)
   if (held?.id === PAINT_ROLLER) { useRoller(held, target); return; } // (F4)
+  if (held?.id === CHART && !(target && target.id === CARTOGRAPHY_TABLE)) { readChart(held); return; } // (F5)
   if (held?.id === BLUEPRINT_BOOK) { openBpBook(held); return; }
   if (held?.id === DRIVE_BELT) { useDriveBelt(); return; }
   if (held && isBackpack(held.id)) { openBackpack(held); return; }
@@ -4994,6 +5004,7 @@ function placeInner() {
   if (held?.id === REMOTE_ORDERER) { useOrderer(target); return; }
   if (held?.id === TREASURE_MAP) { readTreasureMap(held); return; }
   if (held?.id === BK.SEA_CHART) { readSeaChart(); return; }
+  if (held?.id === BK.WEATHER_CHARM) { useWeatherCharm(); return; } // (F6)
   if (held?.id === DETONATOR) { useDetonator(held, target); return; }
   if (held?.id === FIREWORK) { const l = player.lookDir(); fireworks.launch(player.pos.x + l.x * 1.2, player.pos.y + 1, player.pos.z + l.z * 1.2); sound.fuse(); inventory.consumeHeld(); return; }
   if (held?.id === FERTILISER && target && fertilise(target.x, target.y, target.z)) { inventory.consumeHeld(); return; }
@@ -5045,6 +5056,7 @@ function placeInner() {
     if (isMusicBox(tid) && !(held && isBlock(held.id))) { useMusicBox(tx, ty, tz, tid, held); return; }
     if (tid === PRINTING_PRESS && !(held && isBlock(held.id))) { usePress(held); return; }
     if (tid === LOOM && !(held && isBlock(held.id))) { openLoom(held); return; }
+    if (tid === CARTOGRAPHY_TABLE && !(held && isBlock(held.id))) { openCarto(); return; } // (F5)
     if (tid === WAYGATE && !(held && isBlock(held.id))) { useGate(tx, ty, tz, held); return; }
     if (isStand(tid) && !(held && isBlock(held.id) && !ITEMS[held.id]?.armour)) { useStand(tx, ty, tz); return; }
     if (isDisplay(tid) && target.ny === 1 && (frames.get(tx, ty, tz) || (held && !isBlock(held.id)))) { useDisplay(tx, ty, tz, held); return; }
@@ -5185,6 +5197,14 @@ function placeInner() {
       toast(r.total ? `Farm controller: ${r.total} wheat within ${FARM_REACH} blocks, ${r.ripe} ripe and ${r.growing} growing. It signals once half is ripe.` : `Farm controller: no wheat within ${FARM_REACH} blocks`, 3500);
       return;
     }
+    if (BLOCKS[tid].sensor === 'barometer' && handFree) { // (F5)
+      sound.click();
+      if (controls.down) toast(machines.toggleDaylight(tx, ty, tz) ? 'Barometer: signals only when a storm is coming' : 'Barometer: signals when rain is coming', 2500);
+      else toast(`Barometer: ${forecastText(tx, ty, tz)}`, 4000);
+      return;
+    }
+    if (BLOCKS[tid].sensor === 'bell' && handFree) { ringBronzeBell(tx, ty, tz); return; } // (F6)
+    if (BLOCKS[tid].sensor === 'vane' && handFree) { sound.click(); toast(vaneText(), 3000); return; } // (F5)
     if (BLOCKS[tid].sensor === 'daylight' && handFree) {
       sound.click();
       toast(machines.toggleDaylight(tx, ty, tz) ? 'Daylight sensor: signals by day' : 'Daylight sensor: signals at night (and in the dark under a roof)', 2500);
@@ -5259,7 +5279,8 @@ function placeInner() {
   let id = isBlock(held.id) ? held.id : ITEMS[held.id]?.places;
   if (!id) return;
   const x = target.x + target.nx, y = target.y + target.ny, z = target.z + target.nz;
-  const there = world.get(x, y, z);
+  let there = world.get(x, y, z);
+  if (there === TIDE_WATER) there = AIR; // (F5: the tide gives way)
   if (!world.inBounds(x, y, z) || (there !== AIR && !isWaterId(there))) return;
   if (id === TORCH) {
     // torches need a solid block to stand on or hang from, and can't go underwater or on ceilings
@@ -6259,9 +6280,13 @@ function tickKv(dt) {
 // something changes); everyone else follows. (Each game still moves its own sun smoothly in between.)
 let clockTimer = 0, lastClock = '';
 function sendClock(why = '') {
-  net.send({ t: 'clock', time: sky.time, day, raining: weather.raining, storm: !!weather.storm, timer: weather.timer, why });
+  net.send({ t: 'clock', time: sky.time, day, raining: weather.raining, storm: !!weather.storm, timer: weather.timer, plan: weather.planAhead(), why });
   lastClock = `${day},${weather.raining},${!!weather.storm}`;
   clockTimer = performance.now() + 2000;
+}
+// (F5) A weather plan from a save or the host, checked over.
+function cleanPlan(p) {
+  return Array.isArray(p) ? p.slice(0, 6).filter((e) => Array.isArray(e) && Number.isFinite(+e[1])).map(([r, t, st]) => [!!r, Math.max(10, Math.min(3600, +t)), !!st]) : [];
 }
 function applyClock(c) {
   if (activeSlot !== MP_SLOT || !worldReady || net.isHost) return;
@@ -6277,6 +6302,7 @@ function applyClock(c) {
   }
   if (c.raining !== weather.raining || !!c.storm !== !!weather.storm) weather.set(c.raining, 1e9, c.storm);
   else weather.timer = 1e9; // (only the host's weather changes by itself)
+  weather.shared = { timer: Math.max(0, +c.timer || 0), plan: cleanPlan(c.plan), at: performance.now() }; // (F5: for forecasts)
   if (c.why === 'slept' && performance.now() - sleptAt > 6000) toast('The night was slept through', 2000);
 }
 function tickClock(dt) {
@@ -6853,6 +6879,7 @@ controls = null;
       else if (shown('book')) closeBook();
       else if (shown('loom')) closeLoom();
       else if (shown('bp-book')) closeBpBook();
+      else if (shown('carto')) closeCarto();
       else if (shown('bp-name')) closeBpName(false);
       else if (shown('gates')) closeGatePanel();
       else if (shown('wolf')) closeWolfPanel();
@@ -7452,6 +7479,251 @@ $('bp-name-text').addEventListener('keydown', (e) => { e.stopPropagation(); if (
 $('btn-bp-turn').addEventListener('click', () => turnBlueprint());
 $('btn-bp-flip').addEventListener('click', () => flipBlueprint());
 $('btn-bp-clear').addEventListener('click', () => { const n = nearestGhost(); if (n) clearGhost(n.k); });
+
+// ---------- (F5) forecasts, frost and hail, tides, hot springs ----------
+const FORECAST_AHEAD = DAY_LENGTH / 2; // (half a day)
+// What falls at a place: sand in the desert, snow in the cold (and in temperate land in winter), hail up high.
+function skyKindAt(x, y, z) {
+  const b = world.generator.biomeAt(Math.floor(x), Math.floor(z));
+  return b === 'desert' ? 'sand' : b === 'tundra' || (b === 'temperate' && seasonOf(day) === 3) ? 'snow' : y > HAIL_HEIGHT() ? 'hail' : 'rain';
+}
+// A frost comes on some nights in spring and autumn, decided by the day (so a barometer can warn of it).
+const FROST_AT = 0.9; // (the time of night it bites, just before dawn)
+function frostNight(d) { const s = seasonOf(d), h = Math.sin(d * 78.233 + 1.7) * 43758.5453; return (s === 0 || s === 2) && h - Math.floor(h) < 0.4; }
+function forecastText(x, y, z) {
+  const f = weather.forecast(FORECAST_AHEAD), k = skyKindAt(x, y, z);
+  const what = { sand: 'A sandstorm', snow: 'Snow', hail: 'Hail', rain: 'Rain' }[k];
+  let t = !f.rain ? 'Fair: no rain in the next half day' : f.in <= 0 ? `${what} now${f.storm ? ', with thunder' : ''}, and more to come` : `${what} likely ${f.in < 4 * DAY_LENGTH / 24 ? 'within a few hours' : 'later in the day'}${f.storm ? ', with a thunderstorm' : ''}`;
+  if (frostNight(day) && sky.time > 0.4 && sky.time < FROST_AT && k !== 'sand') t += '. Frost likely tonight';
+  return t;
+}
+// the way the next day's wind blows (its steady part: see windAngle), as a facing
+function vaneFacing() {
+  const h = Math.sin((day + 1) * 12.9898 + 4.1) * 43758.5453, a = (h - Math.floor(h)) * Math.PI * 2;
+  const dx = Math.sin(a), dz = Math.cos(a);
+  return Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? 3 : 1) : dz > 0 ? 0 : 2;
+}
+function vaneText() {
+  const h = Math.sin((day + 1) * 12.9898 + 4.1) * 43758.5453, a = (h - Math.floor(h)) * Math.PI * 2;
+  return `Tomorrow's wind: from the ${pointName(-Math.sin(a), -Math.cos(a))}`;
+}
+machines.forecast = () => weather.forecast(FORECAST_AHEAD);
+machines.vaneFacing = () => vaneFacing();
+machines.onTurn = (x, y, z, f) => world.setBlock(x, y, z, WEATHERVANE + f);
+
+// Frost and hail on tender crops (not in creative, on peaceful, or with hazards off). A crop is spared under glass,
+// under a fleece cover, or with a fire or lamp close by (block light 10 or more where it grows).
+const cropHarmOn = () => hazardsOn() && settings.difficulty !== 'peaceful';
+let frostDone = 0, hailTimer = 0;
+function tenderAt(id) { const d = BLOCKS[id]; return !!d?.crop && TENDER_CROPS.has(id - (d.crop.stage ?? 0)); }
+function cropSpared(x, y, z) {
+  return world.underGlass(x, y, z) || world.get(x, y + 1, z) === FLEECE_COVER || world.lightAt(x, y, z) >= 10 || world.skyAt(x, y + 1, z) < MAX_LIGHT - 1;
+}
+// A crop hurt: back a stage, or killed if it was just sown. Returns whether it was hurt.
+function hurtCrop(x, y, z, id) {
+  const st = BLOCKS[id].crop.stage ?? 0;
+  world.setBlock(x, y, z, st > 0 ? id - 1 : AIR);
+  return true;
+}
+function harmCrops(chance, test) {
+  let n = 0;
+  for (const c of world.chunks.values()) {
+    if (!c.growing.size) continue;
+    for (const li of [...c.growing]) {
+      const id = c.data[li];
+      if (!tenderAt(id)) continue;
+      const x = c.cx * CHUNK + (li & 15), z = c.cz * CHUNK + ((li >> 4) & 15), y = li >> 8;
+      if (test && !test(x, y, z)) continue;
+      if (cropSpared(x, y, z) || Math.random() >= chance) continue;
+      if (hurtCrop(x, y, z, id)) n++;
+    }
+  }
+  return n;
+}
+function tickCropWeather(dt) {
+  if (!cropHarmOn() || inHush(player.pos.x)) return;
+  if (frostNight(day) && sky.time >= FROST_AT && sky.time < FROST_AT + 0.05 && frostDone !== day) {
+    frostDone = day;
+    const n = harmCrops(0.7);
+    if (n) toast('A hard frost in the night: tender crops left in the open are hurt', 3500);
+  }
+  if ((hailTimer -= dt) > 0) return;
+  hailTimer = 6;
+  if (weather.raining) harmCrops(0.08, (x, y, z) => skyKindAt(x, y + 1, z) === 'hail');
+}
+
+// Tides: the sea rises a block on the shore twice a day. Only the shore's edge changes: the open air over the last
+// row of sea and over the beach at sea level beside it fills with tide water at high tide, and empties at low tide.
+// Each chunk works out its own shore when the tide turns, a few chunks a frame.
+const tideHigh = () => Math.sin(sky.time * Math.PI * 4) > 0;
+const isLand = (id) => id !== AIR && !isWaterId(id) && id !== TIDE_WATER && BLOCKS[id]?.solid;
+function tideCell(x, z) {
+  const Y = SEA_LEVEL + 1;
+  if (world.get(x, Y, z) !== AIR) return false;
+  const below = world.get(x, SEA_LEVEL, z);
+  for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    const n = world.get(x + dx, SEA_LEVEL, z + dz), n2 = world.get(x + dx, Y, z + dz);
+    if (n === LOCK_GATE || n2 === LOCK_GATE) return false;
+    if (below === WATER && (isLand(n2) || isLand(n))) return true;
+    if (isLand(below) && n === WATER && (n2 === AIR || n2 === TIDE_WATER)) return true;
+  }
+  return false;
+}
+let tideBudget = 0;
+function tickTides(dt) {
+  if (inHush(player.pos.x)) return;
+  const want = tideHigh() ? 1 : 0, Y = SEA_LEVEL + 1;
+  tideBudget = Math.min(4, tideBudget + dt * 60); // (chunks a frame, on average)
+  for (const c of world.chunks.values()) {
+    if (tideBudget < 1) break;
+    if (c.tide === want) continue;
+    tideBudget--;
+    const x0 = c.cx * CHUNK, z0 = c.cz * CHUNK, cells = [];
+    for (let lz = 0; lz < CHUNK; lz++) for (let lx = 0; lx < CHUNK; lx++) {
+      const x = x0 + lx, z = z0 + lz;
+      if (want ? tideCell(x, z) : c.data[localIndex(lx, Y, lz)] === TIDE_WATER) cells.push([x, z]);
+    }
+    for (const [x, z] of cells) if (ownsSpot(x, z, Y)) world.setBlock(x, Y, z, want ? TIDE_WATER : AIR);
+    c.tide = want;
+  }
+}
+
+// Hot springs: a bath heals slowly, thaws the chill, and leaves you warmed for a while.
+let bathing = false;
+function tickHotSpring(dt) {
+  const p = player.pos, inSpring = world.get(Math.floor(p.x), Math.floor(p.y + 0.2), Math.floor(p.z)) === HOT_SPRING;
+  if (inSpring && !bathing) toast('A hot spring: warm through, and mending', 2000);
+  bathing = inSpring;
+  if (!inSpring || dead) return;
+  health = Math.min(MAX_HEALTH, health + dt * 0.4);
+  ailments.chill = 0;
+  effects.warm = Math.max(effects.warm ?? 0, 240);
+}
+const steamAt = (x, y, z) => {
+  const p = player.pos;
+  if (Math.abs(x - p.x) < 40 && Math.abs(z - p.z) < 40) smoke.puff(x + 0.5, y + 1, z + 0.5, { grey: 0.95, size: 0.5, life: 3, rise: 1.1, spread: 0.4 });
+};
+function tickF5(dt) {
+  world.onSteam = steamAt;
+  tickCropWeather(dt);
+  tickTides(dt);
+  tickHotSpring(dt);
+}
+
+// ---------- (F5) the cartography table ----------
+// A chart is a map on paper: a doc ({ k: 'm', ... }, see writing.js) holding the land explored near where it was made
+// and the maker's waypoints. At the table you copy your map onto paper, copy a chart, bring one up to date with your
+// map, lock it so it stays as it is, merge charts into one, and rename your waypoints. Tapping with a chart adds its
+// land and waypoints to your own map, so a chart handed to a friend shares them.
+let cartoOpen = false;
+const cartoTicked = new Set();
+const unChunk = (k) => [Math.floor(k / WORLD_CHUNKS), k % WORLD_CHUNKS];
+// your map's land, nearest you first, as much as a chart holds
+function myChartLand() {
+  const pcx = Math.floor(player.pos.x / CHUNK), pcz = Math.floor(player.pos.z / CHUNK);
+  return [...worldMap.explored].filter((k) => Number.isInteger(k)).map((k) => { const [cx, cz] = unChunk(k); return [k, (cx - pcx) ** 2 + (cz - pcz) ** 2]; })
+    .sort((a, b) => a[1] - b[1]).slice(0, MAX_CHART).map(([k]) => k);
+}
+const myMarks = () => waypoints.slice(0, CHART_MARKS).map((w) => [w.x, w.y, w.z, w.name]);
+function chartDoc(name, e, w, l = false) { return docPut({ k: 'm', t: name || 'Chart', a: myName(), e, w, l }); }
+const chartSlots = () => inventory.slots.map((s, i) => [s, i]).filter(([s]) => s?.id === CHART && s.doc);
+function openCarto() {
+  cartoOpen = true; cartoTicked.clear();
+  paused = true; controls.reset(); document.exitPointerLock?.();
+  $('carto').classList.remove('hidden');
+  renderCarto();
+}
+function closeCarto() {
+  if (!cartoOpen) return;
+  cartoOpen = false;
+  $('carto').classList.add('hidden');
+  document.activeElement?.blur?.();
+  paused = false;
+}
+function renderCarto() {
+  if (!cartoOpen) return;
+  const charts = chartSlots();
+  $('carto-charts').innerHTML = charts.length ? charts.map(([s, i]) => {
+    const d = docGet(s.doc);
+    return `<li><label><input type="checkbox" data-tick="${i}"${cartoTicked.has(i) ? ' checked' : ''}> <b>${escapeHtml(d?.t || 'Chart')}</b>${d?.l ? ' 🔒' : ''} <small>${d ? `${d.e.length} chunks, ${d.w.length} marks` : '…'}</small></label>` +
+      `<span class="bp-acts"><button class="btn small" data-carto="copy" data-i="${i}">Copy</button>${d?.l ? '' : `<button class="btn small" data-carto="update" data-i="${i}">Update</button><button class="btn small" data-carto="lock" data-i="${i}">Lock</button>`}</span></li>`;
+  }).join('') : '<li class="hint">No charts on you. Copy your map onto a paper to make one.</li>';
+  $('carto-marks').innerHTML = waypoints.length ? waypoints.map((w, i) => `<li><input type="text" maxlength="16" data-mark="${i}" value="${escapeHtml(w.name)}"> <small>${w.x}, ${w.z}</small></li>`).join('')
+    : '<li class="hint">No waypoints: tap a sign or a bed with a map to mark one.</li>';
+}
+function payPaper() {
+  if (creative) return true;
+  if (inventory.count(PAPER) < 1) { toast('That takes a paper'); return false; }
+  inventory.remove(PAPER, 1);
+  return true;
+}
+function cartoCopyMap(name) {
+  if (!worldMap.explored.size && !waypoints.length) { toast('Your map is empty: explore a little first'); return null; }
+  if (!payPaper()) return null;
+  const h = chartDoc(name || 'My chart', myChartLand(), myMarks());
+  if (h) inventory.addItem({ id: CHART, count: 1, doc: h });
+  inventory.onChange(); sound.pop(); renderCarto();
+  return h;
+}
+function cartoAct(act, i) {
+  const s = inventory.slots[i], d = s && docGet(s.doc);
+  if (!d) return null;
+  let h = null;
+  if (act === 'copy') { if (!payPaper()) return null; inventory.addItem({ id: CHART, count: 1, doc: s.doc }); h = s.doc; }
+  else if (d.l) { toast('That chart is locked'); return null; }
+  else if (act === 'update') { h = chartDoc(d.t, [...new Set([...myChartLand(), ...d.e])].slice(0, MAX_CHART), mergeMarks(d.w, myMarks())); s.doc = h; }
+  else if (act === 'lock') { h = chartDoc(d.t, d.e, d.w, true); s.doc = h; toast(`${d.t} is locked: it stays as it is now`, 2000); }
+  inventory.onChange(); sound.click(); renderCarto();
+  return h;
+}
+function mergeMarks(a, b) {
+  const out = [...a];
+  for (const m of b) if (out.length < CHART_MARKS && !out.some((o) => o[0] === m[0] && o[1] === m[1] && o[2] === m[2])) out.push(m);
+  return out;
+}
+// the ticked charts become one (unlocked), named after the first
+function cartoMerge(list = [...cartoTicked]) {
+  const got = list.map((i) => [i, inventory.slots[i]]).filter(([, s]) => s?.id === CHART && docGet(s.doc));
+  if (got.length < 2) { toast('Tick two or more charts to merge'); return null; }
+  const ds = got.map(([, s]) => docGet(s.doc));
+  const e = [...new Set(ds.flatMap((d) => d.e))].slice(0, MAX_CHART), w = ds.reduce((acc, d) => mergeMarks(acc, d.w), []);
+  const h = chartDoc(ds[0].t, e, w);
+  got.forEach(([i], n) => { if (n === 0) inventory.slots[i].doc = h; else inventory.slots[i] = null; });
+  cartoTicked.clear(); inventory.onChange(); sound.pop(); renderCarto();
+  toast(`Merged ${got.length} charts into ${ds[0].t}`, 2000);
+  return h;
+}
+// Tap with a chart: its land and waypoints go onto your own map.
+function readChart(s) {
+  const d = docGet(s?.doc);
+  if (!d) { toast('The chart is still on its way…'); return; }
+  const before = worldMap.explored.size;
+  for (const k of d.e) { if (worldMap.explored.size >= 40000) break; worldMap.explored.add(k); }
+  let marks = 0;
+  for (const [x, y, z, name] of d.w) {
+    if (waypoints.length >= 12) break;
+    if (waypoints.some((w) => w.x === x && w.y === y && w.z === z)) continue;
+    waypoints.push({ x, y, z, name: name || 'Mark' }); marks++;
+  }
+  worldMap.tiles?.clear?.();
+  sound.click();
+  toast(`${d.t}: ${worldMap.explored.size - before} new chunks and ${marks} waypoint${marks === 1 ? '' : 's'} on your map`, 2500);
+}
+$('btn-close-carto').addEventListener('click', closeCarto);
+$('carto').addEventListener('click', (e) => { if (e.target.id === 'carto') closeCarto(); });
+$('btn-carto-copy').addEventListener('click', () => { cartoCopyMap($('carto-name').value.trim()); $('carto-name').value = ''; });
+$('btn-carto-merge').addEventListener('click', () => cartoMerge());
+$('carto-charts').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-carto]');
+  if (b) { cartoAct(b.dataset.carto, +b.dataset.i); return; }
+  const t = e.target.closest('[data-tick]');
+  if (t) { const i = +t.dataset.tick; if (t.checked) cartoTicked.add(i); else cartoTicked.delete(i); }
+});
+$('carto-marks').addEventListener('change', (e) => {
+  const i = +e.target.dataset.mark;
+  if (waypoints[i]) waypoints[i].name = e.target.value.trim().slice(0, 16) || waypoints[i].name;
+});
+for (const id of ['carto-name', 'carto-marks']) $(id).addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') closeCarto(); });
 
 // (F4) A house a village builds now roofs with shingles (houses from when the world was made keep theirs).
 function withShingles(b) { const m = shingleFor(b.style, Math.random()); if (m !== undefined) b.shingle = m; return b; }
@@ -9196,7 +9468,7 @@ const dropWaypoint = (x, y, z) => { waypoints = waypoints.filter((w) => !(w.x ==
 // Carrying an explorer's map, the ruins, wrecks, lighthouses, volcanoes, lairs and villages you come near are
 // marked on the world map.
 let places = []; // [{ kind, x, z, name }]
-const PLACE_NAMES = { ruin: 'Ruin', wreck: 'Shipwreck', lighthouse: 'Lighthouse', volcano: 'Volcano', village: 'Village', temple: 'Sunken Temple', island: 'Sky Island', lair: 'Lair' };
+const PLACE_NAMES = { ruin: 'Ruin', wreck: 'Shipwreck', lighthouse: 'Lighthouse', volcano: 'Volcano', village: 'Village', temple: 'Sunken Temple', island: 'Sky Island', lair: 'Lair', belfry: 'The Drowned Belfry', eyrie: 'The Squall\'s Eyrie' };
 let exploreTimer = 0;
 function tickExplore(dt) {
   if ((exploreTimer -= dt) > 0) return;
@@ -12101,7 +12373,8 @@ function lightning(x, z) {
   if (isFlammable(id)) { igniteAt(x, y, z, true); for (const [dx, dy, dz] of SIDES6) if (Math.random() < 0.5) igniteAt(x + dx, y + dy, z + dz, true); }
   else if (world.get(x, y + 1, z) === AIR && !world.isWater(x, y, z) && Math.random() < 0.3 && BLOCKS[id]?.solid) igniteAt(x, y + 1, z);
   if (d < 3 && Math.abs(player.pos.y - y) < 4) damage(6, 'Struck by lightning');
-  for (const m of mobs.mobs) if (!m.dying && Math.hypot(m.pos.x - x - 0.5, m.pos.z - z - 0.5) < 2.5) { m.burning = 4; if (m.spec.hostile) m.dying = 0.4; }
+  for (const m of mobs.mobs) if (!m.dying && Math.hypot(m.pos.x - x - 0.5, m.pos.z - z - 0.5) < 2.5) { m.burning = 4; if (m.spec.hostile && !m.spec.boss && !m.spec.summoned) m.dying = 0.4; } // ((F6) not a guardian, or what it calls up)
+  chargeStormglass(x, y, z); // (F6)
   return true;
 }
 // Set fire to the block at (x, y, z) (burning it away), or light the air there.
@@ -12289,7 +12562,7 @@ function stepGame(now, dt) {
     world.tickPlants(dt);
     world.tickLeaves(dt);
     tickLamps(dt);
-    tickExplore(dt); tickTreasure(dt); tickQuests(dt); tickGateArrive(dt); tickThresholds(dt); tickMist(dt); tickHushLife(dt); tickVigil(dt); tickDodgeButton(dt); tickAmbush(dt); tickTeams(dt); tickLocks(dt); tickPiles(dt); tickStables(dt); tickStalactites(dt); tickSnow(dt); tickVillages(dt); tickStorm(dt); tickFires(dt); tickLandHazards(dt); modEmit('tick', dt); tickPuzzles(dt); tickHearths(dt);
+    tickExplore(dt); tickTreasure(dt); tickQuests(dt); tickGateArrive(dt); tickThresholds(dt); tickMist(dt); tickHushLife(dt); tickVigil(dt); tickDodgeButton(dt); tickAmbush(dt); tickTeams(dt); tickLocks(dt); tickPiles(dt); tickStables(dt); tickStalactites(dt); tickSnow(dt); tickVillages(dt); tickStorm(dt); tickF5(dt); tickFires(dt); tickLandHazards(dt); modEmit('tick', dt); tickPuzzles(dt); tickHearths(dt);
     crows.update(dt, world, player.pos, {
       day: lightUniforms.uDay.value,
       eat: (x, y, z) => world.setBlock(x, y, z, WHEAT_3 - 2), // back to green shoots
@@ -12315,7 +12588,7 @@ function stepGame(now, dt) {
     tickEffects(dt);
     captions.update(dt);
     tickMusicBoxes(dt); tickNotePuffs(dt);
-    tickBoss(dt);
+    tickBoss(dt); tickWardens(dt);
     tickFinale(dt);
     tickSettlement(dt); tickIsles(dt);
     tickMorning();
@@ -12487,7 +12760,7 @@ window.minicraft = {
   get riding() { return riding; }, explode, lightFuse, fuses, clockTime, compassText, place, editSign, closeSign, openInventory, closeInventory, chestMove, lamps, tickLamps, sleepUntilMorning, stations, openStation, closeStation,
   get caneToday() { return caneToday; }, get creative() { return creative; }, set creative(v) { creative = v; applyCreative(); }, toggleFly, wand, useWand, get achieved() { return achieved; }, achieve, worldMap, openMap, closeMap, openGuide, switchSlot, store, saveGame, renderWorlds, openWorlds, exportSlot, get target() { return target; }, set target(v) { target = v; }, applyKeys, renderKeys, camera, get controls() { return controls; }, loose, throwHeld, get waypoints() { return waypoints; }, toggleWaypoint, sortSlots, quickStack, dropMeteor, get meteors() { return meteors; }, weather, openTrade, closeTrade, mountMob, dismount, get ridingMob() { return ridingMob; }, effects, armourWear, useAnvil, rollLoot, settings,
   get skills() { return skills; }, set skills(v) { skills = loadSkills(v); skillsChanged(); }, train, skillPerk, openSkills, closeSkills, get reach() { return REACH; },
-  get bedSpawn() { return bedSpawn; }, fertilise, openJournal, closeJournal, get packs() { return packs; }, radiationAt, vehicles, boardVehicle, leaveVehicle, get boarded() { return boarded; }, get seated() { return seated; }, crows, onInvSlot, onStationSlot, quickMoveInv, quickMoveStation, usedIn, itemTipHTML, critters, tickPets, sealife, useRecordPlayer, recordNear, docs, docGet, docPut, openBookEdit, openBookRead, closeBook, signBook, takeLecternBook, openPlay, closePlay, playKey, keepRecording, stopRecording, get playing() { return playing; }, get bookView() { return bookView; }, tuneNoteBlock, noteInstrument, useLectern, usePress, useMusicBox, holderOf, boxPlayers, tunes, LORE_KEYS, placeBanner, bannerBroken, namedBanners, renderInventory, placeGate, useGate, gateBroken, gateList, travelGate, closeGatePanel, tickOldWays, startOldWays, knowsOldWays, dodge, dodging, parried, tickDodgeButton, throwSpear, loadCrossbow, fireCrossbow, updateSpearAndCrossbow, hitMob, get targetMob() { return targetMob; }, set targetMob(v) { targetMob = v; }, set parryAt(v) { parryAt = v; }, get oldWays() { return oldWays; }, set oldWays(o) { oldWays = o; }, openLoom, closeLoom, get loomStack() { return loomStack; }, ghosts, ghostView, bpPreview, bpHeld, bpOrigin, saveBlueprint, snapToGhost, tickSatchel, renderMissing, bpRead, setBlueprint, buildBp, addGhost, clearGhost, checkGhost, nearestGhost, tickGhosts, turnBlueprint, flipBlueprint, openBpBook, closeBpBook, bookImport, bookCode, bookTake, bookPutAll, bookList, saveGhosts, loadGhosts, askBpName, closeBpName, useBlueprint, paintedId, rollerLoad, withShingles, bannerIcon, useStand, undoEdit, undoStack, get catGiftDay() { return catGiftDay; }, get villageGrowth() { return villageGrowth; }, notePlanting, tickPuzzles, airPumpNear, useStable, stableNear, horseLabel, logistics, openLogistics, closeLogistics, placeOrder, get lpOpen() { return lpOpen; }, music, musicMood, get guideDone() { return guideDone; }, get guideClaimed() { return guideClaimed; }, tickGuidebook, openGuidebook, closeGuidebook, claimGoal, goalMet, fineChance, fineHarvest, showProduce, foodContest, specialTrades, trainerTrades, readSkillBook, get quests() { return quests; }, get visited() { return visited; }, readSignpost, postSpots, wagonSpots, tickTavern, tavernName, tavernSpots, oldVillagePlots, innPlots, pavilion, openTavern, closeTavern, standRound, rentRoom, rumourPlaces, get rumours() { return rumours; }, get tale() { return tale; }, set tale(t) { tale = t; }, get talesDone() { return talesDone; }, tickTale, renderTavern, get tavernAt() { return tavernAt; }, tickRoadside, bigWagonSpots, bigWagonFits, bigWagonCells, teams, openWagon, closeWagon, travelTo, get ambush() { return ambush; }, set nextRoadEvent(e) { nextRoadEvent = e; }, tickAmbush, hearRumour, bountyOffers, passTime, villagesAround, villageQuests, acceptQuest, finishQuest, questKill, tickQuests, openQuests, closeQuests, renderQuestLog, catchAt, stockStable, tickStables, mangers, openSaddlebags, honeyAt, apiculture, scoopHive, beeEnv, fitUpgrade, piles, lightCharcoalPile, tickPiles, searchChests, takeFromChest, markChest, get chestMark() { return chestMark; }, enterPhotoMode, exitPhotoMode, snapPhoto, get photoMode() { return photoMode; }, photoCam, get lastPhoto() { return lastPhoto; }, tickStalactites, loosenStalactite, fallingRocks, shaking, workLock, findLock, tickLocks, openGates, lockJobs, hangRopeLadder, layBridge, rollUpRope, fireworks, ringBell, requestFor, festivalToday, repOf, addRep, tradeCost, tickFestival, villageEntry, hearths, tickHearths, feedHearth, chimneyTop, smoke, renderPins, togglePin, lightning, igniteAt, fires, tickFires, tickStorm, growVillage, buildVillageHouse, startSite, fillBeds, roadEndPlots, siteColumnOk, stallPrice, tickStalls, tickVillages, set catGiftDay(v) { catGiftDay = v; }, get places() { return places; }, get treasures() { return treasures; }, readTreasureMap, tickTreasure, beams, tickBeams, beaconSpots: () => beaconSpots, mistNow, tickSnow, tickExplore, sitOn, standUp, useDisplay, zips, linkZip, startZip, get zipping() { return zipping; }, burnCoal, get health() { return health; }, set health(v) { health = v; }, paintings, screens, tuneMonitor, tiltCamera, placeSwitchRail, signalAt, ailments, armourEnch, openAltar, lairNear, useBed, eat, drinkTea,
+  get bedSpawn() { return bedSpawn; }, fertilise, openJournal, closeJournal, get packs() { return packs; }, radiationAt, vehicles, boardVehicle, leaveVehicle, get boarded() { return boarded; }, get seated() { return seated; }, crows, onInvSlot, onStationSlot, quickMoveInv, quickMoveStation, usedIn, itemTipHTML, critters, tickPets, sealife, useRecordPlayer, recordNear, docs, docGet, docPut, openBookEdit, openBookRead, closeBook, signBook, takeLecternBook, openPlay, closePlay, playKey, keepRecording, stopRecording, get playing() { return playing; }, get bookView() { return bookView; }, tuneNoteBlock, noteInstrument, useLectern, usePress, useMusicBox, holderOf, boxPlayers, tunes, LORE_KEYS, placeBanner, bannerBroken, namedBanners, renderInventory, placeGate, useGate, gateBroken, gateList, travelGate, closeGatePanel, tickOldWays, startOldWays, knowsOldWays, dodge, dodging, parried, tickDodgeButton, throwSpear, loadCrossbow, fireCrossbow, updateSpearAndCrossbow, hitMob, get targetMob() { return targetMob; }, set targetMob(v) { targetMob = v; }, set parryAt(v) { parryAt = v; }, get oldWays() { return oldWays; }, set oldWays(o) { oldWays = o; }, openLoom, closeLoom, get loomStack() { return loomStack; }, ghosts, ghostView, bpPreview, bpHeld, bpOrigin, saveBlueprint, snapToGhost, tickSatchel, renderMissing, bpRead, setBlueprint, buildBp, addGhost, clearGhost, checkGhost, nearestGhost, tickGhosts, turnBlueprint, flipBlueprint, openBpBook, closeBpBook, bookImport, bookCode, bookTake, bookPutAll, bookList, saveGhosts, loadGhosts, askBpName, closeBpName, useBlueprint, paintedId, rollerLoad, withShingles, forecastText, vaneFacing, vaneText, frostNight, harmCrops, tickCropWeather, tickTides, tideCell, tideHigh, cropSpared, tickHotSpring, skyKindAt, openCarto, closeCarto, cartoCopyMap, cartoAct, cartoMerge, readChart, myChartLand, get frostDone() { return frostDone; }, set frostDone(v) { frostDone = v; }, bannerIcon, useStand, undoEdit, undoStack, get catGiftDay() { return catGiftDay; }, get villageGrowth() { return villageGrowth; }, notePlanting, tickPuzzles, airPumpNear, useStable, stableNear, horseLabel, logistics, openLogistics, closeLogistics, placeOrder, get lpOpen() { return lpOpen; }, music, musicMood, get guideDone() { return guideDone; }, get guideClaimed() { return guideClaimed; }, tickGuidebook, openGuidebook, closeGuidebook, claimGoal, goalMet, fineChance, fineHarvest, showProduce, foodContest, specialTrades, trainerTrades, readSkillBook, get quests() { return quests; }, get visited() { return visited; }, readSignpost, postSpots, wagonSpots, tickTavern, tavernName, tavernSpots, oldVillagePlots, innPlots, pavilion, openTavern, closeTavern, standRound, rentRoom, rumourPlaces, get rumours() { return rumours; }, get tale() { return tale; }, set tale(t) { tale = t; }, get talesDone() { return talesDone; }, tickTale, renderTavern, get tavernAt() { return tavernAt; }, tickRoadside, bigWagonSpots, bigWagonFits, bigWagonCells, teams, openWagon, closeWagon, travelTo, get ambush() { return ambush; }, set nextRoadEvent(e) { nextRoadEvent = e; }, tickAmbush, hearRumour, bountyOffers, passTime, villagesAround, villageQuests, acceptQuest, finishQuest, questKill, tickQuests, openQuests, closeQuests, renderQuestLog, catchAt, stockStable, tickStables, mangers, openSaddlebags, honeyAt, apiculture, scoopHive, beeEnv, fitUpgrade, piles, lightCharcoalPile, tickPiles, searchChests, takeFromChest, markChest, get chestMark() { return chestMark; }, enterPhotoMode, exitPhotoMode, snapPhoto, get photoMode() { return photoMode; }, photoCam, get lastPhoto() { return lastPhoto; }, tickStalactites, loosenStalactite, fallingRocks, shaking, workLock, findLock, tickLocks, openGates, lockJobs, hangRopeLadder, layBridge, rollUpRope, fireworks, ringBell, requestFor, festivalToday, repOf, addRep, tradeCost, tickFestival, villageEntry, hearths, tickHearths, feedHearth, chimneyTop, smoke, renderPins, togglePin, lightning, igniteAt, fires, tickFires, tickStorm, growVillage, buildVillageHouse, startSite, fillBeds, roadEndPlots, siteColumnOk, stallPrice, tickStalls, tickVillages, set catGiftDay(v) { catGiftDay = v; }, get places() { return places; }, get treasures() { return treasures; }, readTreasureMap, tickTreasure, beams, tickBeams, beaconSpots: () => beaconSpots, mistNow, tickSnow, tickExplore, sitOn, standUp, useDisplay, zips, linkZip, startZip, get zipping() { return zipping; }, burnCoal, get health() { return health; }, set health(v) { health = v; }, paintings, screens, tuneMonitor, tiltCamera, placeSwitchRail, signalAt, ailments, armourEnch, openAltar, lairNear, useBed, eat, drinkTea,
 };
 
 // ---------- v31: catching bees ----------
@@ -13739,4 +14012,294 @@ function vigilCard(el) {
 }
 window.minicraft.vigil = { // (R5) for tests
   get vigil() { return vigil; }, set vigil(v) { loadVigil(v); }, get kindle() { return kindle; }, spireAt, useSpireCrown, lightSpire, summonUnlit, unlitMob, tickVigil, vigilWon, vigilMorning, checkVigil, KINDLE_TIME,
+};
+
+// ---------- (F6) the Bellwarden and the Squall ----------
+// Two more guardians, kept like the lairs': beat one and it comes back a year (24 days) on, stronger, with more to
+// leave behind; anyone there when it falls shares the win.
+//   The Bellwarden: a drowned bronze bell, hanging in a sunken temple's front hall. Open the temple's vault and it
+//   wakes. Each toll is a ring of pressure that throws you back and squeezes the air out of you; its chains sweep
+//   the floor; from half its health it puts out the temple's lanterns one by one. Vents open in the floor, and
+//   their bubbles give you breath. It leaves its clapper (for a tidal hammer) and itself, as a bronze bell.
+//   The Squall: a cloud that comes for a sky island in a thunderstorm, once its vault's been emptied. It throws
+//   lightning (at you, if you're in metal armour); it can be hurt only while its core is lit, just after a throw;
+//   its gusts push you toward the edge; below a third of its health it splits off little squalls. It leaves its
+//   storm core (for stormglass) and a weather charm.
+// The game that owns the spot runs the guardian; each game feels its tolls and throws for itself (a puppet's look
+// carries `lit`, which comes on at each toll and each throw).
+let wardens = {}; // "kind:x,z" (its temple's or island's middle) -> { level: times beaten, won: the day it last was }
+let charmDay = -1; // the day a weather charm was last used
+const WARDENS = {
+  bellwarden: { name: 'The Bellwarden', drops: [[BK.BELL_CLAPPER, 1], [BK.BRONZE_BELL, 1]], place: 'belfry', ach: 'bellwarden' },
+  squall: { name: 'The Squall', drops: [[BK.STORM_CORE, 1], [BK.WEATHER_CHARM, 1]], place: 'eyrie', ach: 'squall' },
+};
+const wardenKey = (kind, s) => `${kind}:${s.x},${s.z}`;
+const wardenDue = (k) => { const r = wardens[k]; return !r || day >= r.won + RISE_DAYS; };
+const METAL_ARMOUR = new Set(['bronze', 'iron', 'steel', 'stainless']);
+const wearingMetal = () => armour.some((id) => id && METAL_ARMOUR.has(ITEMS[id]?.armour?.mat));
+function anyoneNear(x, y, z, r) {
+  if (!dead && Math.hypot(player.pos.x - x, player.pos.y - y, player.pos.z - z) < r) return true;
+  if (mpOn()) for (const [, q] of net.remotes) if (q.pos && Math.hypot(q.target.x - x, q.target.y - y, q.target.z - z) < r) return true;
+  return false;
+}
+// the temple (for the Bellwarden) or the island (for the Squall) nearest (x, z)
+function wardenSite(kind, x, z) {
+  const g = world.generator, cx = Math.floor(x / CHUNK), cz = Math.floor(z / CHUNK);
+  let best = null, bd = Infinity;
+  for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) {
+    const s = kind === 'bellwarden' ? g.templeAt?.(cx + dx, cz + dz) : g.islandAt?.(cx + dx, cz + dz);
+    if (!s) continue;
+    const d = Math.hypot(s.x - x, s.z - z);
+    if (d < bd) { bd = d; best = s; }
+  }
+  return best;
+}
+const guardianNear = (kind, x, z, r) => mobs.mobs.some((m) => m.kind === kind && !m.dying && Math.hypot(m.pos.x - x, m.pos.z - z) < r);
+// a sunken temple's lanterns: on its roof, on its side walls, and those of its code that are lit
+function templeLamps(t) {
+  const x0 = t.x - 7, z0 = t.z - 7, b = t.y;
+  return [[x0 + 5, b + 6, z0 + 5], [x0 + 9, b + 6, z0 + 5], [x0 + 5, b + 6, z0 + 10], [x0 + 9, b + 6, z0 + 10], [x0 + 3, b + 3, z0 + 6], [x0 + 11, b + 3, z0 + 6],
+    ...t.levers.filter((_, i) => t.code[i]).map(([lx, ly, lz]) => [lx, ly + 2, lz + 1])];
+}
+function relightTemple(t) {
+  if (!t) return;
+  for (const [x, y, z] of templeLamps(t)) if (world.get(x, y, z) === BK.SEA_BRICK) world.setBlock(x, y, z, SEA_LANTERN);
+}
+function bellTone(gain = 1, pitch = 1) {
+  if (!sound.ready || gain <= 0.01) return;
+  sound.tone(196 * pitch, 2.6, 0.35 * gain, 'sine'); sound.tone(392 * pitch * 1.01, 1.6, 0.12 * gain, 'triangle'); sound.tone(587 * pitch, 0.9, 0.06 * gain, 'sine');
+}
+
+// waking
+function wakeBellwarden(t) {
+  const k = wardenKey('bellwarden', t), x0 = t.x - 7, z0 = t.z - 7, b = t.y;
+  relightTemple(t);
+  const m = mobs.spawn('bellwarden', x0 + 7.5, b + 1.4, z0 + 5.5);
+  if (!m) return null;
+  Object.assign(m, { site: k, hangY: b + 1.4, home: { x: x0 + 7.5, z: z0 + 5.5 }, temple: t, toll: 3, darkIn: 0, lit: 0 });
+  riseLevel(m, wardens[k]?.level ?? 0, WARDENS.bellwarden.name);
+  m.angry = 1e6;
+  for (const [vx, vz] of [[5, 6], [9, 6], [7, 4]]) if (world.get(x0 + vx, b, z0 + vz) === BK.SEA_BRICK) world.setBlock(x0 + vx, b, z0 + vz, BK.BUBBLE_VENT);
+  sound.boom(0.5); bellTone(1, 0.8);
+  toast(`The great bell stirs on its chains: ${m.bossName ?? 'the Bellwarden'} wakes! Breathe at the bubbling vents in the floor.`, 4500);
+  return m;
+}
+function wakeSquall(il) {
+  const k = wardenKey('squall', il);
+  const m = mobs.spawn('squall', il.x + 0.5, il.top + 8, il.z + 0.5);
+  if (!m) return null;
+  Object.assign(m, { site: k, isle: { x: il.x + 0.5, z: il.z + 0.5, top: il.top }, throwT: 3, lit: 0, split: false });
+  riseLevel(m, wardens[k]?.level ?? 0, WARDENS.squall.name);
+  m.angry = 1e6;
+  sound.thunder(0.8, true);
+  toast(`The storm gathers itself over the island: ${m.bossName ?? 'the Squall'} comes for what was taken! Strike its core while it's lit, just after it throws.`, 5000);
+  return m;
+}
+function checkWardens() {
+  if (dead || settings.difficulty === 'peaceful') return;
+  const g = world.generator, p = player.pos, pcx = Math.floor(p.x / CHUNK), pcz = Math.floor(p.z / CHUNK);
+  for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+    const t = g.templeAt?.(pcx + dx, pcz + dz);
+    if (!t || !world.chunkAt(t.x, t.z) || world.get(...t.gate[0]) === VAULT_GATE) continue;
+    const x0 = t.x - 7, z0 = t.z - 7, b = t.y;
+    if (p.x < x0 + 4 || p.x >= x0 + 11 || p.z < z0 + 4 || p.z >= z0 + 11 || p.y < b + 0.5 || p.y >= b + 6) continue;
+    if (!wardenDue(wardenKey('bellwarden', t)) || guardianNear('bellwarden', t.x, t.z, 24) || !ownsSpot(t.x, t.z, b)) continue;
+    wakeBellwarden(t);
+  }
+  if (!(weather.raining && weather.storm)) return;
+  for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
+    const il = g.islandAt?.(pcx + dx, pcz + dz);
+    if (!il || !world.chunkAt(il.x, il.z) || world.get(...il.chest) === LOOT_CHEST || Math.hypot(p.x - il.x, p.z - il.z) > 40) continue;
+    if (!wardenDue(wardenKey('squall', il)) || guardianNear('squall', il.x, il.z, 80) || !ownsSpot(il.x, il.z, il.top)) continue;
+    wakeSquall(il);
+  }
+}
+
+// the fights, in the game that runs each
+function tickBellwarden(m, dt) {
+  if (!anyoneNear(m.home.x, m.hangY, m.home.z, 40)) { relightTemple(m.temple); m.dying = 0.01; return; }
+  m.angry = 1e6;
+  m.pos.set(m.home.x + Math.sin(performance.now() / 900) * 0.12, m.hangY, m.home.z); // (it hangs, and sways a little)
+  const frac = m.hp / (m.hpMax ?? m.spec.hp);
+  m.lit = Math.max(0, (m.lit ?? 0) - dt);
+  if ((m.toll -= dt) <= 0) { m.toll = (frac < 0.5 ? 3.2 : 4.5) / Math.min(1.5, 1 + 0.06 * (m.level ?? 0)); m.lit = 0.6; }
+  if (frac < 0.5 && (m.darkIn -= dt) <= 0) {
+    m.darkIn = 1.6;
+    const lamp = templeLamps(m.temple).find(([x, y, z]) => world.get(x, y, z) === SEA_LANTERN);
+    if (lamp) { world.setBlock(...lamp, BK.SEA_BRICK); if (!m.darkened) { m.darkened = true; toast('The Bellwarden drinks the light: the temple\'s lanterns go dark, one by one', 2500); } }
+  }
+}
+function tickSquall(m, dt) {
+  const I = m.isle;
+  if (!(weather.raining && weather.storm) || !anyoneNear(I.x, I.top, I.z, 64)) {
+    m.dying = 0.01;
+    for (const s of mobs.mobs) if (s.kind === 'squallet' && !s.dying && !s.puppet) s.dying = 0.4;
+    if (Math.hypot(player.pos.x - I.x, player.pos.z - I.z) < 64) toast('The Squall blows itself out. It will come back with the next storm.', 3000);
+    return;
+  }
+  m.angry = 1e6;
+  m.hangY = Math.max(I.top + 3, player.pos.y + 3.5);
+  if (Math.hypot(m.pos.x - I.x, m.pos.z - I.z) > 30) m.pos.set(I.x, I.top + 8, I.z); // (kept to its island)
+  const frac = m.hp / (m.hpMax ?? m.spec.hp);
+  m.lit = Math.max(0, (m.lit ?? 0) - dt);
+  if ((m.throwT -= dt) <= 0) { m.throwT = frac < 1 / 3 ? 3.5 : frac < 2 / 3 ? 4.2 : 5; m.lit = 2.5; }
+  if (!m.split && frac < 1 / 3) {
+    m.split = true;
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2, s = mobs.spawn('squallet', m.pos.x + Math.cos(a) * 2, m.pos.y, m.pos.z + Math.sin(a) * 2);
+      if (s) { s.angry = 1e6; riseLevel(s, m.level ?? 0, 'Little Squall'); }
+    }
+    sound.poof();
+    toast('The Squall tears itself apart: little squalls spin off it!', 2500);
+  }
+}
+// what each game feels of a guardian near it (its own, or a puppet of another's)
+function feelBellwarden(m, dt) {
+  const tolled = m.lit > 0, dx = player.pos.x - m.pos.x, dz = player.pos.z - m.pos.z, d = Math.hypot(dx, dz) || 1;
+  if (tolled && !m.wasToll) { // a toll: a ring of pressure
+    bellTone(Math.max(0.15, 1 - d / 60), 0.8);
+    for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2; smoke.puff(m.pos.x + Math.cos(a) * 2, m.pos.y + 0.3, m.pos.z + Math.sin(a) * 2, { grey: 0.95, size: 0.35, life: 1, rise: 0.2, spread: 0.6 }); }
+    if (!dead && d < 9 && Math.abs(player.pos.y - m.pos.y) < 6) {
+      const k = 10 * (1 - d / 12);
+      player.kx = (dx / d) * k; player.kz = (dz / d) * k;
+      air = Math.max(0, air - 3);
+      damage(Math.round(2 * (m.dmgMul ?? 1)), m.spec.cause);
+      renderAir();
+    }
+  }
+  m.wasToll = tolled;
+  // its chains sweep the floor
+  m.sweepT = (m.sweepT ?? 4) - dt;
+  if (m.sweepT <= 0) {
+    m.sweepT = 6; m.sweeping = 0.8;
+    sound.swish();
+    if (!dead && d < 4.5 && player.pos.y < m.pos.y + 0.8 && Math.abs(player.pos.y - m.pos.y) < 3) { damage(Math.round(3 * (m.dmgMul ?? 1)), m.spec.cause); player.kx = (dx / d) * 6; player.kz = (dz / d) * 6; }
+  }
+  if (m.sweeping > 0) { m.sweeping -= dt; if (m.parts?.torso) m.parts.torso.rotation.y += dt * 8; }
+}
+function feelSquall(m, dt) {
+  const lit = m.lit > 0;
+  if (m.parts?.core) { m.parts.core.visible = lit; m.parts.coreDark.visible = !lit; }
+  const dx = player.pos.x - m.pos.x, dz = player.pos.z - m.pos.z, d = Math.hypot(dx, dz) || 1;
+  if (lit && !m.wasLit && !dead && d < 40) { // it throws lightning: at you, if you're in metal
+    const metal = wearingMetal(), r = metal ? 0 : 3 + Math.random() * 3, a = Math.random() * Math.PI * 2;
+    lightning(Math.floor(player.pos.x + Math.cos(a) * r), Math.floor(player.pos.z + Math.sin(a) * r));
+    if (metal && !m.warnedMetal) { m.warnedMetal = true; toast('The Squall\'s lightning finds your metal armour!', 2500); }
+  }
+  m.wasLit = lit;
+  // its gusts push you toward the island's edge
+  m.gustT = (m.gustT ?? 5) - dt;
+  if (m.gustT <= 0) {
+    m.gustT = 7;
+    const I = m.isle ?? (m.isleAt ??= wardenSite('squall', m.pos.x, m.pos.z));
+    if (I && !dead && d < 24) {
+      const gx = player.pos.x - I.x, gz = player.pos.z - I.z, gd = Math.hypot(gx, gz) || 1;
+      player.kx = (gx / gd) * 11; player.kz = (gz / gd) * 11;
+      sound.whoosh?.() ?? sound.swish();
+      toast('A gust shoves you toward the edge!', 1200);
+    }
+  }
+}
+// bubble vents: breath for anyone over one in the water
+function ventUnder() {
+  const x = Math.floor(player.pos.x), z = Math.floor(player.pos.z), y = Math.floor(player.pos.y);
+  for (let dy = 0; dy <= 4; dy++) if (world.get(x, y - dy, z) === BK.BUBBLE_VENT) return true;
+  return false;
+}
+let wardenTimer = 0;
+function tickWardens(dt) {
+  if (!worldReady) return;
+  for (const m of mobs.mobs) {
+    if (m.dying) continue;
+    if (m.kind === 'bellwarden') { if (!m.puppet && m.home) tickBellwarden(m, dt); if (!m.dying) feelBellwarden(m, dt); }
+    else if (m.kind === 'squall') { if (!m.puppet && m.isle) tickSquall(m, dt); if (!m.dying) feelSquall(m, dt); }
+  }
+  if (player.eyeInWater && ventUnder()) { air = Math.min(MAX_AIR, air + dt * 6); renderAir(); }
+  if ((wardenTimer -= dt) > 0) return;
+  wardenTimer = 1;
+  checkWardens();
+}
+
+// the win
+function winWarden(m) {
+  const lv = m.level ?? 0;
+  if (mpOn()) net.send({ t: 'warden', kind: m.kind, x: Math.round(m.pos.x), z: Math.round(m.pos.z), lv });
+  wardenWon(m.kind, m.pos.x, m.pos.z, lv, true);
+}
+function netWarden(m) {
+  if (activeSlot !== MP_SLOT || !worldReady || !WARDENS[m.kind] || !Number.isFinite(m.x) || !Number.isFinite(m.z)) return;
+  for (const k of mobs.mobs) if ((k.kind === m.kind || (m.kind === 'squall' && k.kind === 'squallet')) && !k.dying && Math.hypot(k.pos.x - m.x, k.pos.z - m.z) < 80) k.dying = 0.4;
+  const near = !dead && Math.hypot(player.pos.x - m.x, player.pos.z - m.z) < 64;
+  if (near) toast(`${m.name ?? 'A friend'} strikes the last blow!`, 2500);
+  wardenWon(m.kind, m.x, m.z, Math.min(8, Math.max(0, m.lv | 0)), false, !near);
+}
+function wardenWon(kind, x, z, level, mine, away = false) {
+  const info = WARDENS[kind], s = wardenSite(kind, x, z);
+  if (kind === 'squall') for (const k of mobs.mobs) if (k.kind === 'squallet' && !k.dying && !k.puppet && Math.hypot(k.pos.x - x, k.pos.z - z) < 80) k.dying = 0.4;
+  if (s) {
+    const k = wardenKey(kind, s);
+    wardens[k] = { level: Math.min(8, Math.max(wardens[k]?.level ?? 0, level) + 1), won: day };
+    if (kind === 'bellwarden') relightTemple(s);
+    if (!places.some((p) => p.kind === info.place && p.x === s.x && p.z === s.z)) places.push({ kind: info.place, x: s.x, z: s.z, name: PLACE_NAMES[info.place] });
+  }
+  if (away) { saveGame(); return; } // (beaten by others, far off: only its year starts)
+  giveDrops([[COIN, 60 + 20 * level], ...risenSpoils(level), ...(mine ? [] : info.drops)]);
+  achieve(info.ach);
+  sound.levelUp?.() ?? sound.ding(1);
+  if (kind === 'bellwarden') bellTone(1, 1.2);
+  toast(kind === 'bellwarden' ? 'The Bellwarden falls silent, and the temple\'s lanterns come back on. It will wake again a year from now, stronger.'
+    : 'The Squall comes apart in a last thunderclap, and the storm eases. It will come again a year from now, stronger.', 5000);
+  saveGame();
+}
+function loadWardens(save) {
+  wardens = {};
+  for (const [k, r] of Object.entries(save?.wardens ?? {})) {
+    if (/^(bellwarden|squall):-?\d+,-?\d+$/.test(k) && r && Number.isFinite(r.won)) wardens[k] = { level: Math.min(8, Math.max(0, r.level | 0)), won: r.won };
+  }
+  charmDay = Number.isFinite(save?.charmDay) ? save.charmDay : -1;
+}
+
+// the tidal hammer: twice as hard on a creature in water, and a shockwave through the water round it
+function tidalHit(m, dmg) {
+  if (!ITEMS[inventory.heldId()]?.tidal || !m.inWater) return dmg;
+  for (const o of mobs.mobs) {
+    if (o === m || o.dying || !o.spec.hostile || !o.inWater || o.pos.distanceTo(m.pos) > 3) continue;
+    giveDrops(mobs.hurt(o, dmg * 0.5, player.pos));
+  }
+  smoke.puff(m.pos.x, m.pos.y + 0.5, m.pos.z, { grey: 0.95, size: 0.8, life: 0.8, rise: 0.4, spread: 1.2 });
+  return dmg * 2;
+}
+// lightning charges stormglass within 4 of where it strikes
+function chargeStormglass(x, y, z) {
+  for (let dy = -4; dy <= 4; dy++) for (let dz = -4; dz <= 4; dz++) for (let dx = -4; dx <= 4; dx++) {
+    if (world.get(x + dx, y + dy, z + dz) === BK.STORMGLASS && ownsSpot(x + dx, z + dz, y + dy)) world.setBlock(x + dx, y + dy, z + dz, BK.STORMGLASS + 1);
+  }
+}
+// a bronze bell: rung by hand or by a signal, everyone hears it, and which way it is
+function ringBronzeBell(x, y, z, fromNet = false, by = null) {
+  const dx = x + 0.5 - player.pos.x, dz = z + 0.5 - player.pos.z, d = Math.hypot(dx, dz);
+  bellTone(Math.max(0.25, 1 - d / 400));
+  if (d > 6) addChat(null, `${by ? `${by}'s bell` : 'A bell'} rings, ${Math.round(d)} blocks to the ${pointName(dx, dz)}`);
+  if (!fromNet && mpOn()) net.send({ t: 'bell', x, y, z });
+}
+machines.onBell = (x, y, z) => ringBronzeBell(x, y, z);
+function netBell(m) {
+  if (activeSlot !== MP_SLOT || !worldReady || ![m.x, m.y, m.z].every(Number.isFinite)) return;
+  ringBronzeBell(m.x, m.y, m.z, true, m.name);
+}
+// a weather charm: calls up the rain, or clears it, once a day
+function useWeatherCharm() {
+  if (charmDay === day) { toast('The charm is spent for today. It wakes again tomorrow.', 2500); return; }
+  charmDay = day;
+  const rain = !weather.raining;
+  sound.ding(0.6);
+  toast(rain ? 'You turn the charm: the clouds gather, and it starts to rain' : 'You turn the charm: the clouds break up, and the rain stops', 3000);
+  if (mpOn() && !net.isHost) { net.send({ t: 'charm', v: rain ? 'rain' : 'clear' }); return; }
+  if (rain) weather.set(true); else weather.set(false);
+  if (mpOn()) sendClock('admin');
+}
+window.minicraft.wardens = { // (F6) for tests
+  get wardens() { return wardens; }, set wardens(v) { loadWardens({ wardens: v }); }, get charmDay() { return charmDay; }, set charmDay(v) { charmDay = v; },
+  wardenSite, templeLamps, wakeBellwarden, wakeSquall, checkWardens, tickWardens, winWarden, wardenWon, netWarden, ventUnder, wearingMetal, useWeatherCharm, ringBronzeBell, chargeStormglass, tidalHit,
+  get air() { return air; }, set air(v) { air = v; },
 };

@@ -683,3 +683,7 @@ for (const kind of ['oven', 'cookpot']) STATION_KINDS[kind].recipes.sort((a, b) 
 // (next Ca) oysters off the isles' shoals
 import { OYSTER, GRILLED_OYSTER } from './blocks.js';
 STATION_KINDS.oven.recipes.push({ out: [GRILLED_OYSTER, 1], in: [[OYSTER, 1]], time: 4 });
+
+// (F5) mussels from the rock pools
+import { MUSSEL, STEAMED_MUSSELS } from './blocks.js';
+STATION_KINDS.oven.recipes.push({ out: [STEAMED_MUSSELS, 1], in: [[MUSSEL, 3]], time: 6 });

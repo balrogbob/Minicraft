@@ -977,6 +977,20 @@ export class Machines {
         const day = (this.daylight?.() ?? 1) > 0.45 && world.skyAt(x, y, z) >= 12;
         const want = this.dayInvert.has(k) ? day : !day;
         if (want !== def.on) this.onSwitch?.(x, y, z, want);
+      } else if (def.sensor === 'barometer') {
+        // (F5) a barometer signals while rain is coming in the next half day (or, set to, only a storm)
+        const f = this.forecast?.(x, y, z);
+        const want = !!f && (this.dayInvert.has(k) ? f.storm : f.rain); // (dayInvert, for a barometer: storms only)
+        if (want !== def.on) this.onSwitch?.(x, y, z, want);
+      } else if (def.sensor === 'vane') {
+        // (F5) a weathervane points the way the next day's wind will blow
+        const f = this.vaneFacing?.();
+        if (f >= 0 && f !== def.facing) this.onTurn?.(x, y, z, f);
+      } else if (def.sensor === 'bell') {
+        // (F6) a bronze bell rings when a signal comes on
+        const on = !!this.signalAt?.(x, y, z), was = this.seen.get(k);
+        this.seen.set(k, on);
+        if (on && was === false) this.onBell?.(x, y, z);
       } else if (def.sensor === 'farm') {
         // a farm controller signals once half the wheat around it is ripe
         const r = this.farmReport(world, x, y, z);

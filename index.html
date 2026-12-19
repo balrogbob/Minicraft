@@ -224,6 +224,21 @@
         </div>
       </div>
     </div>
+    <!-- (F5) the cartography table: charts on paper, and renaming waypoints -->
+    <div id="carto" class="overlay hidden">
+      <div class="panel bp-book-panel" role="dialog" aria-labelledby="carto-head">
+        <div class="panel-head"><h2 id="carto-head">Cartography Table</h2><button class="btn small" id="btn-close-carto" aria-label="Close">✕</button></div>
+        <div class="menu-items">
+          <div class="split-row"><input id="carto-name" maxlength="32" placeholder="Name for a new chart" spellcheck="false"><button class="btn small" id="btn-carto-copy">Copy my map (a paper)</button></div>
+          <h3>Charts you carry</h3>
+          <ul id="carto-charts" class="carto-list"></ul>
+          <button class="btn wide" id="btn-carto-merge">Merge the ticked charts into one</button>
+          <h3>Your waypoints</h3>
+          <ul id="carto-marks" class="carto-list"></ul>
+          <p class="hint">A chart keeps the land you've explored near you and your waypoints. Tap with one to add them to your own map, or hand it to a friend. A locked chart stays as it is.</p>
+        </div>
+      </div>
+    </div>
     <!-- (E3) the loom: colours, patterns and a name for a banner -->
     <div id="gates" class="overlay hidden">
       <div class="panel gates-panel" role="dialog" aria-labelledby="gates-head">

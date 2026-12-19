@@ -108,6 +108,8 @@ export class Net {
       case 'note': this.d.on.chat?.(null, m.text, false, m.sys); break;
       case 'finale': this.d.on.finale?.(m); break;
       case 'vigil': this.d.on.vigil?.(m); break; // (R5) the Unlit beaten at the Landing
+      case 'warden': this.d.on.warden?.(m); break; // (F6) the Bellwarden or the Squall beaten
+      case 'bell': this.d.on.bell?.(m); break; // (F6) a bronze bell rung
       case 'hazard': this.d.on.hazard?.(m); break; // (E7)
       // (E1) admin
       case 'denied': this.ended = { st: 'denied', text: String(m.text ?? '') }; break;

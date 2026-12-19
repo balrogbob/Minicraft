@@ -44,6 +44,30 @@ export class Weather {
 
   // Start or stop a spell of rain now (for the console, and for loading a save).
   // A spell of rain may be a thunderstorm; when one ends, there may be a rainbow.
+  // (F5) The spells to come are planned ahead, so a barometer can tell what's coming: [raining, seconds, storm].
+  planAhead() {
+    if (!Array.isArray(this.plan) || this.plan[0]?.[0] === this.raining) this.plan = [];
+    while (this.plan.length < 4) {
+      const r = !(this.plan.at(-1)?.[0] ?? this.raining);
+      this.plan.push([r, r ? rand(120, 300) : rand(300, 720), r && Math.random() < 0.35]);
+    }
+    return this.plan;
+  }
+  // What's coming in the next `ahead` seconds: { rain, storm, in } (rain: raining now or a spell starts within
+  // it; in: seconds until it starts, 0 if it's raining now). It never misses, but it isn't to the minute.
+  forecast(ahead) {
+    // (playing together, the host's plan: everyone else's own weather waits on the host)
+    const sh = this.shared, timer = sh ? sh.timer - (performance.now() - sh.at) / 1000 : this.timer;
+    const plan = sh ? sh.plan : this.planAhead();
+    let t = this.raining ? 0 : Math.max(0, timer), rain = this.raining, storm = this.raining && this.storm, at = rain ? 0 : Infinity;
+    if (this.raining) t = Math.max(0, timer);
+    for (const [r, secs, st] of plan) {
+      if (t > ahead) break;
+      if (r) { rain = true; storm ||= st; at = Math.min(at, t); }
+      t += secs;
+    }
+    return { rain, storm, in: at };
+  }
   set(raining, secs = raining ? rand(120, 300) : rand(300, 720), storm = raining && Math.random() < 0.35) {
     if (this.raining && !raining && Math.random() < 0.7) this.rainbowFor = rand(80, 140);
     if (raining) this.rainbowFor = 0;
@@ -107,7 +131,7 @@ export class Weather {
   // daylight: 0..1.
   update(dt, camPos, biome, sky, high = false, sunX = 1, daylight = 1) {
     this.timer -= dt;
-    if (this.timer <= 0) this.set(!this.raining);
+    if (this.timer <= 0) { const [r, secs, storm] = this.planAhead().shift(); this.set(r, secs, storm); this.planAhead(); }
     this.kind = biome === 'desert' ? 'sand' : biome === 'tundra' ? 'snow' : high ? 'hail' : 'rain';
     // lightning
     for (const b of this.bolts ?? []) { b.life -= dt; b.mat.opacity = Math.max(0, b.life / 0.45); }

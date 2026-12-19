@@ -1,6 +1,6 @@
 # Loose ends: a plan for the ideas we never built
 
-This is a plan. F1 to F4 are built (each has an "As built" note); the rest isn't yet. Over earlier rounds, a number
+This is a plan. F1 to F6 are built (each has an "As built" note); the rest isn't yet. Over earlier rounds, a number
 of ideas were suggested and never picked up. This plan gathers them and sets out stages (F1 to F9) for building
 them, the way E1 to E8 and R1 to R6 were built.
 
@@ -396,6 +396,44 @@ that aren't.
   - Rename waypoints.
   - A copied map handed to another player in multiplayer gives them your waypoints.
 
+### As built in F5
+
+- **A weather plan.** The game didn't plan its weather ahead, so `weather.js` now keeps a queue of the next few spells
+  (`plan`: rain or not, how long, a storm or not), taken one at a time as each ends. `forecast(seconds)` reads it: is
+  rain (or a storm) coming in that time, and when. It's saved with the world and sent with the clock, so playing
+  together everyone's forecast comes from the host's plan.
+- **Barometer and weathervane.**
+  - There is no comparator in the game, so the barometer is an on/off sensor, like the daylight sensor. It signals
+    while rain is coming in the next half day; sneak-tap it to make it signal only for a storm. A tap reads out the
+    forecast, in the words for what falls there (rain, snow, hail or sand), with a frost warning on frost nights.
+  - The weathervane turns (four facings) to tomorrow's wind, which comes from the day, as the wind always has.
+- **Frost and hail.**
+  - A frost comes on some spring and autumn nights (decided by the day, so the barometer can warn of it), just before
+    dawn. Hail falls on crops where rain would fall as hail (high up), now and then while it lasts.
+  - Tender crops are the v26, v27 and v34 ones: carrots, potatoes, pumpkins, grapes, onions, beans, tomatoes, herbs,
+    coffee, rice and chillies. A growing crop drops a stage, and one just sown dies. Ripe crops have stopped growing
+    and are left alone. Fruit blossom has no block of its own, so fruit trees aren't touched.
+  - A crop is spared under glass, under a fleece cover, with block light of 10 or more where it grows (a fire or a
+    lamp within about 4), or under any roof. There is no "relaxed" difficulty, so crop harm is off on peaceful, in
+    creative and with hazards off.
+- **Tides.** Rather than mark shore cells in the generator, high tide fills the open air one block over the sea
+  (`SEA_LEVEL + 1`) in a two-cell band at the shore's edge: over the last row of sea next to land, and over the beach
+  at sea level beside it. It fills with **tide water**, its own block, drawn as water and wet to everything that
+  cares, but left alone by water's flow, and taken as air when you build in it. Each loaded chunk works out its own
+  shore as the tide turns, about 4 chunks a frame; next to a canal lock it leaves the water alone. Playing together,
+  each cell is changed by whichever game owns it.
+- **Rock pools and hot springs.** Both are made with the land. Rock pools are hollows two deep in the beach at sea
+  level, with a stone rim, mussel beds and sea glass. Hot springs are a small pool of **hot spring** water ringed with
+  mineral crust, near a volcano or (rarely) in warm land on flat ground; they steam, never freeze, and a bath heals,
+  clears the chill and warms you. Crabs live on the shore; they're critters, and drop nothing.
+- **Cartography table.** A chart is a document (`{ k: 'm' }`, see `writing.js`), shared like books: the land
+  explored nearest where it was made (up to 6,000 chunks) and up to 12 waypoints. At the table you copy your map onto
+  a paper, copy a chart, bring one up to date, lock it, merge ticked charts, and rename your waypoints. Tapping with a
+  chart adds its land and waypoints to your map, which is how a friend gets yours.
+- **Tests.** `tests/coast.js` (31 checks): pools and springs in made land, recipes and blocks, the forecast and the
+  weather that follows it, the barometer's two modes, the vane, frost (what spares a crop, what it does, when it comes,
+  not on peaceful), hail, tides in and out, bathing, and charts.
+
 ## F6: Two new guardians
 
 Both work the way lair guardians do: they keep a place, drop a trophy and a part for one top-tier item, come back
@@ -426,6 +464,40 @@ stronger a year (24 days) later, and are shared fights when playing together.
     - the **storm core**, which makes **stormglass**, a block that stores lightning and gives power in a storm;
     - a **weather charm** that calls rain or clears it once a day.
 - **For both:** guidebook goals, two achievements, and entries on the explorer's map once found.
+
+### As built in F6
+
+- **The Bellwarden** hangs in the temple's front hall (the vault itself is too small for it). It wakes when you're
+  in the hall with the vault's gate open, and isn't moved by anything; it sways a little.
+  - A toll every few seconds (quicker below half health, and when risen) throws you back, takes 3 seconds of breath
+    and a little health within 9 blocks. Its chains sweep the floor round it every 6 seconds.
+  - From half health it turns the temple's sea lanterns to sea brick, one every second and a half, and lights them all
+    again when it's beaten (or if it goes back to sleep with nobody near).
+  - Three **bubble vents** open in the hall's floor when it wakes, and stay. Over one, in water, your breath fills.
+- **The Squall** comes in a thunderstorm to a sky island within 40 blocks whose chest has been opened. It hovers a
+  few blocks over you and keeps to its island.
+  - Every few seconds it throws lightning: straight at you in bronze, iron, steel or stainless armour, a few blocks
+    off otherwise. Its core lights for two and a half seconds after, and only then can it be hurt.
+  - Every 7 seconds a gust pushes you away from the island's middle. Below a third of its health it splits off three
+    little squalls. When the storm ends it goes.
+  - Lightning no longer kills a guardian, or what one calls up.
+- **Their years.** Each temple and island keeps its own record (`wardens`, saved with the world): beaten, it comes
+  back 24 days later at the next level, as the lair guardians do, and leaves gold, crystal and starsteel on top.
+- **Playing together.** The game that owns the spot runs the guardian. Each game feels its tolls and throws for
+  itself: the puppet's look carries `lit`, which comes on at each toll and each throw. A win sends `warden` to
+  everyone, and those within 64 blocks share it (with the drops); others only start its year.
+- **What they leave.**
+  - The **tidal hammer** hits a creature in water twice as hard, and half as hard again to others in the water within 3.
+  - **Stormglass** is an electric generator: 12 in a thunderstorm, or after lightning strikes within 4 (it turns to
+    charged stormglass, which fades back over about 3 minutes).
+  - The **bronze bell** rings when tapped or when a signal comes on. Everyone hears it, with a line in the chat saying
+    how far and which way. It isn't joined to waygates or settlements; it's the signal for players to use.
+  - The **weather charm** turns rain on or off once a day. Playing together, a guest's charm asks the host's game.
+- **Guidebook and map.** A chapter, "Wind, Tide and Storm", follows Sea Voyages, with goals for the barometer, the
+  vane, mussels, a chart, both guardians, the hammer and stormglass. Beaten guardians' places go on the map.
+- **Tests.** `tests/guardians.js` (30 checks): what they are and leave, waking and not, the toll, vents, lanterns,
+  the win and the year, the core, lightning, the split, leaving with the storm, both drawn for a while without
+  errors, the save, stormglass, the hammer and the charm.
 
 ## F7: Clothes, battery saver and UI scale
 
