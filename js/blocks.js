@@ -4086,6 +4086,23 @@ RECIPES.push(
   { out: [WHISTLE, 1], in: [[STICK, 1], [STRING, 1]] },
 );
 
+// ---------- (F3) blueprints ----------
+// A blank blueprint, used on a copy-wand selection (or on two corners tapped with it), saves the build there under a
+// name; a named blueprint (it carries the hash of its doc, as a written book does) shows a ghost of the build where
+// you aim, to set down. A blueprint book keeps blueprints, and exports and imports them; a builder's satchel, carried,
+// fills a ghost near you from what you carry. The placeholder stands in for a block from a mod that isn't loaded.
+Object.assign(T, { MISSING_BLOCK: 577 });
+export const BLUEPRINT = 3443, BLUEPRINT_BOOK = 3444, BUILDERS_SATCHEL = 3445, MISSING_BLOCK = 1783;
+ITEMS[BLUEPRINT] = { name: 'Blueprint', stack: 16, about: 'blank: use it on a copy-wand selection, or tap two corners with it, to save the build there. Saved: hold it to see the build where you aim (X turns it, H flips it) and tap to set it down' };
+ITEMS[BLUEPRINT_BOOK] = { name: 'Blueprint Book', stack: 1, about: 'keeps your blueprints: put them in, take them out, and export them as a file or a code to copy, or import one' };
+ITEMS[BUILDERS_SATCHEL] = { name: 'Builder\'s Satchel', stack: 1, about: 'while you carry it, it fills a blueprint ghost from your inventory, a few blocks a second, when you\'re within 8 blocks' };
+block(MISSING_BLOCK, { name: 'Missing Block', tex: T.MISSING_BLOCK, hardness: 0.5, sound: 'stone', drop: 0 });
+RECIPES.push(
+  { out: [BLUEPRINT, 4], in: [[PAPER, 4], [DYE + 7, 1], [BOOK, 1]], table: true },
+  { out: [BLUEPRINT_BOOK, 1], in: [[BOOK, 1], [DYE + 7, 2], [LEATHER, 1]], table: true },
+  { out: [BUILDERS_SATCHEL, 1], in: [[LEATHER, 3], [STRING, 2], [DYE + 7, 1]], table: true },
+);
+
 // ---------- (E8) mods ----------
 // Mods add their own blocks with this (see mods.js): the same description as the game's own blocks use.
 export const EXTRA_BLOCKS = []; // (E8) ids defined after start-up (mods' blocks), which the mesh workers are told about

@@ -38,8 +38,9 @@ try {
 let editCount = Object.keys(world.edits).length, dirty = false;
 // v39: the contents of things in the world, by channel and "x,y,z": chests and machines (st), sign writing
 // (sign) and item frames (frame). Whoever changes one sends it; the server keeps the latest.
-const KV_CHANNELS = ['st', 'sign', 'frame'];
-const MAX_KV = 200_000, MAX_VALUE = 16 * 1024;
+// (F3) and blueprint ghosts (ghost), by the corner they start from.
+const KV_CHANNELS = ['st', 'sign', 'frame', 'ghost'];
+const MAX_KV = 200_000, MAX_VALUE = 16 * 1024, MAX_GHOST = 60 * 1024;
 world.kv = Object.fromEntries(KV_CHANNELS.map((c) => [c, world.kv?.[c] && typeof world.kv[c] === 'object' ? world.kv[c] : {}]));
 // (E2) written books and music rolls, by hash (see js/writing.js)
 const MAX_DOCS = 20_000;
@@ -470,7 +471,7 @@ function handle(id, me, m) {
       const box = world.kv[m.ch];
       if (m.v === null || m.v === undefined) { if (m.k in box) { delete box[m.k]; kvCount--; } }
       else {
-        if (JSON.stringify(m.v).length > MAX_VALUE) return;
+        if (JSON.stringify(m.v).length > (m.ch === 'ghost' ? MAX_GHOST : MAX_VALUE)) return;
         if (!(m.k in box)) { if (kvCount >= MAX_KV) return; kvCount++; }
         box[m.k] = m.v;
       }
@@ -503,7 +504,7 @@ function handle(id, me, m) {
     // (E2) books and music rolls: each is known by a hash of what's in it, which the server checks, and kept
     // with the world; a game asks for one it hasn't got. Notes played are passed on to the others.
     case 'doc': {
-      if (!me.hello || !rules?.cleanDoc || typeof m.h !== 'string' || JSON.stringify(m.v ?? null).length > MAX_VALUE * 2) return;
+      if (!me.hello || !rules?.cleanDoc || typeof m.h !== 'string' || JSON.stringify(m.v ?? null).length > (m.v?.k === 'p' ? MAX_GHOST : MAX_VALUE * 2)) return;
       const d = rules.cleanDoc(m.v);
       if (!d || rules.hashDoc(d) !== m.h || m.h in world.docs) return;
       if (Object.keys(world.docs).length >= MAX_DOCS) return;

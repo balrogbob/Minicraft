@@ -85,6 +85,9 @@
     <button class="btn round hidden" id="btn-fly" title="Fly on/off">🕊</button>
     <button class="btn round hidden" id="btn-dodge" title="Dodge">⤳</button>
     <button class="btn round hidden" id="btn-undo" title="Undo (Ctrl+Z)">↶</button>
+    <!-- (F3) a saved blueprint in hand: turn and flip it; a ghost nearby: what it still needs -->
+    <div id="bp-bar" class="hidden"><button class="btn small" id="btn-bp-turn" title="Turn it (X)">⟳ Turn</button><button class="btn small" id="btn-bp-flip" title="Flip it (H)">⇋ Flip</button></div>
+    <div id="bp-missing" class="hidden"><div class="bp-missing-top"><span id="bp-missing-head"></span><button class="btn small" id="btn-bp-clear" title="Clear this ghost (or hold break with a blueprint in hand)">✕</button></div><div id="bp-missing-list"></div></div>
 
     <div id="inventory" class="overlay hidden">
       <div class="panel">
@@ -193,6 +196,31 @@
           <textarea id="journal-text" rows="12" maxlength="4000" spellcheck="false" placeholder="Write anything here: what you found, where you left things..."></textarea>
           <button class="btn wide" id="btn-journal-here">Note where I am</button>
           <button class="btn wide" id="btn-journal-done">Done</button>
+        </div>
+      </div>
+    </div>
+    <!-- (F3) naming a blueprint, and the blueprint book -->
+    <div id="bp-name" class="overlay hidden">
+      <div class="panel sign-panel" role="dialog" aria-labelledby="bp-name-head">
+        <div class="panel-head"><h2 id="bp-name-head">Save a blueprint</h2></div>
+        <div class="menu-items">
+          <p class="hint">The build here, <b id="bp-name-size"></b>, with its signs and banners (not what's inside chests).</p>
+          <input id="bp-name-text" type="text" maxlength="32" placeholder="Name it" autocomplete="off" spellcheck="false">
+          <button class="btn wide" id="btn-bp-name-save">Save</button>
+          <button class="btn wide" id="btn-bp-name-cancel">Cancel</button>
+        </div>
+      </div>
+    </div>
+    <div id="bp-book" class="overlay hidden">
+      <div class="panel bp-book-panel" role="dialog" aria-labelledby="bp-book-head">
+        <div class="panel-head"><h2 id="bp-book-head">Blueprint Book <small id="bp-book-count"></small></h2><button class="btn small" id="btn-close-bp-book" aria-label="Close">✕</button></div>
+        <div class="menu-items">
+          <ul id="bp-book-list"></ul>
+          <button class="btn wide" id="btn-bp-putall">Put in the blueprints I carry</button>
+          <p class="hint">Share one as a <b>.mcbp</b> file or as a code. Import one from a file, or paste a code below.</p>
+          <textarea id="bp-code" rows="3" spellcheck="false" placeholder="MCBP-…"></textarea>
+          <div class="split-row"><button class="btn small" id="btn-bp-paste">Import this code</button><button class="btn small" id="btn-bp-file">Import a file…</button></div>
+          <input type="file" id="bp-file" accept=".mcbp,.txt,application/octet-stream" hidden>
         </div>
       </div>
     </div>

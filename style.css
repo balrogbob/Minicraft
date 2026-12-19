@@ -724,3 +724,25 @@ body.photo.snapping #photo-bar { display: none; }
   body.text-2 #recipes { max-height: none; }
   body.text-2 .craft-col { min-width: 0; }
 }
+
+/* (F3) blueprints */
+#bp-bar, #bp-missing {
+  position: absolute; left: 50%; transform: translateX(-50%); display: flex; gap: 6px; align-items: center;
+  background: var(--ui-bg); border: 2px solid var(--ui-border); border-radius: 6px; padding: 4px 6px; pointer-events: auto;
+}
+#bp-bar { bottom: calc(var(--slot) + 22px + env(safe-area-inset-bottom)); }
+#bp-missing { bottom: calc(var(--slot) + 76px + env(safe-area-inset-bottom)); flex-direction: column; align-items: stretch; max-width: calc(100vw - 32px); }
+#bp-bar.hidden, #bp-missing.hidden { display: none; }
+.bp-missing-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: #fff; font-size: 13px; }
+#bp-missing-list { display: flex; flex-wrap: wrap; gap: 4px; }
+.bp-need { position: relative; width: 30px; height: 30px; border-radius: 4px; background: rgba(180, 40, 40, 0.45); }
+.bp-need.ok { background: rgba(40, 150, 60, 0.45); }
+.bp-need img { width: 22px; height: 22px; margin: 4px; image-rendering: pixelated; }
+.bp-need b { position: absolute; right: 1px; bottom: 0; color: #fff; font-size: 11px; text-shadow: 1px 1px 0 #000; }
+#bp-name-text { font-size: 16px; padding: 8px; border-radius: 6px; }
+.bp-book-panel { width: min(520px, 100%); }
+#bp-book-list { list-style: none; margin: 0; padding: 0; max-height: 42vh; overflow-y: auto; }
+#bp-book-list li { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 5px 2px; border-bottom: 1px solid rgba(255, 255, 255, 0.12); flex-wrap: wrap; }
+#bp-book-list .bp-title { min-width: 0; overflow-wrap: anywhere; }
+#bp-book-list .bp-acts { display: flex; gap: 4px; }
+#bp-code { font: 12px monospace; resize: vertical; padding: 6px; border-radius: 6px; word-break: break-all; }

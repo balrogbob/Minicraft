@@ -19,6 +19,7 @@ Playwright must be installed where Node can find it (`run.sh` sets `NODE_PATH` t
 | `creatures.js` | Creature models merge their boxes, keep moving parts, and hide past the fog |
 | `farland.js` | Far-land tiles refine near the player, coarsen far off, and cover the view ring |
 | `caves.js` | Land made in a worker matches the main thread's; light is settled across chunk borders; cave culling leaves sections out but draws the same picture, pixel for pixel; the chunk batches stay consistent |
+| `blueprints.js` | Every block turns and flips back to itself; a blueprint's code reads back the same (a missing mod's block turns placeholder); saving a build keeps its signs and banners; creative builds it turned, and undo takes it back; a survival ghost is filled by hand (turned to the ghost's facing) and by the builder's satchel; ghosts are saved and cleared; the blueprint book exports and imports; two players share a ghost |
 | `perf.js` | Draw calls, triangles and frame rate at fixed spots (on the surface, in caves, inside rock), desktop-sized and phone-sized; and the walking hitch: the world's own work in each frame while flying in a line, with the CPU slowed down like a phone's (`ONLY=walk` for just that) |
 
 `lib.js` has the shared helpers: `openGame` starts a fresh world on a fixed seed (`?seed=` in the address),
