@@ -5,7 +5,7 @@ import {
   BLOCKS, AIR, LEAVES, LOG, isLeaves, FRUIT_SAPLING, FRUITS, fruitLeaves, saplingLeaves, GLASS, DIRT, GRASS, WATER, MAX_LIGHT, SUGAR_CANE, MAX_CANE_HEIGHT,
   PUMPKIN, isWheat, WATER_FLOW, WATER_FALL, WATER_WHEEL, isWaterId, isFlowing, waterLevel, LAVA, OBSIDIAN, COBBLE, FLOWERS, isFlower, isWetId,
 } from './blocks.js';
-import { PALM_SAPLING, PALM_FRONDS, PALM_CROWN, SAND, STONE, EXTRA_BLOCKS, plainBlock, QUIETWATER } from './blocks.js';
+import { PALM_SAPLING, PALM_FRONDS, PALM_CROWN, SAND, STONE, EXTRA_BLOCKS, plainBlock, QUIETWATER, TIDE_WATER, HOT_SPRING } from './blocks.js';
 
 // Water wheels let water run through their cell (and over them); see waterAt().
 const isWheel = (id) => id === WATER_WHEEL || id === WATER_WHEEL + 1;
@@ -242,13 +242,13 @@ export class World {
     return BLOCKS[c.data[cellIndex(x, y, z)]]?.solid ?? false;
   }
 
-  isWater(x, y, z) { const id = this.waterAt(x, y, z); return isWaterId(id) || id === QUIETWATER; } // ((R3) quietwater swims like water)
+  isWater(x, y, z) { const id = this.waterAt(x, y, z); return isWaterId(id) || id === QUIETWATER || id === TIDE_WATER || id === HOT_SPRING; } // ((R3) quietwater swims like water)
 
   // The water in a cell: the block itself, except that a water wheel's cell can hold flowing water too
   // (kept in wheelWater rather than in the block data).
   waterAt(x, y, z) {
     const id = this.get(x, y, z);
-    return isWheel(id) ? this.wheelWater.get(pack(x, y, z)) ?? AIR : isWetId(id) ? WATER : id; // (v44: sea plants stand in still water)
+    return isWheel(id) ? this.wheelWater.get(pack(x, y, z)) ?? AIR : isWetId(id) && id !== TIDE_WATER ? WATER : id; // (v44: sea plants stand in still water; F5: nothing runs from the tide)
   }
 
   lightAt(x, y, z) {
@@ -296,7 +296,7 @@ export class World {
       }
     }
     const li = cellIndex(x, y, z), old = c.data[li];
-    if (id === AIR && isWetId(old)) id = WATER; // (v44) a sea plant broken leaves its water behind
+    if (id === AIR && isWetId(old) && old !== TIDE_WATER) id = WATER; // (v44) a sea plant broken leaves its water behind
     c.data[li] = id;
     if (id !== AIR && y > c.top) c.top = y; // (see lightChunk)
     if (isWheel(old) && !isWheel(id)) this.wheelWater.delete(pack(x, y, z));
@@ -436,6 +436,7 @@ export class World {
         if (def.grows === 'latex') { this.tickTap(x, y, z, id, elapsed); continue; }
         if (def.grows === 'setting') { this.tickMould(x, y, z, id, elapsed); continue; }
         if (def.grows === 'fruit') { this.tickFruit(x, y, z, def, elapsed); continue; }
+        if (def.grows === 'steam') { if (Math.random() < elapsed * 0.25) this.onSteam?.(x, y, z); continue; } // (F5) a hot spring (or a bubble vent) steams
         // (F4) copper shingles weather, a step about every in-game year (out in the rain, a little sooner)
         if (def.grows === 'patina') { if (def.patina && Math.random() < elapsed * (this.raining ? 1.5 : 1) / PATINA_SECONDS) this.setBlock(x, y, z, def.patina); continue; }
         const tired = def.crop || isWheat(id) ? this.soilFactor(x, y - 1, z) : 1;

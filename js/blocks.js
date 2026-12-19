@@ -3445,7 +3445,7 @@ export const CORAL_FAN = 1535; // 1535..1538: the fans, in the same colours
 export const SEA_GRASS = 1539, KELP = 1540;
 export const DRIED_KELP = 3244;
 export const CORALS = ['Red', 'Yellow', 'Blue', 'Pink'];
-export const isWetId = (id) => (id >= CORAL_FAN && id <= KELP) || id === OYSTER_BED; // (next Ca: and oyster beds)
+export const isWetId = (id) => (id >= CORAL_FAN && id <= KELP) || id === OYSTER_BED || id === MUSSEL_BED || id === TIDE_WATER; // (next Ca: and oyster beds; F5: mussels, and the tide)
 Object.assign(T, { CORAL: 477, CORAL_FAN: 481, SEA_GRASS: 485, KELP: 486 }); // (477..480 coral, 481..484 fans)
 const wet = { ...plant, sound: 'water', wet: true };
 CORALS.forEach((c, i) => {
@@ -4155,6 +4155,52 @@ RECIPES.push(
   { out: [BLUEPRINT, 4], in: [[PAPER, 4], [DYE + 7, 1], [BOOK, 1]], table: true },
   { out: [BLUEPRINT_BOOK, 1], in: [[BOOK, 1], [DYE + 7, 2], [LEATHER, 1]], table: true },
   { out: [BUILDERS_SATCHEL, 1], in: [[LEATHER, 3], [STRING, 2], [DYE + 7, 1]], table: true },
+);
+
+// ---------- (F5) weather, crops and the coast ----------
+// A weathervane turns each dawn to the next day's wind; a barometer signals (and tells you, tapped) when rain or a
+// storm is coming in the next half day, from the weather planned ahead (see weather.js). A fleece cover laid over a
+// crop keeps frost and hail off it. Tide water is the sea's one-block rise on the shore twice a day: still water of
+// its own, drawn as the sea, that nothing flows from. Rock pools on the shore hold mussels and sea glass; hot springs
+// (their water warm, so it never freezes) lie near volcanoes and in warm land, ringed with mineral crust. The
+// cartography table copies, merges, locks and brings up to date charts (maps on paper) and renames waypoints.
+Object.assign(T, { VANE: 586, BARO: 587, BARO_ON: 588, HOT_SPRING: 589, CRUST: 590, MUSSEL: 591, SEA_GLASS: 592, CARTO_TOP: 593, CARTO_SIDE: 594 });
+export const WEATHERVANE = 1940, // 1940..1943: + facing (the way tomorrow's wind blows)
+  BAROMETER = 1944, // 1945: signalling
+  FLEECE_COVER = 1946, TIDE_WATER = 1947, HOT_SPRING = 1948, MINERAL_CRUST = 1949, MUSSEL_BED = 1950, SEA_GLASS_PEBBLES = 1951,
+  CARTOGRAPHY_TABLE = 1952;
+export const MUSSEL = 3447, STEAMED_MUSSELS = 3448, SEA_GLASS = 3449, CHART = 3450;
+// the crops frost and hail hurt (those from v26, v27 and v34; wheat is hardy)
+export const TENDER_CROPS = new Set([1348, 1352, 1356, 1362, 1391, 1395, 1399, 1403, 1517, 1521, 1525]);
+const VANE_MODEL = [[7, 0, 7, 9, 12, 9, T.IRON], [7.5, 12, 2, 8.5, 14, 14, T.VANE], [5, 11.5, 12, 11, 14.5, 14, T.VANE], [6.5, 11, 1, 9.5, 15, 3, T.VANE], [6, 2, 6, 10, 3, 10, T.IRON]];
+for (let f = 0; f < 4; f++) {
+  block(WEATHERVANE + f, { name: 'Weathervane', sound: 'metal', hardness: 1.5, tool: 'pick', transparent: true, solid: false, model: rotateModel(VANE_MODEL, f),
+    boxes: [[5, 0, 5, 11, 15, 11]], facing: f, variantOf: f ? WEATHERVANE : 0, drop: WEATHERVANE, sensor: 'vane' });
+}
+for (let k = 0; k < 2; k++) {
+  block(BAROMETER + k, { name: 'Barometer', sound: 'glass', hardness: 1, tool: 'pick', side: k ? T.BARO_ON : T.BARO, top: T.PLANKS, bottom: T.PLANKS,
+    sensor: 'barometer', switch: 'barometer', on: !!k, flip: BAROMETER + 1 - k, light: k ? 2 : 0, variantOf: k ? BAROMETER : 0, drop: BAROMETER });
+}
+block(FLEECE_COVER, { name: 'Fleece Cover', sound: 'wool', hardness: 0.3, transparent: true, solid: false,
+  model: [[0, 0, 0, 16, 1, 16, T.WOOL], [0, 1, 0, 1, 4, 1, T.PLANKS], [15, 1, 0, 16, 4, 1, T.PLANKS], [0, 1, 15, 1, 4, 16, T.PLANKS], [15, 1, 15, 16, 4, 16, T.PLANKS]], boxes: [[0, 0, 0, 16, 2, 16]] });
+block(TIDE_WATER, { name: 'Tide Water', sound: 'water', liquid: true, transparent: true, solid: false, hardness: Infinity, drop: 0, model: [], boxes: [] });
+block(HOT_SPRING, { name: 'Hot Spring', tex: T.HOT_SPRING, sound: 'water', liquid: true, transparent: true, solid: false, hardness: Infinity, drop: 0, light: 4, grows: 'steam' });
+block(MINERAL_CRUST, { name: 'Mineral Crust', tex: T.CRUST, sound: 'stone', hardness: 1.2, tool: 'pick' });
+block(MUSSEL_BED, { ...plant, sound: 'stone', wet: true, name: 'Mussel Bed', tex: T.MUSSEL, hardness: 0.6, drop: () => [[MUSSEL, 1 + (Math.random() < 0.5 ? 1 : 0)]] });
+block(SEA_GLASS_PEBBLES, { name: 'Sea Glass', sound: 'glass', hardness: 0.2, transparent: true, solid: false,
+  model: [[3, 0, 4, 6, 1, 7, T.SEA_GLASS], [9, 0, 2, 12, 1, 4, T.SEA_GLASS], [7, 0, 10, 11, 1, 13, T.SEA_GLASS]], boxes: [[2, 0, 2, 13, 2, 13]],
+  drop: () => [[SEA_GLASS, 1 + (Math.random() < 0.4 ? 1 : 0)]] });
+block(CARTOGRAPHY_TABLE, { name: 'Cartography Table', sound: 'wood', hardness: 2.5, tool: 'axe', side: T.CARTO_SIDE, top: T.CARTO_TOP, bottom: T.PLANKS });
+ITEMS[MUSSEL] = { name: 'Mussel', food: 1, about: 'from the mussel beds in rock pools on the shore. Steam three in an oven' };
+ITEMS[STEAMED_MUSSELS] = { name: 'Steamed Mussels', food: 8, fish: true };
+ITEMS[SEA_GLASS] = { name: 'Sea Glass', about: 'glass worn smooth by the sea, from rock pools on the shore: four make stained glass' };
+ITEMS[CHART] = { name: 'Chart', stack: 1, about: 'a map on paper, made at a cartography table: tap with it to add its land and waypoints to your own map' };
+RECIPES.push(
+  { out: [WEATHERVANE, 1], in: [[COPPER_INGOT, 3], [STICK, 2]], table: true },
+  { out: [BAROMETER, 1], in: [[GLASS, 2], [COPPER_INGOT, 2], [WIRE, 1]], table: true, metal: COPPER_INGOT },
+  { out: [FLEECE_COVER, 2], in: [[WOOL, 2], [STICK, 4]] },
+  { out: [CARTOGRAPHY_TABLE, 1], in: [[PLANKS, 4], [PAPER, 2], [COMPASS, 1]], table: true },
+  { out: [STAINED_GLASS + 6, 2], in: [[SEA_GLASS, 4]] },
 );
 
 // ---------- (E8) mods ----------

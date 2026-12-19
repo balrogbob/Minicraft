@@ -461,7 +461,8 @@ function handle(id, me, m) {
     }
     case 'clock': { // (from the host only) the time of day, the day, the weather
       if (id !== hostId) return;
-      const c = { time: num(m.time, 0, 1) ?? 0, day: Math.max(1, m.day | 0), raining: !!m.raining, storm: !!m.storm, timer: num(m.timer, 0, 1e5) ?? 60, at: Date.now() };
+      const c = { time: num(m.time, 0, 1) ?? 0, day: Math.max(1, m.day | 0), raining: !!m.raining, storm: !!m.storm, timer: num(m.timer, 0, 1e5) ?? 60, at: Date.now(),
+        plan: Array.isArray(m.plan) ? m.plan.slice(0, 6).map((e) => (Array.isArray(e) ? [!!e[0], num(e[1], 0, 3600) ?? 60, !!e[2]] : [false, 60, false])) : [] }; // (F5: the weather to come)
       world.clock = c; dirty = true;
       others(id, { t: 'clock', ...c, why: clean(m.why, 12) });
       break;
@@ -504,7 +505,7 @@ function handle(id, me, m) {
     // (E2) books and music rolls: each is known by a hash of what's in it, which the server checks, and kept
     // with the world; a game asks for one it hasn't got. Notes played are passed on to the others.
     case 'doc': {
-      if (!me.hello || !rules?.cleanDoc || typeof m.h !== 'string' || JSON.stringify(m.v ?? null).length > (m.v?.k === 'p' ? MAX_GHOST : MAX_VALUE * 2)) return;
+      if (!me.hello || !rules?.cleanDoc || typeof m.h !== 'string' || JSON.stringify(m.v ?? null).length > (m.v?.k === 'p' || m.v?.k === 'm' ? MAX_GHOST : MAX_VALUE * 2)) return;
       const d = rules.cleanDoc(m.v);
       if (!d || rules.hashDoc(d) !== m.h || m.h in world.docs) return;
       if (Object.keys(world.docs).length >= MAX_DOCS) return;

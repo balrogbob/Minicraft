@@ -12,7 +12,7 @@ if ! curl -s -o /dev/null "$BASE"; then
   for _ in $(seq 1 50); do curl -s -o /dev/null "$BASE" && break; sleep 0.2; done
 fi
 tests=("$@")
-[ ${#tests[@]} -eq 0 ] && tests=(core layers mp creatures farland caves blueprints building)
+[ ${#tests[@]} -eq 0 ] && tests=(core layers mp creatures farland caves blueprints building coast)
 fail=0
 for t in "${tests[@]}"; do
   out=$(timeout 900 node "$t.js" 2>&1); code=$?

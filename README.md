@@ -643,6 +643,24 @@ in and closes the view right down. The sky clouds over and the day dims. Rain ma
 - Up in the mountains rain falls as **hail**: it hurts unless you wear a helmet.
 - When the rain stops there's often a **rainbow**, across the sky from the sun.
 
+### Forecasts, frost and tides
+
+- The weather is planned a little ahead, so it can be forecast. A **barometer** (2 glass, 2 copper, a wire) tells you,
+  when you tap it, what's coming in the next half day: rain, a storm, hail, snow or a sandstorm, "within a few hours"
+  or "later in the day", and whether a frost is likely tonight. It's never wrong, only vague. It gives a signal while
+  rain is coming; sneak-tap it to make it signal only for a storm.
+- A **weathervane** (3 copper, 2 sticks) turns to point the way tomorrow's wind will blow. Tap it to read it.
+- **Frost.** Some nights in spring and autumn bring a frost just before dawn. Tender crops out in the open (carrots,
+  potatoes, pumpkins, grapes, onions, beans, tomatoes, herbs, coffee, rice and chillies) drop back a stage, and
+  one just sown dies. **Hail** up in the mountains flattens them too. A crop is spared under glass (in a greenhouse),
+  with a fire or lamp close by, or under a **fleece cover** (2 wool, 4 sticks makes two). Ripe crops and hardy ones
+  like wheat aren't hurt. On peaceful, or with hazards off, crops are never hurt.
+- **Tides.** Twice a day the sea comes a block up the shore and goes back. At low tide look in the **rock pools** along
+  the beaches for **mussels** (steam three in an oven) and **sea glass** (four make two stained glass). Crabs scuttle
+  about the shore.
+- **Hot springs** steam near volcanoes, and now and then in warm land, ringed with mineral crust. A bath mends you
+  slowly, cures a chill and leaves you warm for a while. They never freeze.
+
 ### Seasons, rivers, villages and bees
 
 The year turns through **spring, summer, autumn and winter**, six days each (the season shows beside the
@@ -2817,6 +2835,11 @@ The **world map** (M, ☰ → World map, or tap the corner map) shows all the la
 around, pinch or scroll to zoom, and tap to put down a waypoint (or tap one to take it away). Waypoints show
 on the hand-held map too.
 
+A **cartography table** (4 planks, 2 paper, a compass) copies your map onto a paper as a **chart**, with the land
+round you and your waypoints. At the table you can copy a chart, bring one up to date, lock one so it stays as it is,
+merge several into one, and rename your waypoints. Tap with a chart to add its land and waypoints to your own map,
+so a chart handed to a friend shares them.
+
 ☰ → **Guide & achievements** lists 86 achievements for each world (with a pop-up as you earn them) and a short
 guide to how everything works.
 
@@ -2829,6 +2852,9 @@ guide to how everything works.
 
 ## Version history
 
+- **Weather, crops and the coast (F5)**: a barometer and a weathervane that forecast the weather (and signal it);
+  frost and hail that hurt tender crops, and fleece covers to keep them; tides on the shore; rock pools with mussels
+  and sea glass; hot springs to bathe in; and a cartography table for charts to copy, merge, lock and share.
 - **Building tools and shapes (F4)**: vertical slabs in every slab material; roof shingles in oak, tarred wood,
   slate (from new slate pockets in the deep), terracotta and copper (which weathers green), as blocks, slabs, stairs
   and vertical slabs, with villages' new houses roofed in them; and a paint roller that repaints coloured blocks in

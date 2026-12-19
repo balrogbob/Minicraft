@@ -4389,3 +4389,60 @@ ITEM_PAINTERS[PAINT_ROLLER] = (ctx) => { // a white roller on a bent handle
   rect(ctx, 13, 4, 1, 4, [120, 120, 120]); rect(ctx, 8, 7, 6, 1, [120, 120, 120]); rect(ctx, 8, 8, 1, 2, [120, 120, 120]);
   rect(ctx, 7, 10, 3, 5, [160, 100, 50]); rect(ctx, 7, 10, 1, 5, [190, 130, 70]);
 };
+
+// ---------- (F5) weather, crops and the coast ----------
+import { MUSSEL, STEAMED_MUSSELS, SEA_GLASS, CHART } from './blocks.js';
+P[T.VANE] = (t) => { // weathered copper sheet
+  for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) t.set(x, y, t.vary((x + y) % 7 === 0 ? [96, 160, 132] : [196, 116, 70], 0.06));
+};
+const baro = (on) => (t) => { // a brass dial on wood, its needle pointing to fair or (on) to rain
+  for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) {
+    const d = Math.hypot(x - 7.5, y - 7.5);
+    t.set(x, y, d < 5.5 ? t.vary([232, 222, 190], 0.03) : d < 6.8 ? [196, 160, 70] : t.vary([142, 98, 58], 0.05));
+  }
+  for (let i = 0; i < 5; i++) t.set(Math.round(7.5 + (on ? -i * 0.7 : i * 0.7)), Math.round(7.5 - i * 0.7), on ? [40, 70, 170] : [60, 50, 40]);
+  t.set(7, 8, [60, 50, 40]);
+};
+P[T.BARO] = baro(false); P[T.BARO_ON] = baro(true);
+P[T.HOT_SPRING] = (t) => { // milky turquoise water, steaming
+  for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) {
+    const hi = (x * 5 + y * 3) % 13 === 0;
+    t.set(x, y, hi ? [210, 240, 236] : t.vary([96, 186, 184], 0.05), 200);
+  }
+};
+P[T.CRUST] = (t) => { // pale mineral crust, orange-stained
+  for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) {
+    const n = Math.sin(x * 1.7 + y * 0.6) + Math.sin(y * 1.3 - x * 0.4);
+    t.set(x, y, t.vary(n > 1 ? [214, 148, 86] : n < -1.2 ? [190, 196, 178] : [228, 220, 196], 0.05));
+  }
+};
+P[T.MUSSEL] = (t) => { // blue-black shells in a clump
+  for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) {
+    const shell = (Math.floor(x / 4) + Math.floor(y / 3)) % 2 === 0 && y > 6;
+    if (shell) t.set(x, y, t.vary((x % 4) === 0 ? [90, 110, 150] : [36, 40, 64], 0.08));
+  }
+};
+P[T.SEA_GLASS] = (t) => { // frosted green and blue glass
+  for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) t.set(x, y, t.vary((x + y) % 5 === 0 ? [214, 240, 226] : y < 8 ? [130, 200, 170] : [120, 170, 210], 0.06));
+};
+P[T.CARTO_TOP] = (t) => { // a chart pinned to the table
+  for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) {
+    const paper = x > 1 && x < 14 && y > 1 && y < 14;
+    const land = Math.sin(x * 0.6) + Math.cos(y * 0.5) > 0.4;
+    t.set(x, y, paper ? (land ? t.vary([206, 190, 140], 0.04) : t.vary([150, 182, 206], 0.04)) : t.vary([150, 104, 60], 0.05));
+  }
+  t.set(5, 6, [180, 40, 40]); t.set(10, 9, [180, 40, 40]);
+};
+P[T.CARTO_SIDE] = (t) => {
+  for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) t.set(x, y, y < 3 ? t.vary([150, 104, 60], 0.05) : x % 15 < 2 ? t.vary([96, 66, 40], 0.05) : t.vary([120, 84, 50], 0.05));
+};
+ITEM_PAINTERS[MUSSEL] = (ctx) => { rect(ctx, 4, 5, 8, 6, [36, 40, 64]); rect(ctx, 5, 6, 6, 1, [90, 110, 150]); rect(ctx, 3, 7, 1, 2, [36, 40, 64]); rect(ctx, 12, 7, 1, 2, [36, 40, 64]); };
+ITEM_PAINTERS[STEAMED_MUSSELS] = (ctx) => {
+  rect(ctx, 2, 9, 12, 4, [200, 200, 196]); rect(ctx, 3, 13, 10, 1, [160, 160, 156]);
+  rect(ctx, 4, 6, 3, 3, [36, 40, 64]); rect(ctx, 8, 5, 3, 4, [36, 40, 64]); rect(ctx, 5, 7, 1, 1, [236, 150, 90]); rect(ctx, 9, 6, 1, 2, [236, 150, 90]);
+};
+ITEM_PAINTERS[SEA_GLASS] = (ctx) => { rect(ctx, 4, 5, 5, 4, [130, 200, 170]); rect(ctx, 8, 8, 4, 4, [120, 170, 210]); rect(ctx, 5, 6, 2, 1, [214, 240, 226]); };
+ITEM_PAINTERS[CHART] = (ctx) => {
+  rect(ctx, 2, 3, 12, 10, [214, 200, 156]); rect(ctx, 3, 4, 10, 8, [150, 182, 206]); rect(ctx, 4, 5, 5, 4, [196, 180, 128]); rect(ctx, 9, 8, 3, 3, [196, 180, 128]);
+  rect(ctx, 6, 6, 1, 1, [180, 40, 40]); rect(ctx, 1, 3, 1, 10, [150, 104, 60]); rect(ctx, 14, 3, 1, 10, [150, 104, 60]);
+};

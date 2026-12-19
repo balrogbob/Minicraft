@@ -1094,6 +1094,28 @@ const SPECIES = {
     },
   },
 
+  // (F5) Crabs scuttle sideways on the shore by the sea, round the rock pools.
+  crab: {
+    w: 0.4, h: 0.2, speed: 0.8, fleeSpeed: 2.4, sink: 0.05, stride: 10, legSwing: 0.7,
+    group: [1, 3], cap: 6, avoidWater: false, grazes: false,
+    build(b, root) {
+      const shell = Math.random() < 0.7 ? 0xc0482a : 0x8a5a3a, claw = 0xd86a40;
+      const parts = { legs: [] };
+      const torso = parts.torso = b.pivot(root, [0, 0, 0]);
+      b.box(torso, [0.32, 0.1, 0.22], shell, [0, 0.1, 0]);
+      b.box(torso, [0.26, 0.03, 0.18], 0xe8b88a, [0, 0.05, 0]);
+      const head = parts.head = b.pivot(torso, [0, 0.14, 0.11]);
+      for (const sx of [-1, 1]) { b.box(head, [0.02, 0.06, 0.02], shell, [sx * 0.05, 0.03, 0]); b.box(head, [0.03, 0.03, 0.03], 0x111111, [sx * 0.05, 0.07, 0]); }
+      for (const sx of [-1, 1]) { const c = b.pivot(torso, [sx * 0.14, 0.1, 0.12]); b.box(c, [0.08, 0.06, 0.1], claw, [0, 0, 0.05]); }
+      for (const sx of [-1, 1]) for (const z of [-0.07, 0, 0.07]) {
+        const leg = b.pivot(torso, [sx * 0.15, 0.08, z]);
+        b.box(leg, [0.12, 0.025, 0.025], shell, [sx * 0.05, -0.03, 0]);
+        parts.legs.push(leg);
+      }
+      return parts;
+    },
+  },
+
   // v27 F: cave creatures. Glowing beetles trundle about in the dark (tap one and it may shed its shell);
   // olms, pale and blind, keep to underground water.
   beetle: {
@@ -1695,6 +1717,7 @@ export class MobManager {
     if (s.id === MUD) return { kinds: ['duck', 'newt', 'newt'], y };
     if (s.id !== GRASS && s.id !== SAND && s.id !== DIRT) return null;
     if (s.id === SAND && s.y > SEA_LEVEL + 1 && !this.nearWater(x, s.y, z) && this.world.generator.biomeAt(x, z) === 'desert') return { kinds: ['camel'], y };
+    if (s.id === SAND && s.y <= SEA_LEVEL + 1 && this.nearWater(x, s.y, z)) return { kinds: ['crab', 'crab', 'duck'], y }; // (F5) the shore
     if (this.nearWater(x, s.y, z)) return { kinds: ['duck', 'newt'], y };
     if (s.id !== GRASS) return null;
     if (s.y >= SEA_LEVEL + 12) return { kinds: ['alpaca', 'yak', 'yak'], y };

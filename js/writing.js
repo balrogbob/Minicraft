@@ -6,6 +6,7 @@
 //   a book: { k: 'b', t: title, a: author, p: [page text, ...] }
 //   a roll: { k: 'r', t: title, a: author, i: instrument, n: [[time in hundredths of a second, note], ...] }
 //   (F3) a blueprint: { k: 'p', t: name, a: author, c: the build, as a code (see blueprints.js) }
+//   (F5) a chart: { k: 'm', t: name, a: author, e: [explored chunk keys], w: [[x, y, z, waypoint name], ...], l: locked }
 //
 // A note is a semitone above NOTE_LOW (so 0..NOTE_SPAN-1).
 
@@ -14,6 +15,7 @@ export const MAX_NOTES = 800, MAX_TIME = 18000; // (3 minutes)
 export const NOTE_LOW = 48, NOTE_SPAN = 37; // C3 .. C6
 export const DOC_RE = /^[0-9a-f]{16}$/;
 export const MAX_BP_CODE = 56000; // (as MAX_CODE in blueprints.js)
+export const MAX_CHART = 6000, CHART_MARKS = 12; // (F5) the land a chart holds, in chunks, and its waypoints
 
 // Instruments: the ones you can hold and play, and the sounds a note block makes over different blocks.
 export const INSTRUMENTS = ['lute', 'flute', 'drum', 'bells', 'harp', 'bass', 'chime', 'marimba', 'horn'];
@@ -34,6 +36,12 @@ export function cleanDoc(d) {
     if (typeof d.c !== 'string' || d.c.length > MAX_BP_CODE || !/^MCBP-[A-Za-z0-9_-]+$/.test(d.c)) return null;
     return { k: 'p', t, a, c: d.c };
   }
+  if (d.k === 'm') {
+    if (!Array.isArray(d.e) || !Array.isArray(d.w)) return null;
+    const e = [...new Set(d.e.slice(0, MAX_CHART).filter((k) => Number.isInteger(k)))];
+    const w = d.w.slice(0, CHART_MARKS).filter((m) => Array.isArray(m) && m.slice(0, 3).every(Number.isFinite)).map(([x, y, z, n]) => [Math.round(x), Math.round(y), Math.round(z), clip(n, 16)]);
+    return { k: 'm', t, a, e, w, l: !!d.l };
+  }
   if (d.k === 'r') {
     if (!Array.isArray(d.n)) return null;
     const i = INSTRUMENTS.includes(d.i) ? d.i : 'lute';
@@ -52,7 +60,7 @@ export function cleanDoc(d) {
 
 // FNV-1a, 64 bits (as two 32-bit halves), over the doc written out in a fixed order: 16 hex digits.
 export function hashDoc(d) {
-  const s = JSON.stringify(d.k === 'b' ? [d.k, d.t, d.a, d.p] : d.k === 'p' ? [d.k, d.t, d.a, d.c] : [d.k, d.t, d.a, d.i, d.n]);
+  const s = JSON.stringify(d.k === 'b' ? [d.k, d.t, d.a, d.p] : d.k === 'p' ? [d.k, d.t, d.a, d.c] : d.k === 'm' ? [d.k, d.t, d.a, d.e, d.w, d.l] : [d.k, d.t, d.a, d.i, d.n]);
   let h1 = 0x811c9dc5, h2 = 0xcbf29ce4;
   for (let i = 0; i < s.length; i++) {
     const c = s.charCodeAt(i);

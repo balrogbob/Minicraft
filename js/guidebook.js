@@ -198,6 +198,13 @@ const CHAPTERS = [
     ['spire', 'First Light', ach('spire'), 'Five shard spires stand round the Landing: your map of the Hush shows them. Set a star mote in a crown in the dim half, and hold the spire for a minute.', [B.STAR_MOTE, 1]],
     ['vigil', 'The Vigil Kept', ach('vigil'), 'Light all five spires, then go back to the Landing in the dim half, and face the Unlit.', [B.COIN, 50]],
   ]],
+  // (F5) the weather and the shore
+  ['coast', 'Wind, Tide and Storm', 15, [
+    ['barometer', 'Under Pressure', has(B.BAROMETER), 'Glass, copper and a wire make a barometer: tap it for the half day\'s weather. It gives a signal while rain is coming.', [B.COPPER_INGOT, 3]],
+    ['vane', 'Which Way the Wind Blows', has(B.WEATHERVANE), 'Copper and sticks make a weathervane. It points the way tomorrow\'s wind will blow.', [B.STICK, 8]],
+    ['mussels', 'From the Rock Pools', has(B.STEAMED_MUSSELS), 'At low tide, rock pools by the shore hold mussels (and sea glass). Steam three in an oven.', [B.BREAD, 3]],
+    ['chart', 'Mapmaker', has(B.CHART), 'Make a cartography table, and copy your map onto paper. Hand the chart to a friend, and they can add your map and waypoints to theirs.', [B.PAPER, 6]],
+  ]],
 ];
 
 export const GUIDE = CHAPTERS.map(([id, name, after, goals]) => ({

@@ -19,7 +19,7 @@ import {
   PALM_FRONDS, PALM_CROWN, OYSTER_BED, LANTERN, BED, BED_FOOT,
   IRON_ORE, GOLD_ORE, SILVER_ORE, SULPHUR_ORE,
 } from './blocks.js';
-import { SLATE } from './blocks.js';
+import { SLATE, HOT_SPRING, MINERAL_CRUST, MUSSEL_BED, SEA_GLASS_PEBBLES } from './blocks.js';
 import { DEEP_MOSS, GLOW_FUNGUS, FUNGUS_STEM, FUNGUS_CAP, COBALT_ORE, HALL_BRICK, HALL_LAMP, HALL_SHRINE, HUSHSTONE, HUSH_BRICKS, ARCH_STONE, LANTERN_LOG, LANTERN_LEAVES, QUIETWATER, GLEAM_ORE, SHARD_STONE, SPIRE_CROWN, SHARD_LAMP } from './blocks.js';
 import { planVillage, stampVillage, villageCovers, fitSize, SIZE_ORDER, SIZE_CHANCE, VILLAGE_SIZES } from './villages.js';
 
@@ -695,7 +695,61 @@ export class Generator {
     this.temple(data, cx, cz);
     this.island(data, cx, cz);
     this.isle(data, cx, cz, hAt);
+    this.rockPools(data, cx, cz, hAt);
+    this.hotSpring(data, cx, cz, hAt);
     return data;
+  }
+
+  // (F5) Rock pools: on a shore at sea level, a few hollows two deep in rock, with mussels on the bottom and sea glass
+  // on the rocks round them. The tide covers them twice a day (see main.js); they're kept within the chunk.
+  rockPools(data, cx, cz, hAt) {
+    if (hash3(this.seed ^ 0x51c0a7e5, cx, 211, cz) > 0.4) return;
+    for (let n = 0; n < 6; n++) {
+      const lx = 2 + Math.floor(hash3(this.seed, cx * 16 + n, 212, cz) * 12), lz = 2 + Math.floor(hash3(this.seed, cx, 213, cz * 16 + n) * 12);
+      const x = cx * CHUNK + lx, z = cz * CHUNK + lz;
+      if (hAt(x, z) !== SEA_LEVEL || data[localIndex(lx, SEA_LEVEL + 1, lz)] !== AIR) continue;
+      let sea = false;
+      for (let d = 2; d <= 4 && !sea; d++) for (const [dx, dz] of [[d, 0], [-d, 0], [0, d], [0, -d]]) if (hAt(x + dx, z + dz) < SEA_LEVEL) sea = true;
+      if (!sea) continue;
+      const cells = [[0, 0], [1, 0], [0, 1], [1, 1], [-1, 0]].filter(([dx, dz], i) => i < 2 || hash3(this.seed, x + dx, 214, z + dz) < 0.6);
+      const inPool = (a, b) => cells.some(([dx, dz]) => dx === a && dz === b);
+      for (let dz = -2; dz <= 3; dz++) for (let dx = -2; dx <= 3; dx++) {
+        const px = lx + dx, pz = lz + dz;
+        if (px < 0 || pz < 0 || px >= CHUNK || pz >= CHUNK || hAt(x + dx, z + dz) !== SEA_LEVEL) continue;
+        if (inPool(dx, dz)) {
+          data[localIndex(px, SEA_LEVEL, pz)] = WATER;
+          data[localIndex(px, SEA_LEVEL - 1, pz)] = hash3(this.seed, x + dx, 215, z + dz) < 0.45 ? MUSSEL_BED : WATER;
+          if (data[localIndex(px, SEA_LEVEL - 2, pz)] === AIR || data[localIndex(px, SEA_LEVEL - 2, pz)] === WATER) data[localIndex(px, SEA_LEVEL - 2, pz)] = STONE;
+        } else if (cells.some(([a, b]) => Math.abs(a - dx) <= 1 && Math.abs(b - dz) <= 1)) {
+          data[localIndex(px, SEA_LEVEL, pz)] = STONE; // (the rocks round it)
+          if (data[localIndex(px, SEA_LEVEL + 1, pz)] === AIR && hash3(this.seed, x + dx, 216, z + dz) < 0.22) data[localIndex(px, SEA_LEVEL + 1, pz)] = SEA_GLASS_PEBBLES;
+        }
+      }
+      return;
+    }
+  }
+
+  // (F5) A hot spring: a steaming pool ringed with mineral crust, now and then in warm land and often near a volcano.
+  hotSpring(data, cx, cz, hAt) {
+    let near = false;
+    for (let dz = -2; dz <= 2 && !near; dz++) for (let dx = -2; dx <= 2 && !near; dx++) if ((dx || dz) && this.volcanoAt(cx + dx, cz + dz)) near = true;
+    const x = cx * CHUNK + 8, z = cz * CHUNK + 8;
+    const warm = this.biomeAt(x, z) === 'desert' || this.isCocoaLand(x, z);
+    if (hash3(this.seed ^ 0x6f1e2d3c, cx, 221, cz) >= (near ? 0.45 : warm ? 0.012 : 0)) return;
+    const h = hAt(x, z), r = 2 + hash3(this.seed, cx, 222, cz) * 1.3;
+    if (h <= SEA_LEVEL + 1 || this.volcanoAt(cx, cz)) return;
+    for (let dz = -4; dz <= 4; dz++) for (let dx = -4; dx <= 4; dx++) if (Math.abs(hAt(x + dx, z + dz) - h) > 2) return; // (flat enough)
+    for (let dz = -4; dz <= 4; dz++) for (let dx = -4; dx <= 4; dx++) {
+      const d = Math.hypot(dx, dz), lx = 8 + dx, lz = 8 + dz;
+      if (d >= r + 1.2) continue;
+      for (let y = h + 1; y < Math.min(H, h + 6); y++) data[localIndex(lx, y, lz)] = AIR;
+      for (let y = hAt(x + dx, z + dz); y < h; y++) data[localIndex(lx, y + 1, lz)] = MINERAL_CRUST;
+      if (d < r) {
+        data[localIndex(lx, h, lz)] = HOT_SPRING;
+        if (d < r - 1) data[localIndex(lx, h - 1, lz)] = HOT_SPRING;
+        data[localIndex(lx, d < r - 1 ? h - 2 : h - 1, lz)] = MINERAL_CRUST;
+      } else data[localIndex(lx, h, lz)] = MINERAL_CRUST;
+    }
   }
 
   // (R1) A chunk of the Hush: the Landing (a round island of hushstone, its top at height 64) where you arrive,

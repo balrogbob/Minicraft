@@ -1,6 +1,6 @@
 # Loose ends: a plan for the ideas we never built
 
-This is a plan. F1 to F4 are built (each has an "As built" note); the rest isn't yet. Over earlier rounds, a number
+This is a plan. F1 to F5 are built (each has an "As built" note); the rest isn't yet. Over earlier rounds, a number
 of ideas were suggested and never picked up. This plan gathers them and sets out stages (F1 to F9) for building
 them, the way E1 to E8 and R1 to R6 were built.
 
@@ -395,6 +395,44 @@ that aren't.
   - Lock a map so it stops updating, as a record of a place.
   - Rename waypoints.
   - A copied map handed to another player in multiplayer gives them your waypoints.
+
+### As built in F5
+
+- **A weather plan.** The game didn't plan its weather ahead, so `weather.js` now keeps a queue of the next few spells
+  (`plan`: rain or not, how long, a storm or not), taken one at a time as each ends. `forecast(seconds)` reads it: is
+  rain (or a storm) coming in that time, and when. It's saved with the world and sent with the clock, so playing
+  together everyone's forecast comes from the host's plan.
+- **Barometer and weathervane.**
+  - There is no comparator in the game, so the barometer is an on/off sensor, like the daylight sensor. It signals
+    while rain is coming in the next half day; sneak-tap it to make it signal only for a storm. A tap reads out the
+    forecast, in the words for what falls there (rain, snow, hail or sand), with a frost warning on frost nights.
+  - The weathervane turns (four facings) to tomorrow's wind, which comes from the day, as the wind always has.
+- **Frost and hail.**
+  - A frost comes on some spring and autumn nights (decided by the day, so the barometer can warn of it), just before
+    dawn. Hail falls on crops where rain would fall as hail (high up), now and then while it lasts.
+  - Tender crops are the v26, v27 and v34 ones: carrots, potatoes, pumpkins, grapes, onions, beans, tomatoes, herbs,
+    coffee, rice and chillies. A growing crop drops a stage, and one just sown dies. Ripe crops have stopped growing
+    and are left alone. Fruit blossom has no block of its own, so fruit trees aren't touched.
+  - A crop is spared under glass, under a fleece cover, with block light of 10 or more where it grows (a fire or a
+    lamp within about 4), or under any roof. There is no "relaxed" difficulty, so crop harm is off on peaceful, in
+    creative and with hazards off.
+- **Tides.** Rather than mark shore cells in the generator, high tide fills the open air one block over the sea
+  (`SEA_LEVEL + 1`) in a two-cell band at the shore's edge: over the last row of sea next to land, and over the beach
+  at sea level beside it. It fills with **tide water**, its own block, drawn as water and wet to everything that
+  cares, but left alone by water's flow, and taken as air when you build in it. Each loaded chunk works out its own
+  shore as the tide turns, about 4 chunks a frame; next to a canal lock it leaves the water alone. Playing together,
+  each cell is changed by whichever game owns it.
+- **Rock pools and hot springs.** Both are made with the land. Rock pools are hollows two deep in the beach at sea
+  level, with a stone rim, mussel beds and sea glass. Hot springs are a small pool of **hot spring** water ringed with
+  mineral crust, near a volcano or (rarely) in warm land on flat ground; they steam, never freeze, and a bath heals,
+  clears the chill and warms you. Crabs live on the shore; they're critters, and drop nothing.
+- **Cartography table.** A chart is a document (`{ k: 'm' }`, see `writing.js`), shared like books: the land
+  explored nearest where it was made (up to 6,000 chunks) and up to 12 waypoints. At the table you copy your map onto
+  a paper, copy a chart, bring one up to date, lock it, merge ticked charts, and rename your waypoints. Tapping with a
+  chart adds its land and waypoints to your map, which is how a friend gets yours.
+- **Tests.** `tests/coast.js` (31 checks): pools and springs in made land, recipes and blocks, the forecast and the
+  weather that follows it, the barometer's two modes, the vane, frost (what spares a crop, what it does, when it comes,
+  not on peaceful), hail, tides in and out, bathing, and charts.
 
 ## F6: Two new guardians
 
