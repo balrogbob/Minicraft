@@ -19,7 +19,7 @@ were built.
 - [F9: Desktop app](#f9-desktop-app)
 - [Playing together](#playing-together)
 - [Risks](#risks)
-- [Questions to settle first](#questions-to-settle-first)
+- [Decisions](#decisions)
 
 ## What's in and what's out
 
@@ -82,8 +82,8 @@ that aren't.
   - An edit re-meshes only its own section, plus the section above or below when it's on the boundary.
   - The worker job gains a y range. Light, AO and face culling still read the whole 3×3 column neighbourhood, so
     sections join up without seams.
-  - Path tracing, mirrors and the deep layer read the chunk data, not the meshes, so they are unaffected. That
-    needs checking.
+  - Mirrors and the deep layer read the chunk data, not the meshes, so they are unaffected. That needs checking.
+    Path tracing is switched off (see [Decisions](#decisions)) and isn't kept working.
 - **Creatures and models (item 10).**
   - Merge each creature's boxes into one geometry per part that moves (body, head, legs), not one mesh per box.
   - Merge furniture and decor models in a chunk into the section mesh, which is mostly done already for blocks with
@@ -324,7 +324,21 @@ stronger a year (24 days) later, and are shared fights when playing together.
 - **Battery status** is only reported by some browsers (Chrome and Edge on desktop and Android, not Safari or
   Firefox). Elsewhere, "auto" behaves as "off", and the setting says so.
 
-## Questions to settle first
+## Decisions
+
+Settled before F1 started:
+
+1. **Order:** performance first, as laid out (F1, F2, then the rest).
+2. **Languages:** F8 ships English only, with the framework ready for more languages later.
+3. **Crop damage:** on by default; the "relaxed" difficulty turns it off.
+4. **Tides:** one block.
+5. **Desktop app releases:** not settled yet. It's asked again before F9.
+6. **Path tracing** (WebGPU) is switched off for now: the option is hidden and old settings are ignored. It will be
+   repaired or replaced later, using the principles of a separate ray tracer project. Until then, F1 and F2 don't
+   have to keep it working, but they don't remove it either. `?pathtrace` turns it back on for that work.
+   Traced lighting (the voxel-texture lighting) is a different feature and stays.
+
+The questions as first asked:
 
 1. **Order.** Performance first (F1, F2), or the content stages first and performance after?
 2. **Languages.** Which languages beyond English should F8 ship with, for example Spanish, French, German,

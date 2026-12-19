@@ -96,7 +96,9 @@ turn any off again if the game gets slow (☰ → Performance info shows the fra
   a narrow alley is dimmer than open ground) and real reflections: metal blocks, ice, glass, obsidian and
   puddles after rain mirror the blocks around them, or the sky. It fades out towards the edge of the copy.
   This is the heaviest setting: Ultra turns on Full, the other presets leave it off.
-- **Path tracing (WebGPU)** (off / on; only in browsers with WebGPU, such as recent Chrome and Edge): all the
+- **Path tracing (WebGPU)** is **switched off for now** while it's reworked: the option is hidden, and settings
+  that had it on are ignored. (`?pathtrace` in the address brings it back, for working on it.) What it did:
+  (off / on; only in browsers with WebGPU, such as recent Chrome and Edge): all the
   light is traced, the way films are made, instead of the shortcuts above. Sunlight (or moonlight) and its
   shadows, light from the sky, light bounced off the blocks around (a sunlit red wall tints the floor beside
   it, light spills round corners into a doorway) and the light of the nearest 32 torches, lanterns and lamps,
