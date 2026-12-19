@@ -339,6 +339,8 @@ menu, right-stick click the view, d-pad up the guidebook, d-pad down fly (creati
 | Save a build on a blueprint | Hold a blank blueprint and tap two corners (or tap once after copying with the copy wand), then name it | Right click |
 | Set a blueprint down | Hold it (a ghost shows where it goes), ⟳ Turn / ⇋ Flip, then tap | Right click; X turns it, H flips it |
 | Clear a blueprint ghost | ✕ on its list over the hotbar, or double-tap and hold with a blueprint in hand | Hold left button with a blueprint in hand |
+| Repaint a coloured block | Hold a loaded paint roller and tap it; sneak and tap for a 3 × 3 patch | Right click; Shift + right click |
+| Load the paint roller | In the inventory, tap a dye, then the roller | Click a dye, then the roller |
 
 On a touch screen, breaking needs a **double tap and hold**, so a finger resting on the look side while you
 walk doesn't dig: a single tap still places or uses, a quick double tap counts as one tap, and with the bow
@@ -2802,6 +2804,15 @@ small `.mcbp` file or as a code to copy and paste, and to import one into any wo
 blueprint). Blocks from mods are kept by their mod's name; where that mod isn't loaded they come in as a magenta
 placeholder block. Playing together, ghosts are shared, and filling one in is ordinary building.
 
+**Building shapes and paint.** Every material with slabs also has **vertical slabs** (6 from 3 blocks on a table, or
+one from a slab): tapped onto a block's side one stands against it, tapped onto a top it goes on the far side, and a
+second into the open half makes the full block. **Roof shingles** come in oak, tarred wood, slate, terracotta and
+copper, each as a block, slab, stairs and vertical slab. Slate lies in pockets in the deep, and copper shingles weather
+to green over the in-game years. Houses a village builds from now on are roofed in shingles. A **paint roller** (a
+wool and two sticks) repaints coloured blocks where they stand: drop a dye onto it in your inventory to load 32 coats,
+then tap wool, carpet, stained glass and panes, terracotta, glazed tile, painted planks, polymer, a door or a banner's
+cloth. Sneak-tap to paint the 3 × 3 patch facing you.
+
 The **world map** (M, ☰ → World map, or tap the corner map) shows all the land you've explored. Drag to look
 around, pinch or scroll to zoom, and tap to put down a waypoint (or tap one to take it away). Waypoints show
 on the hand-held map too.
@@ -2818,6 +2829,10 @@ guide to how everything works.
 
 ## Version history
 
+- **Building tools and shapes (F4)**: vertical slabs in every slab material; roof shingles in oak, tarred wood,
+  slate (from new slate pockets in the deep), terracotta and copper (which weathers green), as blocks, slabs, stairs
+  and vertical slabs, with villages' new houses roofed in them; and a paint roller that repaints coloured blocks in
+  place, one at a time or 3 × 3.
 - **Blueprints (F3)**: save a build (up to 32 × 32 × 32, with its signs and banners) on a blueprint, and build it
   again, turned or flipped, in any world. In creative it appears at once (and undo takes it back); in survival it's
   a ghost to fill in by hand or with a builder's satchel, with a list of what's still missing over the hotbar. A

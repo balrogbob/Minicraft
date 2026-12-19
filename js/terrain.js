@@ -19,6 +19,7 @@ import {
   PALM_FRONDS, PALM_CROWN, OYSTER_BED, LANTERN, BED, BED_FOOT,
   IRON_ORE, GOLD_ORE, SILVER_ORE, SULPHUR_ORE,
 } from './blocks.js';
+import { SLATE } from './blocks.js';
 import { DEEP_MOSS, GLOW_FUNGUS, FUNGUS_STEM, FUNGUS_CAP, COBALT_ORE, HALL_BRICK, HALL_LAMP, HALL_SHRINE, HUSHSTONE, HUSH_BRICKS, ARCH_STONE, LANTERN_LOG, LANTERN_LEAVES, QUIETWATER, GLEAM_ORE, SHARD_STONE, SPIRE_CROWN, SHARD_LAMP } from './blocks.js';
 import { planVillage, stampVillage, villageCovers, fitSize, SIZE_ORDER, SIZE_CHANCE, VILLAGE_SIZES } from './villages.js';
 
@@ -953,6 +954,16 @@ export class Generator {
       for (let ly = gy * 4; ly < gy * 4 + 4; ly++) for (let lz = gz * 4; lz < gz * 4 + 4; lz++) for (let lx = gx * 4; lx < gx * 4 + 4; lx++) {
         const i = localIndex(lx, ly, lz), dx = lx + 0.5 - ox, dy = ly + 0.5 - oy, dz = lz + 0.5 - oz;
         if (data[i] === STONE && dx * dx + dy * dy + dz * dz <= r2) data[i] = ore;
+      }
+    }
+    // (F4) pockets of slate: at most one in each 8x8x8 cell of stone (so never across a chunk's edge)
+    for (let gy = 1; gy < H / 8 - 1; gy++) for (let gz = 0; gz < 2; gz++) for (let gx = 0; gx < 2; gx++) {
+      const wx = cx * 2 + gx, wz = cz * 2 + gz, h = (k) => hash3(seed ^ k, wx, gy, wz);
+      if (h(0x51a7) >= 0.35) continue;
+      const r = 2.2 + h(0x51a8) * 1.5, r2 = r * r, ox = gx * 8 + 4 + (h(0x51a9) - 0.5) * 2, oy = gy * 8 + 4, oz = gz * 8 + 4 + (h(0x51aa) - 0.5) * 2;
+      for (let ly = gy * 8; ly < gy * 8 + 8; ly++) for (let lz = gz * 8; lz < gz * 8 + 8; lz++) for (let lx = gx * 8; lx < gx * 8 + 8; lx++) {
+        const i = localIndex(lx, ly, lz), dx = lx + 0.5 - ox, dy = (ly + 0.5 - oy) * 1.6, dz = lz + 0.5 - oz; // (flattened, like a bed of it)
+        if (data[i] === STONE && dx * dx + dy * dy + dz * dz <= r2) data[i] = SLATE;
       }
     }
     // glowcaps on some cave floors, so the deep isn't all dark

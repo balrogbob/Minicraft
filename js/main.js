@@ -21,7 +21,7 @@ import {
   LAVA, BLAST_CHARGE, LEAD_BUCKET, LAVA_BUCKET, GOLD_CLOCK, COMPASS, SILVER_ARROW, MIRROR_LAMP, WEIGHTED_ROD, isRod, metalTool, TOOL_MATERIALS,
   isBlock, isTorch, isWheat, itemName, breakTime, dropsFor, foodValue,
   COLORS, DYE, WOOL, dyedWool, dyedCarpet, DYED_WOOL, DYED_CARPET, STAINED_GLASS, PAINTED_PLANKS, GLASS, PLANKS,
-  isFlower, isSlab, slabId, SHAPE_MATS, FENCE_GATE, TRAPDOOR, isGate, isTrapdoor,
+  isFlower, isSlab, slabId, isVSlab, vslabId, SHAPE_MATS, FENCE_GATE, TRAPDOOR, isGate, isTrapdoor,
   LEVER, BUTTON, PRESSURE_PLATE, ITEM_FRAME, LOADER_RAIL, STORAGE_CART, isFrame,
   ANVIL, LOOT_CHEST, BOSS_SHRINE, SPENT_SHRINE, CAULDRON, GLASS_BOTTLE, maxWear,   BERRY_BUSH, BERRIES, STAINLESS_INGOT, STEEL_INGOT, COPPER_INGOT, WHEAT, COBBLE, FEATHER, COAL, CORNFLOWER,
   IRON_INGOT, GOLD_INGOT, SILVER_INGOT, ELECTRUM_INGOT, TUNGSTEN_INGOT, GUNPOWDER, NIGHT_TEA, HASTE_TEA, FIRE_TEA, HEAL_TEA, IRON_SHIELD, BAKED_FISH,
@@ -48,7 +48,7 @@ import { makePalette } from './voxels.js';
 import { createAtlas, createGlowMask, createIcons, createCrackCanvases, createWaterCanvas, createHudIcons, paintSeason, ATLAS_COLS } from './textures.js';
 import { World, CHUNK, WORLD_SIZE, chunkKey, DEEP_KEY, skyBrightness, lightBrightness, inHush, HUSH_X } from './world.js';
 import { HUSH_LANDING, HUSH_MIST } from './terrain.js';
-import { buildBuilding, houseStyle, tavernSignAt } from './buildings.js';
+import { buildBuilding, houseStyle, tavernSignAt, shingleFor } from './buildings.js';
 import { growthPlots, K_NONE, K_EDGE } from './villages.js';
 import { localIndex, CHUNK_VOLUME, OLD_CHUNK_VOLUME, H, SEA_LEVEL, SNOW_LINE, WORLD_CHUNKS } from './terrain.js';
 import { ChunkStore, toBlocks } from './store.js';
@@ -96,6 +96,7 @@ import { Paintings, paintingCells } from './paintings.js';
 import { Logic } from './logic.js';
 import { BOOK_QUILL, WRITTEN_BOOK, BLANK_ROLL, MUSIC_ROLL, INK, NOTE_BLOCK, NOTE_PITCHES, isNoteBlock, LECTERN, isLectern, PRINTING_PRESS, MUSIC_BOX, isMusicBox, INSTRUMENT_OF, TERRACOTTA as E2_TERRACOTTA } from './blocks.js';
 import { BLUEPRINT, BLUEPRINT_BOOK, BUILDERS_SATCHEL, MISSING_BLOCK } from './blocks.js';
+import { PAINT_ROLLER, ROLLER_COATS, ROLLER_MAX, STAINED_PANE, GLAZED_TILE, POLYMER_BLOCK, PAINTED_DOOR } from './blocks.js';
 import { BP_MAX, MAX_CODE, capture as captureBp, encode as encodeBp, decode as decodeBp, transform as transformBp, solidCount as solidCountBp, toCode, fromCode, fileBytes, forgetTurns } from './blueprints.js';
 import { CellCloud } from './ghosts.js';
 import { cleanDoc, hashDoc, docProp, cleanDraft, LORE_DOCS, INSTRUMENT_NAMES, MAX_PAGES, PAGE_CHARS, MAX_NOTES, MAX_TIME, NOTE_SPAN, DOC_RE } from './writing.js';
@@ -943,7 +944,7 @@ async function startWorld(save, opts = {}) {
         ? { tavern: { b: { kind: 'tavern', x: g.tavern.b.x, y: g.tavern.b.y, z: g.tavern.b.z, face: g.tavern.b.face.map(Number) }, name: String(g.tavern.name ?? 'The Tavern').slice(0, 40) } } : {}),
       ...(Number.isInteger(g.rumourDay) && Number.isInteger(g.rumourN) ? { rumourDay: g.rumourDay, rumourN: g.rumourN } : {}),
       ...(g.site?.b && [g.site.b.x, g.site.b.y, g.site.b.z].every(Number.isFinite) && Array.isArray(g.site.b.face) && Number.isInteger(g.site.i)
-        ? { site: { b: { kind: 'house', x: g.site.b.x, y: g.site.b.y, z: g.site.b.z, face: g.site.b.face.map(Number), style: String(g.site.b.style), size: String(g.site.b.size),
+        ? { site: { b: { kind: 'house', x: g.site.b.x, y: g.site.b.y, z: g.site.b.z, face: g.site.b.face.map(Number), style: String(g.site.b.style), size: String(g.site.b.size), ...(Number.isInteger(g.site.b.shingle) ? { shingle: g.site.b.shingle } : {}),
           ...(g.site.b.road && [g.site.b.road.x, g.site.b.road.z, g.site.b.road.len, g.site.b.road.y, g.site.b.road.id].every(Number.isFinite) && Array.isArray(g.site.b.road.dir)
             ? { road: { x: g.site.b.road.x, z: g.site.b.road.z, dir: g.site.b.road.dir.map(Number), len: g.site.b.road.len, y: g.site.b.road.y, id: g.site.b.road.id } } : {}) }, i: g.site.i,
           scaf: (Array.isArray(g.site.scaf) ? g.site.scaf : []).filter((c) => Array.isArray(c) && c.length === 3 && c.every(Number.isFinite)) } } : {}) }]));
@@ -1193,6 +1194,10 @@ function slotHTML(s) {
   if (s.wear > 0 && (maxWear(s.id) || chargeCap(s.id))) {
     const left = Math.max(0, 1 - s.wear / (maxWear(s.id) || chargeCap(s.id))); // (or, for battery-powered things, the charge left)
     bar = `<span class="wear"><i style="--w:${Math.round(left * 100)}%;--wc:hsl(${Math.round(settings.cbUi ? 30 + left * 180 : left * 120)},70%,${settings.cbUi ? Math.round(62 - left * 22) : 45}%)"></i></span>`;
+  } else if (s.paint > 0) {
+    // (F4) a paint roller's load: its colour, and how many coats are left
+    const { c, coats } = rollerLoad(s);
+    bar = `<span class="wear" title="${COLORS[c].name}: ${coats} coats"><i style="--w:${Math.round(Math.min(1, coats / ROLLER_MAX) * 100)}%;--wc:rgb(${COLORS[c].rgb.join(',')})"></i></span>`;
   }
   return `<img src="${s.pat ? bannerIcon(s.pat) : icons[s.id]}" alt=""${s.ench?.length ? ' class="enchanted"' : ''}><span class="count">${s.count > 1 ? s.count : ''}</span>${bar}${s.loaded ? '<span class="loaded" title="Loaded">➶</span>' : ''}`;
 }
@@ -1743,7 +1748,7 @@ function onInvSlot(i) {
     }
     picked = -1;
   } else {
-    inventory.moveSlot(picked, i);
+    if (!loadRoller(picked, i)) inventory.moveSlot(picked, i);
     picked = -1;
   }
   renderInventory();
@@ -3312,7 +3317,7 @@ function fertilise(x, y, z) {
     if (!world.growPumpkin(x, y, z)) { toast('A pumpkin vine needs open grass or dirt beside it, and no pumpkin there already', 2000); return false; }
     sound.place('grass'); return true;
   }
-  if (!grows || grows === 'fill' || grows === 'honey') { toast('Fertiliser helps crops and saplings grow', 1500); return false; }
+  if (!grows || grows === 'fill' || grows === 'honey' || grows === 'patina') { toast('Fertiliser helps crops and saplings grow', 1500); return false; }
   if (grows === 'tree') world.growTree(x, y, z);
   else if (grows === 'up') {
     let top = y;
@@ -4973,6 +4978,7 @@ function placeInner() {
   }
   if (held?.id === COPY_WAND) { useWand(); return; }
   if (held?.id === BLUEPRINT) { useBlueprint(held); return; } // (F3)
+  if (held?.id === PAINT_ROLLER) { useRoller(held, target); return; } // (F4)
   if (held?.id === BLUEPRINT_BOOK) { openBpBook(held); return; }
   if (held?.id === DRIVE_BELT) { useDriveBelt(); return; }
   if (held && isBackpack(held.id)) { openBackpack(held); return; }
@@ -5271,6 +5277,32 @@ function placeInner() {
     if (there !== AIR || target.ny !== 1 || (target.id !== GRASS && target.id !== DIRT)) { toast('Plant berry bushes on top of grass or dirt'); return; }
   } else if (isFlower(id)) {
     if (there !== AIR || target.ny !== 1 || (target.id !== GRASS && target.id !== DIRT)) { toast('Plant flowers on top of grass or dirt'); return; }
+  } else if (isVSlab(id)) {
+    // (F4) a vertical slab stands against one side of the space: against the block you tap the side of,
+    // or on the far side when you tap a top or bottom; a second one into the open half makes the full block
+    const mat = BLOCKS[id].vslab.mat;
+    const tv = BLOCKS[target.id].vslab;
+    const dirOf = (dx, dz) => FACING_DIRS.findIndex(([a, b]) => a === dx && b === dz);
+    if (tv && tv.mat === mat && target.ny === 0) {
+      const [fx, fz] = FACING_DIRS[BLOCKS[target.id].facing];
+      if (target.nx === -fx && target.nz === -fz) {
+        if (player.overlapsBlock(target.x, target.y, target.z)) return;
+        world.setBlock(target.x, target.y, target.z, SHAPE_MATS[mat].full);
+        sound.place(BLOCKS[id].sound);
+        inventory.consumeHeld();
+        return;
+      }
+    }
+    if (there !== AIR && !isWaterId(there)) return;
+    let f;
+    if (target.ny === 0) f = dirOf(-target.nx, -target.nz);
+    else {
+      const ld = player.lookDir();
+      f = Math.abs(ld.x) > Math.abs(ld.z) ? dirOf(Math.sign(ld.x), 0) : dirOf(0, Math.sign(ld.z) || 1);
+    }
+    if (f < 0) f = 0;
+    if (player.overlapsBlock(x, y, z)) return;
+    id = vslabId(mat, f);
   } else if (isSlab(id)) {
     // a slab onto a slab of the same kind makes the full block; otherwise it goes in the top or bottom
     // half of the space, by where on the block you tap
@@ -5549,7 +5581,7 @@ function removeFuse(k, f) {
   fuses.delete(k);
 }
 const blastable = (def) => def && !def.blastproof && !def.liquid && !def.station && !def.kinetic && def.hardness !== Infinity &&
-  (def.shape === 'cube' || def.shape === 'cross' || def.shape === 'torch' || def.climb || def.sign || def.slab || def.stair || def.shape === 'fence' || def.shape === 'pane' || def.shape === 'wall');
+  (def.shape === 'cube' || def.shape === 'cross' || def.shape === 'torch' || def.climb || def.sign || def.slab || def.stair || def.vslab || def.shape === 'fence' || def.shape === 'pane' || def.shape === 'wall');
 // (v32: a demolition charge, linked to a detonator, blows a bigger hole)
 const chargeRadius = (id) => (id === BLAST_CHARGE ? BLAST_RADIUS : id === DEMO_CHARGE || id === DEMO_CHARGE + 1 ? DEMO_RADIUS : 0);
 // gather: a charge's blast throws you what it breaks (a meltdown or a meteorite just destroys)
@@ -7420,6 +7452,83 @@ $('bp-name-text').addEventListener('keydown', (e) => { e.stopPropagation(); if (
 $('btn-bp-turn').addEventListener('click', () => turnBlueprint());
 $('btn-bp-flip').addEventListener('click', () => flipBlueprint());
 $('btn-bp-clear').addEventListener('click', () => { const n = nearestGhost(); if (n) clearGhost(n.k); });
+
+// (F4) A house a village builds now roofs with shingles (houses from when the world was made keep theirs).
+function withShingles(b) { const m = shingleFor(b.style, Math.random()); if (m !== undefined) b.shingle = m; return b; }
+
+// ---------- (F4) the paint roller ----------
+// It holds one dye at a time (stack field paint = colour * 1000 + coats) and repaints a placed coloured
+// block in that colour without breaking it: one coat a block. A sneak-tap does a 3 x 3 patch facing you.
+const rollerLoad = (s) => ({ c: Math.floor((s?.paint ?? 0) / 1000), coats: (s?.paint ?? 0) % 1000 });
+// What a block becomes painted colour c (or 0 if it isn't a paintable coloured block).
+function paintedId(id, c) {
+  const d = BLOCKS[id];
+  if (!d) return 0;
+  if (id === WOOL || (id > DYED_WOOL && id <= DYED_WOOL + 9)) return dyedWool(c);
+  if (id === CARPET || (id > DYED_CARPET && id <= DYED_CARPET + 9)) return dyedCarpet(c);
+  if (id >= STAINED_GLASS && id < STAINED_GLASS + 10) return STAINED_GLASS + c;
+  if (id >= PAINTED_PLANKS && id < PAINTED_PLANKS + 10) return PAINTED_PLANKS + c;
+  if (id === GLASS_PANE || (id >= STAINED_PANE && id < STAINED_PANE + 10)) return STAINED_PANE + c;
+  if (id === E2_TERRACOTTA || (id >= TERRA_COL && id < TERRA_COL + 10)) return TERRA_COL + c;
+  if (id >= GLAZED_TILE && id < GLAZED_TILE + 10) return GLAZED_TILE + c;
+  if (id >= POLYMER_BLOCK && id < POLYMER_BLOCK + 10) return POLYMER_BLOCK + c;
+  if (d.doorBase === DOOR || (d.doorBase >= PAINTED_DOOR && d.doorBase < PAINTED_DOOR + 160)) return PAINTED_DOOR + c * 16 + (id - d.doorBase);
+  return 0;
+}
+// Paint one block; returns whether it took a coat.
+function paintBlock(x, y, z, c) {
+  const id = world.get(x, y, z);
+  if (isBannerBlock(id)) {
+    const v = frames.get(x, y, z);
+    if (typeof v !== 'string' || v[0] !== 'B') return false;
+    const { base, layers, name } = parsePat(v.slice(1));
+    if (base === c) return false;
+    frames.set(x, y, z, 'B' + makePat(c, layers, name));
+    return true;
+  }
+  const to = paintedId(id, c);
+  if (!to || to === id || !ownsSpot(x, z, y)) return false;
+  world.setBlock(x, y, z, to);
+  if (isDoor(id)) { // (both halves of a door)
+    const oy = BLOCKS[id].upper ? y - 1 : y + 1, other = world.get(x, oy, z);
+    if (isDoor(other) && BLOCKS[other].doorBase === BLOCKS[id].doorBase) world.setBlock(x, oy, z, paintedId(other, c));
+  }
+  return true;
+}
+function useRoller(held, target) {
+  const { c, coats } = rollerLoad(held);
+  if (!coats) { toast('Load the roller first: drop a dye on it in your inventory', 2500); return; }
+  if (!target) return;
+  const cells = [[target.x, target.y, target.z]];
+  if (controls.down) { // a 3 x 3 patch in the plane of the tapped face
+    cells.length = 0;
+    const [ax, ay, az] = target.ny ? [1, 0, 1] : target.nx ? [0, 1, 1] : [1, 1, 0];
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+      cells.push(ax && ay ? [target.x + a, target.y + b, target.z] : ax ? [target.x + a, target.y, target.z + b] : [target.x, target.y + a, target.z + b]);
+    }
+  }
+  let left = coats;
+  for (const [x, y, z] of cells) { if (left > 0 && paintBlock(x, y, z, c)) left--; }
+  if (left === coats) return;
+  if (left > 0) held.paint = c * 1000 + left; else delete held.paint;
+  sound.place('wool');
+  if (!left) toast('The roller is dry', 1500);
+  inventory.onChange();
+}
+// Drop a dye on the roller in the inventory: it loads that colour (another colour washes out what was on it).
+function loadRoller(from, to) {
+  const dye = inventory.slots[from], roller = inventory.slots[to];
+  if (roller?.id !== PAINT_ROLLER || !(dye?.id >= DYE && dye.id < DYE + 10)) return false;
+  const c = dye.id - DYE, was = rollerLoad(roller);
+  const coats = was.c === c ? was.coats : 0;
+  if (coats + ROLLER_COATS > ROLLER_MAX) { toast('The roller is full', 1500); return true; }
+  roller.paint = c * 1000 + coats + ROLLER_COATS;
+  if (--dye.count <= 0) inventory.slots[from] = null;
+  sound.pop();
+  toast(`${COLORS[c].name} paint: ${coats + ROLLER_COATS} coats`, 1500);
+  inventory.onChange();
+  return true;
+}
 
 // ---------- achievements ----------
 let achieved = new Set();
@@ -9808,6 +9917,7 @@ function buildOnPlot(v) {
     if (!ok) continue;
     // (v50 stage 2) a home like the village's others, in its materials, with beds
     const b = { kind: 'house', x: p.x, y: p.y, z: p.z, face: p.face, style: houseStyle(v.size, v.biome, Math.random()), size: Math.random() < 0.5 ? 'small' : 'long' };
+    withShingles(b); // (F4)
     const out = buildBuilding((x, y, z, id) => world.setBlock(x, y, z, id), b);
     return { x: p.x, y: p.y, z: p.z, door: out.door, beds: out.beds, size: b.size, style: b.style };
   }
@@ -9861,6 +9971,7 @@ function startSite(v, g) {
     if (ok && p.road) for (const [x, z] of roadCells(p.road)) if (world.get(x, p.road.y, z) !== p.road.id && !siteColumnOk(x, p.road.y, z)) { ok = false; break; }
     if (!ok) continue;
     g.site = { b: { kind: 'house', x: p.x, y: p.y, z: p.z, face: p.face, style: houseStyle(v.size, v.biome, Math.random()), size: Math.random() < 0.5 ? 'small' : 'long', ...(p.road ? { road: p.road } : {}) }, i: 0, scaf: [] };
+    withShingles(g.site.b); // (F4)
     if (Math.hypot(p.x - player.pos.x, p.z - player.pos.z) < 96) toast(`${v.name} is doing well: the villagers have started building a new house`, 3000);
     return;
   }
@@ -10637,6 +10748,7 @@ function tickTavern(v) {
     if (!ok) continue;
     if (Math.hypot(p.x - player.pos.x, p.z - player.pos.z) < 20) { waiting = true; continue; } // (not right in front of you)
     const b = { kind: 'tavern', x: p.x, y: p.y, z: p.z, face: p.face, style: houseStyle(v.size ?? 'village', v.biome, 0.3), ...(p.road ? { road: p.road } : {}) };
+    withShingles(b); // (F4)
     const list = siteList({ b });
     putUp(list);
     const out = list.out;
@@ -12375,7 +12487,7 @@ window.minicraft = {
   get riding() { return riding; }, explode, lightFuse, fuses, clockTime, compassText, place, editSign, closeSign, openInventory, closeInventory, chestMove, lamps, tickLamps, sleepUntilMorning, stations, openStation, closeStation,
   get caneToday() { return caneToday; }, get creative() { return creative; }, set creative(v) { creative = v; applyCreative(); }, toggleFly, wand, useWand, get achieved() { return achieved; }, achieve, worldMap, openMap, closeMap, openGuide, switchSlot, store, saveGame, renderWorlds, openWorlds, exportSlot, get target() { return target; }, set target(v) { target = v; }, applyKeys, renderKeys, camera, get controls() { return controls; }, loose, throwHeld, get waypoints() { return waypoints; }, toggleWaypoint, sortSlots, quickStack, dropMeteor, get meteors() { return meteors; }, weather, openTrade, closeTrade, mountMob, dismount, get ridingMob() { return ridingMob; }, effects, armourWear, useAnvil, rollLoot, settings,
   get skills() { return skills; }, set skills(v) { skills = loadSkills(v); skillsChanged(); }, train, skillPerk, openSkills, closeSkills, get reach() { return REACH; },
-  get bedSpawn() { return bedSpawn; }, fertilise, openJournal, closeJournal, get packs() { return packs; }, radiationAt, vehicles, boardVehicle, leaveVehicle, get boarded() { return boarded; }, get seated() { return seated; }, crows, onInvSlot, onStationSlot, quickMoveInv, quickMoveStation, usedIn, itemTipHTML, critters, tickPets, sealife, useRecordPlayer, recordNear, docs, docGet, docPut, openBookEdit, openBookRead, closeBook, signBook, takeLecternBook, openPlay, closePlay, playKey, keepRecording, stopRecording, get playing() { return playing; }, get bookView() { return bookView; }, tuneNoteBlock, noteInstrument, useLectern, usePress, useMusicBox, holderOf, boxPlayers, tunes, LORE_KEYS, placeBanner, bannerBroken, namedBanners, renderInventory, placeGate, useGate, gateBroken, gateList, travelGate, closeGatePanel, tickOldWays, startOldWays, knowsOldWays, dodge, dodging, parried, tickDodgeButton, throwSpear, loadCrossbow, fireCrossbow, updateSpearAndCrossbow, hitMob, get targetMob() { return targetMob; }, set targetMob(v) { targetMob = v; }, set parryAt(v) { parryAt = v; }, get oldWays() { return oldWays; }, set oldWays(o) { oldWays = o; }, openLoom, closeLoom, get loomStack() { return loomStack; }, ghosts, ghostView, bpPreview, bpHeld, bpOrigin, saveBlueprint, snapToGhost, tickSatchel, renderMissing, bpRead, setBlueprint, buildBp, addGhost, clearGhost, checkGhost, nearestGhost, tickGhosts, turnBlueprint, flipBlueprint, openBpBook, closeBpBook, bookImport, bookCode, bookTake, bookPutAll, bookList, saveGhosts, loadGhosts, askBpName, closeBpName, useBlueprint, bannerIcon, useStand, undoEdit, undoStack, get catGiftDay() { return catGiftDay; }, get villageGrowth() { return villageGrowth; }, notePlanting, tickPuzzles, airPumpNear, useStable, stableNear, horseLabel, logistics, openLogistics, closeLogistics, placeOrder, get lpOpen() { return lpOpen; }, music, musicMood, get guideDone() { return guideDone; }, get guideClaimed() { return guideClaimed; }, tickGuidebook, openGuidebook, closeGuidebook, claimGoal, goalMet, fineChance, fineHarvest, showProduce, foodContest, specialTrades, trainerTrades, readSkillBook, get quests() { return quests; }, get visited() { return visited; }, readSignpost, postSpots, wagonSpots, tickTavern, tavernName, tavernSpots, oldVillagePlots, innPlots, pavilion, openTavern, closeTavern, standRound, rentRoom, rumourPlaces, get rumours() { return rumours; }, get tale() { return tale; }, set tale(t) { tale = t; }, get talesDone() { return talesDone; }, tickTale, renderTavern, get tavernAt() { return tavernAt; }, tickRoadside, bigWagonSpots, bigWagonFits, bigWagonCells, teams, openWagon, closeWagon, travelTo, get ambush() { return ambush; }, set nextRoadEvent(e) { nextRoadEvent = e; }, tickAmbush, hearRumour, bountyOffers, passTime, villagesAround, villageQuests, acceptQuest, finishQuest, questKill, tickQuests, openQuests, closeQuests, renderQuestLog, catchAt, stockStable, tickStables, mangers, openSaddlebags, honeyAt, apiculture, scoopHive, beeEnv, fitUpgrade, piles, lightCharcoalPile, tickPiles, searchChests, takeFromChest, markChest, get chestMark() { return chestMark; }, enterPhotoMode, exitPhotoMode, snapPhoto, get photoMode() { return photoMode; }, photoCam, get lastPhoto() { return lastPhoto; }, tickStalactites, loosenStalactite, fallingRocks, shaking, workLock, findLock, tickLocks, openGates, lockJobs, hangRopeLadder, layBridge, rollUpRope, fireworks, ringBell, requestFor, festivalToday, repOf, addRep, tradeCost, tickFestival, villageEntry, hearths, tickHearths, feedHearth, chimneyTop, smoke, renderPins, togglePin, lightning, igniteAt, fires, tickFires, tickStorm, growVillage, buildVillageHouse, startSite, fillBeds, roadEndPlots, siteColumnOk, stallPrice, tickStalls, tickVillages, set catGiftDay(v) { catGiftDay = v; }, get places() { return places; }, get treasures() { return treasures; }, readTreasureMap, tickTreasure, beams, tickBeams, beaconSpots: () => beaconSpots, mistNow, tickSnow, tickExplore, sitOn, standUp, useDisplay, zips, linkZip, startZip, get zipping() { return zipping; }, burnCoal, get health() { return health; }, set health(v) { health = v; }, paintings, screens, tuneMonitor, tiltCamera, placeSwitchRail, signalAt, ailments, armourEnch, openAltar, lairNear, useBed, eat, drinkTea,
+  get bedSpawn() { return bedSpawn; }, fertilise, openJournal, closeJournal, get packs() { return packs; }, radiationAt, vehicles, boardVehicle, leaveVehicle, get boarded() { return boarded; }, get seated() { return seated; }, crows, onInvSlot, onStationSlot, quickMoveInv, quickMoveStation, usedIn, itemTipHTML, critters, tickPets, sealife, useRecordPlayer, recordNear, docs, docGet, docPut, openBookEdit, openBookRead, closeBook, signBook, takeLecternBook, openPlay, closePlay, playKey, keepRecording, stopRecording, get playing() { return playing; }, get bookView() { return bookView; }, tuneNoteBlock, noteInstrument, useLectern, usePress, useMusicBox, holderOf, boxPlayers, tunes, LORE_KEYS, placeBanner, bannerBroken, namedBanners, renderInventory, placeGate, useGate, gateBroken, gateList, travelGate, closeGatePanel, tickOldWays, startOldWays, knowsOldWays, dodge, dodging, parried, tickDodgeButton, throwSpear, loadCrossbow, fireCrossbow, updateSpearAndCrossbow, hitMob, get targetMob() { return targetMob; }, set targetMob(v) { targetMob = v; }, set parryAt(v) { parryAt = v; }, get oldWays() { return oldWays; }, set oldWays(o) { oldWays = o; }, openLoom, closeLoom, get loomStack() { return loomStack; }, ghosts, ghostView, bpPreview, bpHeld, bpOrigin, saveBlueprint, snapToGhost, tickSatchel, renderMissing, bpRead, setBlueprint, buildBp, addGhost, clearGhost, checkGhost, nearestGhost, tickGhosts, turnBlueprint, flipBlueprint, openBpBook, closeBpBook, bookImport, bookCode, bookTake, bookPutAll, bookList, saveGhosts, loadGhosts, askBpName, closeBpName, useBlueprint, paintedId, rollerLoad, withShingles, bannerIcon, useStand, undoEdit, undoStack, get catGiftDay() { return catGiftDay; }, get villageGrowth() { return villageGrowth; }, notePlanting, tickPuzzles, airPumpNear, useStable, stableNear, horseLabel, logistics, openLogistics, closeLogistics, placeOrder, get lpOpen() { return lpOpen; }, music, musicMood, get guideDone() { return guideDone; }, get guideClaimed() { return guideClaimed; }, tickGuidebook, openGuidebook, closeGuidebook, claimGoal, goalMet, fineChance, fineHarvest, showProduce, foodContest, specialTrades, trainerTrades, readSkillBook, get quests() { return quests; }, get visited() { return visited; }, readSignpost, postSpots, wagonSpots, tickTavern, tavernName, tavernSpots, oldVillagePlots, innPlots, pavilion, openTavern, closeTavern, standRound, rentRoom, rumourPlaces, get rumours() { return rumours; }, get tale() { return tale; }, set tale(t) { tale = t; }, get talesDone() { return talesDone; }, tickTale, renderTavern, get tavernAt() { return tavernAt; }, tickRoadside, bigWagonSpots, bigWagonFits, bigWagonCells, teams, openWagon, closeWagon, travelTo, get ambush() { return ambush; }, set nextRoadEvent(e) { nextRoadEvent = e; }, tickAmbush, hearRumour, bountyOffers, passTime, villagesAround, villageQuests, acceptQuest, finishQuest, questKill, tickQuests, openQuests, closeQuests, renderQuestLog, catchAt, stockStable, tickStables, mangers, openSaddlebags, honeyAt, apiculture, scoopHive, beeEnv, fitUpgrade, piles, lightCharcoalPile, tickPiles, searchChests, takeFromChest, markChest, get chestMark() { return chestMark; }, enterPhotoMode, exitPhotoMode, snapPhoto, get photoMode() { return photoMode; }, photoCam, get lastPhoto() { return lastPhoto; }, tickStalactites, loosenStalactite, fallingRocks, shaking, workLock, findLock, tickLocks, openGates, lockJobs, hangRopeLadder, layBridge, rollUpRope, fireworks, ringBell, requestFor, festivalToday, repOf, addRep, tradeCost, tickFestival, villageEntry, hearths, tickHearths, feedHearth, chimneyTop, smoke, renderPins, togglePin, lightning, igniteAt, fires, tickFires, tickStorm, growVillage, buildVillageHouse, startSite, fillBeds, roadEndPlots, siteColumnOk, stallPrice, tickStalls, tickVillages, set catGiftDay(v) { catGiftDay = v; }, get places() { return places; }, get treasures() { return treasures; }, readTreasureMap, tickTreasure, beams, tickBeams, beaconSpots: () => beaconSpots, mistNow, tickSnow, tickExplore, sitOn, standUp, useDisplay, zips, linkZip, startZip, get zipping() { return zipping; }, burnCoal, get health() { return health; }, set health(v) { health = v; }, paintings, screens, tuneMonitor, tiltCamera, placeSwitchRail, signalAt, ailments, armourEnch, openAltar, lairNear, useBed, eat, drinkTea,
 };
 
 // ---------- v31: catching bees ----------

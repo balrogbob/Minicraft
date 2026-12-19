@@ -8,6 +8,7 @@
 //
 // Inside a building, positions are local: i runs along the road (-3..3) and k back from it (-3 is the plot's front
 // row, by the road, and 3 its back row); dy is the height above the floor.
+import { shingleMat, isShingleMat } from './blocks.js';
 import {
   AIR, PLANKS, LOG, COBBLE, BRICKS, CLAY_BRICKS, SANDSTONE, CUT_SANDSTONE, FIRE_BRICKS, GRAVEL, GLASS_PANE, STAINED_PANE,
   FURN_TABLE, CHEST, CHAIR, BED, BED_FOOT, TORCH_WALL_W, LADDER, LANTERN, CANDLE_BLOCK, DYED_CARPET, WALL,
@@ -281,8 +282,16 @@ function tavern(F, st, b, out) {
 const BUILD = { house, church, smithy, railsmith, machine: machineShop, tower, tavern };
 
 // Build `b` through put(x, y, z, id). Returns what it learnt (a house's beds and door).
+// (F4) The shingles a newly built house of this style roofs with (a shape material), now and then copper.
+const SHINGLE_OF = { timber: 0, brick: 1, stone: 2, manor: 2, tiled: 3, redbrick: 3 };
+export function shingleFor(style, roll) {
+  if (SHINGLE_OF[style] === undefined) return undefined;
+  return shingleMat(roll < 0.12 ? 4 : SHINGLE_OF[style]);
+}
 export function buildBuilding(put, b) {
-  const st = STYLES[b.style] ?? STYLES.timber, out = {};
+  let st = STYLES[b.style] ?? STYLES.timber;
+  const out = {};
+  if (st.roof !== null && Number.isInteger(b.shingle) && isShingleMat(b.shingle)) st = { ...st, roof: b.shingle, cap: b.shingle }; // (F4)
   BUILD[b.kind]?.(frame(put, b), st, b, out);
   return out;
 }

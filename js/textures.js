@@ -4364,3 +4364,28 @@ ITEM_PAINTERS[BUILDERS_SATCHEL] = (ctx) => { // a leather bag, a blue strap, a b
   rect(ctx, 6, 4, 4, 3, [150, 150, 150]); rect(ctx, 6, 4, 4, 1, [190, 190, 190]);
   rect(ctx, 3, 7, 10, 7, [140, 92, 50]); rect(ctx, 3, 7, 10, 2, [112, 72, 38]); rect(ctx, 7, 9, 2, 2, [220, 190, 90]);
 };
+
+// ---------- (F4) slate, roof shingles and the paint roller ----------
+import { PAINT_ROLLER } from './blocks.js';
+P[T.SLATE] = (t) => { // dark blue-grey stone in thin layers
+  for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) {
+    const band = (y + Math.floor(Math.sin(x * 0.7) * 0.8)) % 4 === 0;
+    t.set(x, y, t.vary(band ? [62, 66, 80] : [86, 92, 108], 0.05));
+  }
+};
+// shingles: staggered rows of overlapping tiles, each row's lower edge in shadow
+const SHINGLE_RGB = [[168, 120, 72], [72, 58, 46], [78, 84, 100], [184, 98, 64], [214, 128, 84], [150, 140, 104], [86, 168, 140]];
+SHINGLE_RGB.forEach((c, i) => {
+  P[T.SHINGLE + i] = (t) => {
+    for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) {
+      const row = y >> 2, off = (row % 2) * 2, gap = (x + off) % 4 === 0, edge = (y & 3) === 3;
+      const k = edge ? 0.62 : gap ? 0.78 : 1 - (y & 3) * 0.05;
+      t.set(x, y, t.vary([c[0] * k, c[1] * k, c[2] * k].map(Math.round), 0.05));
+    }
+  };
+});
+ITEM_PAINTERS[PAINT_ROLLER] = (ctx) => { // a white roller on a bent handle
+  rect(ctx, 3, 2, 10, 4, [236, 236, 230]); rect(ctx, 3, 5, 10, 1, [196, 196, 190]); rect(ctx, 2, 3, 1, 2, [120, 120, 120]); rect(ctx, 13, 3, 1, 2, [120, 120, 120]);
+  rect(ctx, 13, 4, 1, 4, [120, 120, 120]); rect(ctx, 8, 7, 6, 1, [120, 120, 120]); rect(ctx, 8, 8, 1, 2, [120, 120, 120]);
+  rect(ctx, 7, 10, 3, 5, [160, 100, 50]); rect(ctx, 7, 10, 1, 5, [190, 130, 70]);
+};

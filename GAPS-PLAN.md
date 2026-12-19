@@ -1,6 +1,6 @@
 # Loose ends: a plan for the ideas we never built
 
-This is a plan. F1 to F3 are built (each has an "As built" note); the rest isn't yet. Over earlier rounds, a number
+This is a plan. F1 to F4 are built (each has an "As built" note); the rest isn't yet. Over earlier rounds, a number
 of ideas were suggested and never picked up. This plan gathers them and sets out stages (F1 to F9) for building
 them, the way E1 to E8 and R1 to R6 were built.
 
@@ -315,6 +315,46 @@ that aren't.
   - Each comes as a full block, a slab, stairs and a vertical slab, so roofs can step, flatten and hip.
   - Copper turns green over in-game years, as copper does elsewhere.
   - Generated villages use shingles for the roofs of new buildings. Old villages are left alone.
+
+### As built in F4
+
+- **Vertical slabs.** Every slab material (the 8 old ones and the 7 shingle ones) has a vertical slab facing each of
+  the four ways, `VSLAB` + material × 4 + facing (1850 on). They are model blocks, so the mesher, collision and
+  picking come from their one box and needed no change. Path tracing is off for now, so it wasn't touched. Old ids
+  are unchanged.
+  - **Placing one.** Tapped onto a block's side, it stands against that block. Tapped onto a top or a bottom, it goes
+    on the far side of the space, the way you look. Placed into the open half of one of the same material, the two
+    make the full block.
+  - **Recipes.** Six from three full blocks on a table, or one from a slab in hand.
+- **Roof shingles.** `SHINGLES` (1784 on), each a full block with a slab, stairs and vertical slab in a new shape
+  range, `SHAPED3` (1800 on).
+  - **Oak** is made from planks. **Tarred** shingles are planks and coal or charcoal; the plan said spruce, but there
+    are no spruce trees, so these are the dark wood ones.
+  - **Slate** is made from **slate**, which lies in pockets in the deep (about 4% of its stone). Pockets keep inside
+    a chunk, so no new layout flag was needed.
+  - **Terracotta** is made from terracotta, and **copper** from copper ingots.
+  - **Copper** weathers in every shape, keeping that shape: copper, then weathered, then verdigris. It is a step about
+    every in-game year, run on the plant tick, a little sooner in the rain. Bone meal doesn't hurry it.
+- **Village roofs.** A house or tavern a village builds from now on is roofed in shingles that suit its walls:
+  - timber in oak;
+  - brick in tarred;
+  - stone and manor in slate;
+  - tiled and red brick in terracotta;
+  - about one in eight in copper.
+
+  The houses made with the world keep their old roofs, as do desert houses with their flat ones. The choice is
+  saved with a building site.
+- **Paint roller** (a wool and two sticks). Drop a dye onto it in the inventory to load it: 32 coats a dye, up to
+  128. A dye of another colour washes out what was on it. Its load shows as a bar in the colour, and is kept as the
+  stack's `paint`.
+  - **What it paints.** It repaints wool, carpet, stained glass, glass panes, terracotta, glazed tile, painted planks,
+    polymer blocks and doors (both halves). On a banner it repaints the cloth and keeps the design.
+  - **Coats.** A tap paints one block; a sneak-tap paints the 3 × 3 patch in the plane of the face you tap. A coat is
+    used only for a block that changes colour.
+  - It's a block edit, so creative undo and playing together need nothing new; a banner's cloth goes out on the frame
+    channel as before.
+- **Tests.** `tests/building.js` (22 checks): vertical slab shapes and placing, the roller's loading, painting,
+  sneak patch, coats and undo, shingles in every shape, copper weathering, slate in the deep, and village roofs.
 
 ## F5: Weather, crops and the coast
 
