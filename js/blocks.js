@@ -265,6 +265,8 @@ function block(id, o) {
     tilt: o.tilt ?? 0, // v46: how far a camera looks down (0..2)
     wildPlant: !!o.wildPlant, onWater: !!o.onWater, // (gaps A) wild plants of the new lands; a plant that floats on water
     ward: o.ward ?? 0, // (R5) how far it keeps the creatures of the dark off (a lit spire's crown, a Dawnstone)
+    vslab: o.vslab ?? null, // (F4) { mat } for vertical slabs
+    patina: o.patina ?? 0, // (F4) what copper becomes as it weathers (with grows: 'patina')
   };
 }
 
@@ -1016,9 +1018,15 @@ export const SHAPE_MATS = [
 ];
 // (R3) materials past the first six take their shapes from a second range (see SHAPED2 below)
 export const SHAPED2 = 1760; // 1760..1771: + (material - 6) * 6 + the same
-const shapeBase = (mat) => (mat < 6 ? SHAPED + mat * 6 : SHAPED2 + (mat - 6) * 6);
+export const SHAPED3 = 1800; // (F4) 1800..1847: + (material - 8) * 6 + the same (the roof shingles)
+const shapeBase = (mat) => (mat < 6 ? SHAPED + mat * 6 : mat < 8 ? SHAPED2 + (mat - 6) * 6 : SHAPED3 + (mat - 8) * 6);
 export const slabId = (mat, top = false) => shapeBase(mat) + (top ? 1 : 0);
 export const stairId = (mat, facing = 0) => shapeBase(mat) + 2 + facing;
+// (F4) Vertical slabs: half a cell against one side, the half toward FACING_DIRS[facing]. Two of the same material
+// back to back make the full block. Every shape material has them, in their own range.
+export const VSLAB = 1850; // 1850..1929: + material * 4 + facing
+export const vslabId = (mat, facing = 0) => VSLAB + mat * 4 + facing;
+export const isVSlab = (id) => !!BLOCKS[id]?.vslab;
 const STAIR_BOXES = [[0, 0, 0, 16, 8, 16], [0, 8, 0, 16, 16, 8]];
 SHAPE_MATS.forEach((m, mi) => addShapes(m, mi));
 // a material's slabs and stairs (and later ones: added to SHAPE_MATS, with their recipes)
@@ -1035,14 +1043,22 @@ function addShapes(m, mi) {
     const box = top ? [0, 8, 0, 16, 16, 16] : [0, 0, 0, 16, 8, 16];
     block(slabId(mi, top), {
       ...base, name: `${m.name} Slab`, model: [[...box, m.tex]], boxes: [box], slab: { mat: mi, top },
-      variantOf: top ? slab : 0, drop: slab,
+      variantOf: top ? slab : 0, drop: slab, ...(m.grows ? { grows: m.grows, patina: m.patina !== undefined ? slabId(m.patina, top) : 0 } : {}),
     });
   }
+  for (let f = 0; f < 4; f++) {
+    const [box] = rotateModel([[0, 0, 8, 16, 16, 16, m.tex]], f);
+    block(vslabId(mi, f), {
+      ...base, name: `${m.name} Vertical Slab`, model: [box], boxes: [box.slice(0, 6)], vslab: { mat: mi }, facing: f,
+      variantOf: f ? vslabId(mi) : 0, drop: vslabId(mi), ...(m.grows ? { grows: m.grows, patina: m.patina !== undefined ? vslabId(m.patina, f) : 0 } : {}),
+    });
+  }
+  RECIPES.push({ out: [vslabId(mi), 6], in: [[m.full, 3]], table: true }, { out: [vslabId(mi), 1], in: [[slab, 1]] });
   for (let f = 0; f < 4; f++) {
     const boxes = rotateModel(STAIR_BOXES.map((b) => [...b, m.tex]), f);
     block(stairId(mi, f), {
       ...base, name: `${m.name} Stairs`, model: boxes, boxes: boxes.map((b) => b.slice(0, 6)), stair: { mat: mi }, facing: f,
-      variantOf: f ? stairId(mi) : 0, drop: stairId(mi),
+      variantOf: f ? stairId(mi) : 0, drop: stairId(mi), ...(m.grows ? { grows: m.grows, patina: m.patina !== undefined ? stairId(m.patina, f) : 0 } : {}),
     });
   }
 }
@@ -4084,6 +4100,61 @@ ITEMS[WHISTLE] = { name: 'Whistle', stack: 1, about: 'blow it to call your wolve
 RECIPES.push(
   { out: [WOLF_TREAT, 4], in: [[RAW_FISH, 1], [WHEAT, 1]] },
   { out: [WHISTLE, 1], in: [[STICK, 1], [STRING, 1]] },
+);
+
+// ---------- (F4) building tools and shapes ----------
+// Roof shingles in seven materials (the last two are copper as it weathers), each a full block with slabs, stairs and
+// vertical slabs; slate, a stone of the deep, to make one of them from; and the paint roller (see main.js).
+Object.assign(T, { SLATE: 578, SHINGLE: 579 }); // (579..585: + the shingle kind)
+export const SHINGLES = 1784, // 1784..1790: + the shingle kind
+  SLATE = 1791;
+export const PAINT_ROLLER = 3446, ROLLER_COATS = 32, ROLLER_MAX = 128; // (coats a dye loads, and the most it holds)
+export const SHINGLE_KINDS = [
+  { key: 'oak', name: 'Oak Shingles', sound: 'wood', tool: 'axe', hardness: 2 },
+  { key: 'tarred', name: 'Tarred Shingles', sound: 'wood', tool: 'axe', hardness: 2 },
+  { key: 'slate', name: 'Slate Shingles', tool: 'pick', hardness: 2.25, needsTool: true },
+  { key: 'terracotta', name: 'Terracotta Shingles', tool: 'pick', hardness: 1.75, needsTool: true },
+  { key: 'copper', name: 'Copper Shingles', tool: 'pick', hardness: 2.5, needsTool: true },
+  { key: 'weathered', name: 'Weathered Copper Shingles', tool: 'pick', hardness: 2.5, needsTool: true },
+  { key: 'verdigris', name: 'Verdigris Copper Shingles', tool: 'pick', hardness: 2.5, needsTool: true },
+];
+export const isShingle = (id) => id >= SHINGLES && id < SHINGLES + SHINGLE_KINDS.length;
+const SHINGLE_MAT0 = SHAPE_MATS.length;
+export const shingleMat = (kind) => SHINGLE_MAT0 + kind; // its shape material (SHAPE_MATS)
+export const isShingleMat = (m) => m >= SHINGLE_MAT0 && m < SHINGLE_MAT0 + SHINGLE_KINDS.length;
+block(SLATE, { name: 'Slate', tex: T.SLATE, hardness: 2.5, tool: 'pick', needsTool: true });
+SHINGLE_KINDS.forEach((k, i) => {
+  // copper turns to weathered copper, and that to verdigris, over about an in-game year each (see world.js)
+  const ages = k.key === 'copper' || k.key === 'weathered';
+  block(SHINGLES + i, { name: k.name, tex: T.SHINGLE + i, sound: k.sound ?? 'stone', tool: k.tool, hardness: k.hardness, needsTool: !!k.needsTool, ...(ages ? { grows: 'patina', patina: SHINGLES + i + 1 } : {}) });
+  addShapeMat({ key: `shingle_${k.key}`, name: k.name.replace(/ Shingles$/, ' Shingle'), full: SHINGLES + i, tex: T.SHINGLE + i, sound: k.sound, tool: k.tool, hardness: k.hardness, needsTool: !!k.needsTool,
+    ...(ages ? { grows: 'patina', patina: SHINGLE_MAT0 + i + 1 } : {}) });
+});
+ITEMS[PAINT_ROLLER] = { name: 'Paint Roller', stack: 1, about: `drop a dye on it in your inventory to load it (${ROLLER_COATS} coats a dye), then tap coloured blocks to repaint them: wool, carpet, glass, terracotta, planks, polymer, doors, banners. Sneak-tap paints 3 × 3` };
+RECIPES.push(
+  { out: [SHINGLES, 4], in: [[PLANKS, 4]], table: true },
+  { out: [SHINGLES + 1, 4], in: [[PLANKS, 4], [COAL_OR_CHARCOAL, 1]], table: true },
+  { out: [SHINGLES + 2, 4], in: [[SLATE, 4]], table: true },
+  { out: [SHINGLES + 3, 4], in: [[TERRACOTTA, 4]], table: true },
+  { out: [SHINGLES + 4, 4], in: [[COPPER_INGOT, 2]], table: true, metal: COPPER_INGOT },
+  { out: [PAINT_ROLLER, 1], in: [[WOOL, 1], [STICK, 2]], table: true },
+);
+
+// ---------- (F3) blueprints ----------
+// A blank blueprint, used on a copy-wand selection (or on two corners tapped with it), saves the build there under a
+// name; a named blueprint (it carries the hash of its doc, as a written book does) shows a ghost of the build where
+// you aim, to set down. A blueprint book keeps blueprints, and exports and imports them; a builder's satchel, carried,
+// fills a ghost near you from what you carry. The placeholder stands in for a block from a mod that isn't loaded.
+Object.assign(T, { MISSING_BLOCK: 577 });
+export const BLUEPRINT = 3443, BLUEPRINT_BOOK = 3444, BUILDERS_SATCHEL = 3445, MISSING_BLOCK = 1783;
+ITEMS[BLUEPRINT] = { name: 'Blueprint', stack: 16, about: 'blank: use it on a copy-wand selection, or tap two corners with it, to save the build there. Saved: hold it to see the build where you aim (X turns it, H flips it) and tap to set it down' };
+ITEMS[BLUEPRINT_BOOK] = { name: 'Blueprint Book', stack: 1, about: 'keeps your blueprints: put them in, take them out, and export them as a file or a code to copy, or import one' };
+ITEMS[BUILDERS_SATCHEL] = { name: 'Builder\'s Satchel', stack: 1, about: 'while you carry it, it fills a blueprint ghost from your inventory, a few blocks a second, when you\'re within 8 blocks' };
+block(MISSING_BLOCK, { name: 'Missing Block', tex: T.MISSING_BLOCK, hardness: 0.5, sound: 'stone', drop: 0 });
+RECIPES.push(
+  { out: [BLUEPRINT, 4], in: [[PAPER, 4], [DYE + 7, 1], [BOOK, 1]], table: true },
+  { out: [BLUEPRINT_BOOK, 1], in: [[BOOK, 1], [DYE + 7, 2], [LEATHER, 1]], table: true },
+  { out: [BUILDERS_SATCHEL, 1], in: [[LEATHER, 3], [STRING, 2], [DYE + 7, 1]], table: true },
 );
 
 // ---------- (E8) mods ----------

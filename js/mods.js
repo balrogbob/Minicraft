@@ -41,6 +41,21 @@ function idFor(key, kind, name, want) {
   return id;
 }
 
+// (F3) For blueprints: a mod block's key and its mod's name, and the block a key is here (0 if its mod isn't loaded).
+export function modBlockOf(id) {
+  if (!(id >= MOD_ID_FIRST && id <= MOD_ID_LAST)) return null;
+  for (const [key, e] of Object.entries(ids)) {
+    if (e.id !== id || e.kind !== 'block') continue;
+    const mod = loaded.find((m) => m.id === BLOCKS[id]?.mod);
+    return [key, mod?.name ?? key.split(':')[0]];
+  }
+  return null;
+}
+export function modBlockId(key) {
+  const e = ids[key];
+  return e && e.kind === 'block' && BLOCKS[e.id] && !BLOCKS[e.id].placeholder ? e.id : 0;
+}
+
 // Anything can be named by its id, its mod key, or its name ("Stick", "Cobblestone").
 let names = null;
 export function thing(x) {

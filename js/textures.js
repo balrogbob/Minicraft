@@ -4341,3 +4341,51 @@ ITEM_PAINTERS[GLASS_JAR] = (ctx) => { // a little clear jar with a cork
   rect(ctx, 4, 4, 8, 10, [190, 214, 230]); rect(ctx, 5, 5, 6, 8, [214, 232, 244]);
   rect(ctx, 5, 5, 1, 7, [250, 252, 255]); rect(ctx, 4, 13, 8, 1, [150, 176, 196]);
 };
+
+// ---------- (F3) blueprints ----------
+import { BLUEPRINT, BLUEPRINT_BOOK, BUILDERS_SATCHEL } from './blocks.js';
+P[T.MISSING_BLOCK] = (t) => { // a block from a mod that isn't here: magenta and dark checks, with a question mark
+  for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) t.set(x, y, ((x >> 2) + (y >> 2)) % 2 ? [40, 30, 48] : [210, 60, 200]);
+  for (const [x, y] of [[6, 4], [7, 3], [8, 3], [9, 4], [9, 5], [8, 6], [7, 7], [7, 8], [7, 11]]) t.set(x, y, [255, 255, 255]);
+};
+const sheet = (ctx) => { // a sheet of blueprint paper with a little white plan drawn on it
+  rect(ctx, 2, 2, 12, 12, [40, 84, 170]); rect(ctx, 2, 2, 12, 1, [90, 130, 210]);
+  for (let i = 4; i < 13; i += 3) { rect(ctx, 3, i, 10, 1, [64, 110, 196]); rect(ctx, i, 3, 1, 10, [64, 110, 196]); }
+  rect(ctx, 5, 6, 6, 1, [236, 242, 255]); rect(ctx, 5, 6, 1, 5, [236, 242, 255]); rect(ctx, 10, 6, 1, 5, [236, 242, 255]); rect(ctx, 5, 10, 6, 1, [236, 242, 255]);
+  rect(ctx, 7, 4, 2, 2, [236, 242, 255]);
+};
+ITEM_PAINTERS[BLUEPRINT] = sheet;
+ITEM_PAINTERS[BLUEPRINT_BOOK] = (ctx) => { // a blue cloth-bound book with a white square on the cover
+  rect(ctx, 3, 2, 10, 12, [30, 62, 140]); rect(ctx, 3, 2, 2, 12, [20, 44, 104]); rect(ctx, 12, 3, 1, 10, [230, 226, 210]);
+  rect(ctx, 6, 5, 5, 1, [236, 242, 255]); rect(ctx, 6, 9, 5, 1, [236, 242, 255]); rect(ctx, 6, 5, 1, 5, [236, 242, 255]); rect(ctx, 10, 5, 1, 5, [236, 242, 255]);
+};
+ITEM_PAINTERS[BUILDERS_SATCHEL] = (ctx) => { // a leather bag, a blue strap, a block peeking out
+  rect(ctx, 5, 2, 6, 1, [40, 84, 170]); rect(ctx, 4, 3, 1, 4, [40, 84, 170]); rect(ctx, 11, 3, 1, 4, [40, 84, 170]);
+  rect(ctx, 6, 4, 4, 3, [150, 150, 150]); rect(ctx, 6, 4, 4, 1, [190, 190, 190]);
+  rect(ctx, 3, 7, 10, 7, [140, 92, 50]); rect(ctx, 3, 7, 10, 2, [112, 72, 38]); rect(ctx, 7, 9, 2, 2, [220, 190, 90]);
+};
+
+// ---------- (F4) slate, roof shingles and the paint roller ----------
+import { PAINT_ROLLER } from './blocks.js';
+P[T.SLATE] = (t) => { // dark blue-grey stone in thin layers
+  for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) {
+    const band = (y + Math.floor(Math.sin(x * 0.7) * 0.8)) % 4 === 0;
+    t.set(x, y, t.vary(band ? [62, 66, 80] : [86, 92, 108], 0.05));
+  }
+};
+// shingles: staggered rows of overlapping tiles, each row's lower edge in shadow
+const SHINGLE_RGB = [[168, 120, 72], [72, 58, 46], [78, 84, 100], [184, 98, 64], [214, 128, 84], [150, 140, 104], [86, 168, 140]];
+SHINGLE_RGB.forEach((c, i) => {
+  P[T.SHINGLE + i] = (t) => {
+    for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) {
+      const row = y >> 2, off = (row % 2) * 2, gap = (x + off) % 4 === 0, edge = (y & 3) === 3;
+      const k = edge ? 0.62 : gap ? 0.78 : 1 - (y & 3) * 0.05;
+      t.set(x, y, t.vary([c[0] * k, c[1] * k, c[2] * k].map(Math.round), 0.05));
+    }
+  };
+});
+ITEM_PAINTERS[PAINT_ROLLER] = (ctx) => { // a white roller on a bent handle
+  rect(ctx, 3, 2, 10, 4, [236, 236, 230]); rect(ctx, 3, 5, 10, 1, [196, 196, 190]); rect(ctx, 2, 3, 1, 2, [120, 120, 120]); rect(ctx, 13, 3, 1, 2, [120, 120, 120]);
+  rect(ctx, 13, 4, 1, 4, [120, 120, 120]); rect(ctx, 8, 7, 6, 1, [120, 120, 120]); rect(ctx, 8, 8, 1, 2, [120, 120, 120]);
+  rect(ctx, 7, 10, 3, 5, [160, 100, 50]); rect(ctx, 7, 10, 1, 5, [190, 130, 70]);
+};

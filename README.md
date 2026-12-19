@@ -336,6 +336,11 @@ menu, right-stick click the view, d-pad up the guidebook, d-pad down fly (creati
 | Undo your last block change (creative) | ↶ button | Ctrl + Z |
 | Photo mode (free camera, no HUD) | ☰ → 📷 Photo mode; move and look as usual, ▲ ▼ to rise and sink, 📷 to save the picture, ✕ to leave | F2 (Space / Left Shift to rise and sink, Enter or P to snap, F2 or Esc to leave) |
 | Copy and paste a build (creative) | Tap two corners with the copy wand, then tap to paste; double-tap and hold to clear | Right click / hold left button |
+| Save a build on a blueprint | Hold a blank blueprint and tap two corners (or tap once after copying with the copy wand), then name it | Right click |
+| Set a blueprint down | Hold it (a ghost shows where it goes), ⟳ Turn / ⇋ Flip, then tap | Right click; X turns it, H flips it |
+| Clear a blueprint ghost | ✕ on its list over the hotbar, or double-tap and hold with a blueprint in hand | Hold left button with a blueprint in hand |
+| Repaint a coloured block | Hold a loaded paint roller and tap it; sneak and tap for a 3 × 3 patch | Right click; Shift + right click |
+| Load the paint roller | In the inventory, tap a dye, then the roller | Click a dye, then the roller |
 
 On a touch screen, breaking needs a **double tap and hold**, so a finger resting on the look side while you
 walk doesn't dig: a single tap still places or uses, a quick double tap counts as one tap, and with the bow
@@ -2784,6 +2789,30 @@ has a **palette** of every block and item (the recipe search filters it). Press 
 then tap wherever you want copies. Made a mistake? **Ctrl + Z** (or the ↶ button) undoes your last place,
 break or paste, up to 64 steps back. Switch a world between survival and creative under ☰ → Game mode.
 
+**Blueprints** keep a build to make again, in any world. Craft **blank blueprints** (4 paper, a blue dye and a book
+make four) and, holding one, tap two corners of a build (or tap once just after copying it with the copy wand). Name
+it, and the blueprint keeps the build, up to 32 × 32 × 32, with which way each block faces, its shapes, the writing on
+its signs and the designs on its banners (not what's inside chests or machines). Hold a saved blueprint and a ghost
+of the build follows your aim, starting at the block you aim at and stretching away from you: **X** (or ⟳ Turn)
+turns it and **H** (or ⇋ Flip) flips it. Tap to set it down. In creative it's built at once, and undo takes it back.
+In survival it stays a ghost, and every matching block you place in it fills it in (turned the ghost's way). Carry a
+**builder's satchel** (3 leather, 2 string, a blue dye) and it fills the ghost from your inventory, four blocks a
+second, while you're within 8 blocks. Over the hotbar, a list shows what the nearest ghost still needs (green where
+you carry enough). Ghosts are saved with the world; clear one with its ✕, or by holding break with a blueprint in
+hand. A **blueprint book** (a book, 2 blue dye and a leather) keeps up to 54 blueprints. Use it to export one as a
+small `.mcbp` file or as a code to copy and paste, and to import one into any world (in survival, onto a blank
+blueprint). Blocks from mods are kept by their mod's name; where that mod isn't loaded they come in as a magenta
+placeholder block. Playing together, ghosts are shared, and filling one in is ordinary building.
+
+**Building shapes and paint.** Every material with slabs also has **vertical slabs** (6 from 3 blocks on a table, or
+one from a slab): tapped onto a block's side one stands against it, tapped onto a top it goes on the far side, and a
+second into the open half makes the full block. **Roof shingles** come in oak, tarred wood, slate, terracotta and
+copper, each as a block, slab, stairs and vertical slab. Slate lies in pockets in the deep, and copper shingles weather
+to green over the in-game years. Houses a village builds from now on are roofed in shingles. A **paint roller** (a
+wool and two sticks) repaints coloured blocks where they stand: drop a dye onto it in your inventory to load 32 coats,
+then tap wool, carpet, stained glass and panes, terracotta, glazed tile, painted planks, polymer, a door or a banner's
+cloth. Sneak-tap to paint the 3 × 3 patch facing you.
+
 The **world map** (M, ☰ → World map, or tap the corner map) shows all the land you've explored. Drag to look
 around, pinch or scroll to zoom, and tap to put down a waypoint (or tap one to take it away). Waypoints show
 on the hand-held map too.
@@ -2800,6 +2829,15 @@ guide to how everything works.
 
 ## Version history
 
+- **Building tools and shapes (F4)**: vertical slabs in every slab material; roof shingles in oak, tarred wood,
+  slate (from new slate pockets in the deep), terracotta and copper (which weathers green), as blocks, slabs, stairs
+  and vertical slabs, with villages' new houses roofed in them; and a paint roller that repaints coloured blocks in
+  place, one at a time or 3 × 3.
+- **Blueprints (F3)**: save a build (up to 32 × 32 × 32, with its signs and banners) on a blueprint, and build it
+  again, turned or flipped, in any world. In creative it appears at once (and undo takes it back); in survival it's
+  a ghost to fill in by hand or with a builder's satchel, with a list of what's still missing over the hotbar. A
+  blueprint book keeps them, and shares them as a `.mcbp` file or a code to paste. Playing together, ghosts are
+  shared.
 - **Performance II (F2)**: new land is made and lit in the background, so walking and flying no longer jerk as it
   loads. Every chunk is drawn in a few big batches (a handful of draw calls, not one or two a chunk), and caves you
   can't see into aren't drawn at all: underground, most of the surface drops out too.
@@ -3019,6 +3057,7 @@ guide to how everything works.
 | `js/mesher.js`, `js/mesh-worker.js` | Chunk meshing (face culling + AO + smooth light, separate water mesh) from a snapshot of a chunk and its border; the shapes of fences, walls, wires, stairs and water surfaces. The worker runs it off the main thread. Also which faces of each 16-high section can see each other, for cave culling |
 | `js/gen-worker.js`, `js/light.js` | New land made and lit off the main thread: the worker sets up a generator like the game's and makes each chunk; `light.js` lights a chunk by itself (the world then joins the light up across chunk borders) |
 | `js/batch.js` | Every chunk's meshes drawn as a few batches (one draw call each): each 16-high section a piece of one, checked against each camera's view and the cave culling before it's drawn |
+| `js/blueprints.js`, `js/ghosts.js` | Blueprints: reading a build out of the world, turning and flipping it (each block finds its turned self among the blocks like it), the `.mcbp` file and its paste code; and drawing ghosts and the preview, one instanced mesh each |
 | `js/store.js` | Saving edited chunks to IndexedDB, per world slot (16 bits per block; older one-byte chunks are widened as they load) |
 | `js/legacy.js` | The old 128 × 128 generator, used once to migrate old saves |
 | `js/held.js` | What you hold: blocks and items as solid shapes, your arm (first person) and your character (third person, and other players) |

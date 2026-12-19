@@ -100,6 +100,7 @@ class Chunk {
 // Average seconds for a plant to grow a step (a game day is 12 minutes): a crop ripens in about a day, a
 // sapling becomes a tree in a day or so, and fruit takes most of a day to ripen.
 const GROW_SECONDS = { wheat: 240, cane: 300, tree: 900, fruit: 600 };
+const PATINA_SECONDS = 4 * 6 * 720; // (F4) an in-game year: four seasons of six 12-minute days
 const GROW_MAX_CHANCE = 0.5; // (no plant grows more than one step at a time, however much time has passed)
 const SOIL_REST_DAYS = 6; // a season: soil left this long without the same crop has rested
 // Leaves with no log within this many steps (through other leaves) decay.
@@ -435,6 +436,8 @@ export class World {
         if (def.grows === 'latex') { this.tickTap(x, y, z, id, elapsed); continue; }
         if (def.grows === 'setting') { this.tickMould(x, y, z, id, elapsed); continue; }
         if (def.grows === 'fruit') { this.tickFruit(x, y, z, def, elapsed); continue; }
+        // (F4) copper shingles weather, a step about every in-game year (out in the rain, a little sooner)
+        if (def.grows === 'patina') { if (def.patina && Math.random() < elapsed * (this.raining ? 1.5 : 1) / PATINA_SECONDS) this.setBlock(x, y, z, def.patina); continue; }
         const tired = def.crop || isWheat(id) ? this.soilFactor(x, y - 1, z) : 1;
         // plants grow faster in the rain, near bees, watered, and with the seasons
         // under glass (a greenhouse) crops grow as well in winter as in spring

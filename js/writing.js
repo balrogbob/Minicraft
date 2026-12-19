@@ -5,6 +5,7 @@
 //
 //   a book: { k: 'b', t: title, a: author, p: [page text, ...] }
 //   a roll: { k: 'r', t: title, a: author, i: instrument, n: [[time in hundredths of a second, note], ...] }
+//   (F3) a blueprint: { k: 'p', t: name, a: author, c: the build, as a code (see blueprints.js) }
 //
 // A note is a semitone above NOTE_LOW (so 0..NOTE_SPAN-1).
 
@@ -12,6 +13,7 @@ export const MAX_PAGES = 16, PAGE_CHARS = 480, TITLE_CHARS = 32, AUTHOR_CHARS = 
 export const MAX_NOTES = 800, MAX_TIME = 18000; // (3 minutes)
 export const NOTE_LOW = 48, NOTE_SPAN = 37; // C3 .. C6
 export const DOC_RE = /^[0-9a-f]{16}$/;
+export const MAX_BP_CODE = 56000; // (as MAX_CODE in blueprints.js)
 
 // Instruments: the ones you can hold and play, and the sounds a note block makes over different blocks.
 export const INSTRUMENTS = ['lute', 'flute', 'drum', 'bells', 'harp', 'bass', 'chime', 'marimba', 'horn'];
@@ -27,6 +29,10 @@ export function cleanDoc(d) {
     if (!Array.isArray(d.p)) return null;
     const p = d.p.slice(0, MAX_PAGES).map((x) => clip(x, PAGE_CHARS));
     return p.length ? { k: 'b', t, a, p } : null;
+  }
+  if (d.k === 'p') {
+    if (typeof d.c !== 'string' || d.c.length > MAX_BP_CODE || !/^MCBP-[A-Za-z0-9_-]+$/.test(d.c)) return null;
+    return { k: 'p', t, a, c: d.c };
   }
   if (d.k === 'r') {
     if (!Array.isArray(d.n)) return null;
@@ -46,7 +52,7 @@ export function cleanDoc(d) {
 
 // FNV-1a, 64 bits (as two 32-bit halves), over the doc written out in a fixed order: 16 hex digits.
 export function hashDoc(d) {
-  const s = JSON.stringify(d.k === 'b' ? [d.k, d.t, d.a, d.p] : [d.k, d.t, d.a, d.i, d.n]);
+  const s = JSON.stringify(d.k === 'b' ? [d.k, d.t, d.a, d.p] : d.k === 'p' ? [d.k, d.t, d.a, d.c] : [d.k, d.t, d.a, d.i, d.n]);
   let h1 = 0x811c9dc5, h2 = 0xcbf29ce4;
   for (let i = 0; i < s.length; i++) {
     const c = s.charCodeAt(i);

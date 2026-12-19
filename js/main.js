@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import './modboot.js'; // (E8: mods load first)
-import { bindGame, emit as modEmit, runCommand, commands as modCommands, loaded as modsLoaded, modList, saveModList, call as modCall } from './mods.js';
+import { bindGame, emit as modEmit, runCommand, commands as modCommands, loaded as modsLoaded, modList, saveModList, call as modCall, modBlockOf, modBlockId } from './mods.js';
 import { Viewmodel, Avatar, LOOKS, randomLook, gliderGroup, lightColour } from './held.js';
 import { Ripples } from './ripples.js';
 import { FarLand, FAR_REACH } from './farland.js';
@@ -21,7 +21,7 @@ import {
   LAVA, BLAST_CHARGE, LEAD_BUCKET, LAVA_BUCKET, GOLD_CLOCK, COMPASS, SILVER_ARROW, MIRROR_LAMP, WEIGHTED_ROD, isRod, metalTool, TOOL_MATERIALS,
   isBlock, isTorch, isWheat, itemName, breakTime, dropsFor, foodValue,
   COLORS, DYE, WOOL, dyedWool, dyedCarpet, DYED_WOOL, DYED_CARPET, STAINED_GLASS, PAINTED_PLANKS, GLASS, PLANKS,
-  isFlower, isSlab, slabId, SHAPE_MATS, FENCE_GATE, TRAPDOOR, isGate, isTrapdoor,
+  isFlower, isSlab, slabId, isVSlab, vslabId, SHAPE_MATS, FENCE_GATE, TRAPDOOR, isGate, isTrapdoor,
   LEVER, BUTTON, PRESSURE_PLATE, ITEM_FRAME, LOADER_RAIL, STORAGE_CART, isFrame,
   ANVIL, LOOT_CHEST, BOSS_SHRINE, SPENT_SHRINE, CAULDRON, GLASS_BOTTLE, maxWear,   BERRY_BUSH, BERRIES, STAINLESS_INGOT, STEEL_INGOT, COPPER_INGOT, WHEAT, COBBLE, FEATHER, COAL, CORNFLOWER,
   IRON_INGOT, GOLD_INGOT, SILVER_INGOT, ELECTRUM_INGOT, TUNGSTEN_INGOT, GUNPOWDER, NIGHT_TEA, HASTE_TEA, FIRE_TEA, HEAL_TEA, IRON_SHIELD, BAKED_FISH,
@@ -48,7 +48,7 @@ import { makePalette } from './voxels.js';
 import { createAtlas, createGlowMask, createIcons, createCrackCanvases, createWaterCanvas, createHudIcons, paintSeason, ATLAS_COLS } from './textures.js';
 import { World, CHUNK, WORLD_SIZE, chunkKey, DEEP_KEY, skyBrightness, lightBrightness, inHush, HUSH_X } from './world.js';
 import { HUSH_LANDING, HUSH_MIST } from './terrain.js';
-import { buildBuilding, houseStyle, tavernSignAt } from './buildings.js';
+import { buildBuilding, houseStyle, tavernSignAt, shingleFor } from './buildings.js';
 import { growthPlots, K_NONE, K_EDGE } from './villages.js';
 import { localIndex, CHUNK_VOLUME, OLD_CHUNK_VOLUME, H, SEA_LEVEL, SNOW_LINE, WORLD_CHUNKS } from './terrain.js';
 import { ChunkStore, toBlocks } from './store.js';
@@ -95,6 +95,10 @@ import { Bees } from './bees.js';
 import { Paintings, paintingCells } from './paintings.js';
 import { Logic } from './logic.js';
 import { BOOK_QUILL, WRITTEN_BOOK, BLANK_ROLL, MUSIC_ROLL, INK, NOTE_BLOCK, NOTE_PITCHES, isNoteBlock, LECTERN, isLectern, PRINTING_PRESS, MUSIC_BOX, isMusicBox, INSTRUMENT_OF, TERRACOTTA as E2_TERRACOTTA } from './blocks.js';
+import { BLUEPRINT, BLUEPRINT_BOOK, BUILDERS_SATCHEL, MISSING_BLOCK } from './blocks.js';
+import { PAINT_ROLLER, ROLLER_COATS, ROLLER_MAX, STAINED_PANE, GLAZED_TILE, POLYMER_BLOCK, PAINTED_DOOR } from './blocks.js';
+import { BP_MAX, MAX_CODE, capture as captureBp, encode as encodeBp, decode as decodeBp, transform as transformBp, solidCount as solidCountBp, toCode, fromCode, fileBytes, forgetTurns } from './blueprints.js';
+import { CellCloud } from './ghosts.js';
 import { cleanDoc, hashDoc, docProp, cleanDraft, LORE_DOCS, INSTRUMENT_NAMES, MAX_PAGES, PAGE_CHARS, MAX_NOTES, MAX_TIME, NOTE_SPAN, DOC_RE } from './writing.js';
 import { Tunes, RollPlayer } from './tunes.js';
 import { BANNER, BANNER_STAND, BANNER_WALL, FLAG, FLAGPOLE, LOOM, isBannerBlock } from './blocks.js';
@@ -851,6 +855,7 @@ async function startWorld(save, opts = {}) {
   for (const [k, f] of fuses) removeFuse(k, f);
   signs.load(save?.signs);
   frames.load(save?.frames);
+  forgetTurns(); bpDecoded.clear(); bpPlacesOf = null; closeBpBook(); closeBpName(false); loadGhosts(save?.ghosts); // (F3)
   loose.load(save?.loose);
   pressedButtons.clear(); pressedPlates.clear(); detected.clear();
   logic.load(save?.logic);
@@ -939,7 +944,7 @@ async function startWorld(save, opts = {}) {
         ? { tavern: { b: { kind: 'tavern', x: g.tavern.b.x, y: g.tavern.b.y, z: g.tavern.b.z, face: g.tavern.b.face.map(Number) }, name: String(g.tavern.name ?? 'The Tavern').slice(0, 40) } } : {}),
       ...(Number.isInteger(g.rumourDay) && Number.isInteger(g.rumourN) ? { rumourDay: g.rumourDay, rumourN: g.rumourN } : {}),
       ...(g.site?.b && [g.site.b.x, g.site.b.y, g.site.b.z].every(Number.isFinite) && Array.isArray(g.site.b.face) && Number.isInteger(g.site.i)
-        ? { site: { b: { kind: 'house', x: g.site.b.x, y: g.site.b.y, z: g.site.b.z, face: g.site.b.face.map(Number), style: String(g.site.b.style), size: String(g.site.b.size),
+        ? { site: { b: { kind: 'house', x: g.site.b.x, y: g.site.b.y, z: g.site.b.z, face: g.site.b.face.map(Number), style: String(g.site.b.style), size: String(g.site.b.size), ...(Number.isInteger(g.site.b.shingle) ? { shingle: g.site.b.shingle } : {}),
           ...(g.site.b.road && [g.site.b.road.x, g.site.b.road.z, g.site.b.road.len, g.site.b.road.y, g.site.b.road.id].every(Number.isFinite) && Array.isArray(g.site.b.road.dir)
             ? { road: { x: g.site.b.road.x, z: g.site.b.road.z, dir: g.site.b.road.dir.map(Number), len: g.site.b.road.len, y: g.site.b.road.y, id: g.site.b.road.id } } : {}) }, i: g.site.i,
           scaf: (Array.isArray(g.site.scaf) ? g.site.scaf : []).filter((c) => Array.isArray(c) && c.length === 3 && c.every(Number.isFinite)) } } : {}) }]));
@@ -1113,7 +1118,7 @@ function saveGame() {
     ...(lanternDay >= 0 ? { lanternDay } : {}), // (R4)
     lamps: [...lamps],
     stations: stations.serialize(),
-    signs: signs.serialize(),
+    signs: signs.serialize(), ghosts: saveGhosts(),
     frames: frames.serialize(), docs: saveDocs(),
     machines: machines.serialize(),
     logistics: logistics.serialize(), ordererLink,
@@ -1189,6 +1194,10 @@ function slotHTML(s) {
   if (s.wear > 0 && (maxWear(s.id) || chargeCap(s.id))) {
     const left = Math.max(0, 1 - s.wear / (maxWear(s.id) || chargeCap(s.id))); // (or, for battery-powered things, the charge left)
     bar = `<span class="wear"><i style="--w:${Math.round(left * 100)}%;--wc:hsl(${Math.round(settings.cbUi ? 30 + left * 180 : left * 120)},70%,${settings.cbUi ? Math.round(62 - left * 22) : 45}%)"></i></span>`;
+  } else if (s.paint > 0) {
+    // (F4) a paint roller's load: its colour, and how many coats are left
+    const { c, coats } = rollerLoad(s);
+    bar = `<span class="wear" title="${COLORS[c].name}: ${coats} coats"><i style="--w:${Math.round(Math.min(1, coats / ROLLER_MAX) * 100)}%;--wc:rgb(${COLORS[c].rgb.join(',')})"></i></span>`;
   }
   return `<img src="${s.pat ? bannerIcon(s.pat) : icons[s.id]}" alt=""${s.ench?.length ? ' class="enchanted"' : ''}><span class="count">${s.count > 1 ? s.count : ''}</span>${bar}${s.loaded ? '<span class="loaded" title="Loaded">➶</span>' : ''}`;
 }
@@ -1739,7 +1748,7 @@ function onInvSlot(i) {
     }
     picked = -1;
   } else {
-    inventory.moveSlot(picked, i);
+    if (!loadRoller(picked, i)) inventory.moveSlot(picked, i);
     picked = -1;
   }
   renderInventory();
@@ -3308,7 +3317,7 @@ function fertilise(x, y, z) {
     if (!world.growPumpkin(x, y, z)) { toast('A pumpkin vine needs open grass or dirt beside it, and no pumpkin there already', 2000); return false; }
     sound.place('grass'); return true;
   }
-  if (!grows || grows === 'fill' || grows === 'honey') { toast('Fertiliser helps crops and saplings grow', 1500); return false; }
+  if (!grows || grows === 'fill' || grows === 'honey' || grows === 'patina') { toast('Fertiliser helps crops and saplings grow', 1500); return false; }
   if (grows === 'tree') world.growTree(x, y, z);
   else if (grows === 'up') {
     let top = y;
@@ -4897,7 +4906,12 @@ function place() {
   const why = before?.id === FOUNDING_STONE && at ? cantFound(at.x, at.z) : null;
   const refused = mpRefused, held0 = before ? inventory.count(before.id) : 0;
   if (modUse(before)) return; // (E8: a mod's item, or a mod's block tapped)
-  placeInner();
+  placeRec = ghosts.size ? [] : null;
+  try { placeInner(); } finally {
+    const rec = placeRec;
+    placeRec = null;
+    if (rec) for (const [x, y, z] of rec) snapToGhost(x, y, z); // (F3)
+  }
   if (at && world.get(at.x, at.y, at.z) !== was && world.get(at.x, at.y, at.z) !== AIR) modEmit('blockPlaced', { x: at.x, y: at.y, z: at.z, id: world.get(at.x, at.y, at.z) });
   if (mpRefused > refused) { // (E1: set down in a protected area: it stays in your hand)
     const lost = before ? held0 - inventory.count(before.id) : 0;
@@ -4963,6 +4977,9 @@ function placeInner() {
     return;
   }
   if (held?.id === COPY_WAND) { useWand(); return; }
+  if (held?.id === BLUEPRINT) { useBlueprint(held); return; } // (F3)
+  if (held?.id === PAINT_ROLLER) { useRoller(held, target); return; } // (F4)
+  if (held?.id === BLUEPRINT_BOOK) { openBpBook(held); return; }
   if (held?.id === DRIVE_BELT) { useDriveBelt(); return; }
   if (held && isBackpack(held.id)) { openBackpack(held); return; }
   // (E2) writing and music
@@ -5260,6 +5277,32 @@ function placeInner() {
     if (there !== AIR || target.ny !== 1 || (target.id !== GRASS && target.id !== DIRT)) { toast('Plant berry bushes on top of grass or dirt'); return; }
   } else if (isFlower(id)) {
     if (there !== AIR || target.ny !== 1 || (target.id !== GRASS && target.id !== DIRT)) { toast('Plant flowers on top of grass or dirt'); return; }
+  } else if (isVSlab(id)) {
+    // (F4) a vertical slab stands against one side of the space: against the block you tap the side of,
+    // or on the far side when you tap a top or bottom; a second one into the open half makes the full block
+    const mat = BLOCKS[id].vslab.mat;
+    const tv = BLOCKS[target.id].vslab;
+    const dirOf = (dx, dz) => FACING_DIRS.findIndex(([a, b]) => a === dx && b === dz);
+    if (tv && tv.mat === mat && target.ny === 0) {
+      const [fx, fz] = FACING_DIRS[BLOCKS[target.id].facing];
+      if (target.nx === -fx && target.nz === -fz) {
+        if (player.overlapsBlock(target.x, target.y, target.z)) return;
+        world.setBlock(target.x, target.y, target.z, SHAPE_MATS[mat].full);
+        sound.place(BLOCKS[id].sound);
+        inventory.consumeHeld();
+        return;
+      }
+    }
+    if (there !== AIR && !isWaterId(there)) return;
+    let f;
+    if (target.ny === 0) f = dirOf(-target.nx, -target.nz);
+    else {
+      const ld = player.lookDir();
+      f = Math.abs(ld.x) > Math.abs(ld.z) ? dirOf(Math.sign(ld.x), 0) : dirOf(0, Math.sign(ld.z) || 1);
+    }
+    if (f < 0) f = 0;
+    if (player.overlapsBlock(x, y, z)) return;
+    id = vslabId(mat, f);
   } else if (isSlab(id)) {
     // a slab onto a slab of the same kind makes the full block; otherwise it goes in the top or bottom
     // half of the space, by where on the block you tap
@@ -5538,7 +5581,7 @@ function removeFuse(k, f) {
   fuses.delete(k);
 }
 const blastable = (def) => def && !def.blastproof && !def.liquid && !def.station && !def.kinetic && def.hardness !== Infinity &&
-  (def.shape === 'cube' || def.shape === 'cross' || def.shape === 'torch' || def.climb || def.sign || def.slab || def.stair || def.shape === 'fence' || def.shape === 'pane' || def.shape === 'wall');
+  (def.shape === 'cube' || def.shape === 'cross' || def.shape === 'torch' || def.climb || def.sign || def.slab || def.stair || def.vslab || def.shape === 'fence' || def.shape === 'pane' || def.shape === 'wall');
 // (v32: a demolition charge, linked to a detonator, blows a bigger hole)
 const chargeRadius = (id) => (id === BLAST_CHARGE ? BLAST_RADIUS : id === DEMO_CHARGE || id === DEMO_CHARGE + 1 ? DEMO_RADIUS : 0);
 // gather: a charge's blast throws you what it breaks (a meltdown or a meteorite just destroys)
@@ -5723,6 +5766,7 @@ function updateBreaking(dt) {
     return;
   }
   if (controls.breaking && inventory.heldId() === COPY_WAND) { resetWand(); crack.visible = false; return; } // holding the wand still clears it
+  if (controls.breaking && inventory.heldId() === BLUEPRINT) { crack.visible = false; return; } // (F3: it clears a ghost instead: see tickGhosts)
   if (!controls.breaking) breakState.pause = 0; // (let go and press again to start at once)
   // survival: a short pause after a block breaks before the next starts, so holding on doesn't dig the one behind it by accident
   if (breakState.pause > 0) { breakState.pause -= dt; crack.visible = false; return; }
@@ -6141,7 +6185,7 @@ function tickMobsNet() {
 
 // v39: what's in chests and machines, the writing on signs and what's in item frames is shared. Every half
 // second each game looks for any that changed since it last sent or heard of them, and sends those.
-const kvKnown = { st: new Map(), sign: new Map(), frame: new Map() };
+const kvKnown = { st: new Map(), sign: new Map(), frame: new Map(), ghost: new Map() };
 const KV = {
   st: {
     entries: () => stations.map,
@@ -6155,6 +6199,17 @@ const KV = {
       signs.set(x, y, z, String(v[0] ?? ''));
       if (Number.isInteger(v[1])) signs.colors.set(k, v[1]); else signs.colors.delete(k);
       return [signs.texts.get(k), signs.colors.get(k) ?? null];
+    },
+  },
+  // (F3) blueprint ghosts, by their lowest corner: { c: the build, as a code, n: its name }
+  ghost: {
+    entries: () => new Map([...ghosts].map(([k, g]) => [k, (g.kv ??= { c: g.code, n: g.name })])),
+    apply: (k, v) => {
+      if (!v) { clearGhost(k, true); return undefined; }
+      const g = ghostFrom(k, v);
+      if (!g) return undefined;
+      ghosts.set(k, g); ghostsDirty = true;
+      return (g.kv = { c: g.code, n: g.name });
     },
   },
   frame: {
@@ -6787,6 +6842,7 @@ controls = null;
     throwItem: (all) => !photoMode && throwHeld(all),
     quickHold: () => inventory.heldId() === BOW || inventory.heldId() === CROSSBOW || isSpear(inventory.heldId()),
     dodge: () => dodge(),
+    turnBlueprint: () => turnBlueprint(), flipBlueprint: () => flipBlueprint(), // (F3)
     onToggle: () => renderToggles(),
     isPaused: () => paused,
     toggleMenu: () => { if ($('menu').classList.contains('hidden')) { if (!paused) $('btn-menu').click(); } else $('btn-close-menu').click(); },
@@ -6796,6 +6852,8 @@ controls = null;
       else if (shown('station')) closeStation();
       else if (shown('book')) closeBook();
       else if (shown('loom')) closeLoom();
+      else if (shown('bp-book')) closeBpBook();
+      else if (shown('bp-name')) closeBpName(false);
       else if (shown('gates')) closeGatePanel();
       else if (shown('wolf')) closeWolfPanel();
       else if (shown('mods')) closeModsPanel();
@@ -6887,10 +6945,10 @@ function renderPalette() {
 // The copy wand: tap one corner, then the opposite one, to copy everything between them; then every tap
 // pastes a copy against the face you tapped. Holding it still clears it.
 const WAND_MAX = 32768;
-const wand = { a: null, clip: null };
+const wand = { a: null, clip: null, sel: null };
 function resetWand() {
   if (!wand.a && !wand.clip) return;
-  wand.a = null; wand.clip = null;
+  wand.a = null; wand.clip = null; wand.sel = null;
   toast('Copy wand cleared: tap a corner to start a new copy', 2000);
 }
 function useWand() {
@@ -6905,6 +6963,7 @@ function useWand() {
   const data = new Uint16Array(w * h * d);
   for (let j = 0; j < h; j++) for (let k = 0; k < d; k++) for (let i = 0; i < w; i++) data[i + w * (k + d * j)] = world.get(x0 + i, y0 + j, z0 + k);
   wand.clip = { w, h, d, data };
+  wand.sel = { x0, y0, z0, w, h, d }; // (F3: a blank blueprint saves what's here)
   wand.a = null;
   sound.click();
   toast(`Copied ${w} × ${h} × ${d}. Tap where you want it; hold the wand still to clear it.`, 3500);
@@ -6928,6 +6987,547 @@ function pasteClip(t) {
   }
   sound.place('stone');
   toast(`Pasted ${n} block${n === 1 ? '' : 's'}`, 1500);
+}
+
+// ---------- (F3) blueprints ----------
+// A blank blueprint saves a build: what the copy wand last copied, or the box between two corners tapped with the
+// blueprint itself. The build goes into a doc (as a book's pages do), and the blueprint carries its hash. Held,
+// a saved blueprint shows a ghost of the build where you aim; X turns it and H flips it. A tap sets it down: in
+// creative, built at once (and undone with undo); otherwise as a ghost to fill in, block by block, by hand or with
+// a builder's satchel. Ghosts are kept by their lowest corner, saved with the world and shared when playing together.
+const BP_BOOK_SIZE = 54, MAX_GHOSTS = 24, SATCHEL_REACH = 8;
+const ghosts = new Map(); // "x,y,z" -> { x, y, z, name, code, bp, left, missing: Map(item -> n) }
+const ghostView = new CellCloud(scene, 0x66aaff, 0.22), bpPreview = new CellCloud(scene, 0xffffff, 0.18);
+const bpHeld = { h: null, r: 0, flip: false, at: '' }; // the saved blueprint in hand, how it's turned, and where it's shown
+const bpDecoded = new Map(); // doc hash -> { name, bp, mods } (or { error })
+let bpSel = null, bpNaming = null, bookOpen = null, ghostTimer = 0, satchelTimer = 0, ghostsDirty = true, bpClearLatch = false;
+let bpPlacesOf = null;
+const bpRoot = (id) => { let r = id, n = 0; while (BLOCKS[r]?.variantOf && n++ < 8) r = BLOCKS[r].variantOf; return r; };
+// The item a ghost's block takes: 0 for the top of a door or the head of a bed (they come with the other half), or
+// where there's none to be had (a placeholder, water).
+function bpItemFor(id) {
+  const b = BLOCKS[id];
+  if (!id || !b || b.liquid || b.placeholder || id === MISSING_BLOCK || b.upper || (bpRoot(id) === BED && !b.foot)) return 0;
+  if (isBannerBlock(id)) return BANNER;
+  if (!bpPlacesOf) { bpPlacesOf = new Map(); for (const [k, it] of Object.entries(ITEMS)) if (it?.places && !bpPlacesOf.has(it.places)) bpPlacesOf.set(it.places, +k); }
+  const r = bpRoot(id);
+  return bpPlacesOf.get(r) ?? r;
+}
+// Whether a ghost's cell needs building, and whether it's built: the same block or another state of it (an open door).
+const bpNeeds = (id) => id && !BLOCKS[id]?.liquid && (bpItemFor(id) || BLOCKS[id]?.upper || (bpRoot(id) === BED && BLOCKS[id] && !BLOCKS[id].foot));
+const bpBuilt = (have, want) => have === want || (have && bpRoot(have) === bpRoot(want));
+function bpRead(h) {
+  if (bpDecoded.has(h)) return bpDecoded.get(h);
+  const d = docGet(h);
+  if (!d || d.k !== 'p') return null;
+  let v;
+  try { v = decodeBp(fromCode(d.c), modBlockId, MISSING_BLOCK); } catch (err) { v = { error: err.message }; }
+  bpDecoded.set(h, v);
+  return v;
+}
+const isBlankBp = (s) => s?.id === BLUEPRINT && !s.doc;
+// The extras kept with a build: the writing on signs and the designs on banners (not what's in chests).
+function bpExtra(x, y, z, id) {
+  if (isSign(id)) { const s = signs.get(x, y, z); return s ? { s, c: signs.colors.get(`${x},${y},${z}`) ?? null } : null; }
+  if (isBannerBlock(id)) { const v = frames.get(x, y, z); return typeof v === 'string' && v[0] === 'B' ? { b: v.slice(1) } : null; }
+  return null;
+}
+function bpPutExtra(x, y, z, e) {
+  if (!e) return;
+  const id = world.get(x, y, z);
+  if (e.s !== undefined && isSign(id)) {
+    signs.set(x, y, z, e.s);
+    if (Number.isInteger(e.c)) signs.setColor(x, y, z, e.c);
+    if (signAt && signAt.x === x && signAt.y === y && signAt.z === z) $('sign-text').value = signs.get(x, y, z);
+  } else if (e.b !== undefined && isBannerBlock(id) && cleanPat(e.b)) frames.set(x, y, z, 'B' + cleanPat(e.b));
+}
+
+// Saving one: a blank blueprint in hand, on what the wand copied or on two corners tapped with it.
+function useBlueprint(held) {
+  if (held.doc) { setBlueprint(); return; }
+  if (wand.sel) { askBpName(wand.sel); return; }
+  if (!target) { toast('Tap a corner of the build to save with the blank blueprint', 2200); return; }
+  const { x, y, z } = target;
+  if (!bpSel) { bpSel = [x, y, z]; sound.click(); toast('First corner set: now tap the opposite corner of the build', 2200); return; }
+  const [ax, ay, az] = bpSel;
+  bpSel = null;
+  const sel = { x0: Math.min(ax, x), y0: Math.min(ay, y), z0: Math.min(az, z), w: Math.abs(ax - x) + 1, h: Math.abs(ay - y) + 1, d: Math.abs(az - z) + 1 };
+  askBpName(sel);
+}
+function askBpName(sel) {
+  if (sel.w > BP_MAX || sel.h > BP_MAX || sel.d > BP_MAX) { toast(`That's ${sel.w} × ${sel.h} × ${sel.d}: a blueprint holds at most ${BP_MAX} × ${BP_MAX} × ${BP_MAX}`, 3000); return; }
+  bpNaming = sel;
+  paused = true; controls.reset(); document.exitPointerLock?.();
+  $('bp-name-size').textContent = `${sel.w} × ${sel.h} × ${sel.d}`;
+  $('bp-name-text').value = '';
+  $('bp-name').classList.remove('hidden');
+  setTimeout(() => $('bp-name-text').focus(), 50);
+}
+function closeBpName(save) {
+  if (!bpNaming) return;
+  const sel = bpNaming;
+  bpNaming = null;
+  $('bp-name-text').blur();
+  $('bp-name').classList.add('hidden');
+  paused = false;
+  if (save) saveBlueprint(sel, $('bp-name-text').value);
+}
+// Save the build in the box: a blank blueprint in hand becomes the saved one. Returns the doc's hash.
+function saveBlueprint(sel, name) {
+  const held = inventory.held();
+  if (!isBlankBp(held)) { toast('Hold a blank blueprint to save a build', 2000); return null; }
+  // (a ruin's loot chest is kept as a plain chest: a blueprint can't make loot)
+  const bp = captureBp((x, y, z) => { const id = world.chunkAt(x, z, y) ? world.get(x, y, z) : 0; return id === LOOT_CHEST ? CHEST : id; }, bpExtra, sel.x0, sel.y0, sel.z0, sel.w, sel.h, sel.d);
+  if (!solidCountBp(bp)) { toast('There\'s nothing there to save', 1800); return null; }
+  name = String(name ?? '').trim().slice(0, 32) || 'Untitled build';
+  const code = toCode(encodeBp(bp, name, modBlockOf));
+  if (code.length > MAX_CODE) { toast('That build has too much detail for one blueprint: try a smaller part of it', 3000); return null; }
+  const h = docPut({ k: 'p', t: name, a: myName(), c: code });
+  if (!h) return null;
+  if (held.count > 1) { held.count--; inventory.addItem({ id: BLUEPRINT, count: 1, doc: h }); } else { held.doc = h; }
+  inventory.onChange();
+  sound.click();
+  toast(`Saved "${escapeHtml(name)}" (${sel.w} × ${sel.h} × ${sel.d}). Hold it to see where it goes: X turns it, H flips it`, 3500);
+  return h;
+}
+
+// Held: the ghost of the build where you aim, turned and flipped as you choose.
+function heldBp() {
+  const s = inventory.held();
+  if (s?.id !== BLUEPRINT || !s.doc) return null;
+  const v = bpRead(s.doc);
+  if (!v || v.error) return null;
+  if (bpHeld.h !== s.doc) { bpHeld.h = s.doc; bpHeld.r = 0; bpHeld.flip = false; bpHeld.at = ''; }
+  return v;
+}
+function turnedBp(v) {
+  const k = `${bpHeld.r},${bpHeld.flip}`;
+  if (v.turned?.k !== k) v.turned = { k, bp: transformBp(v.bp, bpHeld.r, bpHeld.flip) };
+  return v.turned.bp;
+}
+// Where a build goes when you tap with it: against the face you tap, starting at the block you aim at and
+// stretching away from you (centred across your view).
+function bpOrigin(bp, t) {
+  let ox = t.x + t.nx, oy = t.y + t.ny, oz = t.z + t.nz;
+  if (t.ny < 0) oy -= bp.h - 1;
+  if (t.nx < 0) ox -= bp.w - 1;
+  if (t.nz < 0) oz -= bp.d - 1;
+  if (t.ny !== 0) {
+    const look = player.lookDir();
+    if (Math.abs(look.x) > Math.abs(look.z)) { if (look.x < 0) ox -= bp.w - 1; oz -= Math.floor((bp.d - 1) / 2); }
+    else { if (look.z < 0) oz -= bp.d - 1; ox -= Math.floor((bp.w - 1) / 2); }
+  } else if (t.nx === 0) ox -= Math.floor((bp.w - 1) / 2);
+  else oz -= Math.floor((bp.d - 1) / 2);
+  return [ox, oy, oz];
+}
+function turnBlueprint() { if (paused || !heldBp()) return false; bpHeld.r = (bpHeld.r + 1) % 4; bpHeld.at = ''; sound.click(); return true; }
+function flipBlueprint() { if (paused || !heldBp()) return false; bpHeld.flip = !bpHeld.flip; bpHeld.at = ''; sound.click(); return true; }
+function updateBpPreview() {
+  const v = heldBp();
+  const show = v && target && !paused && !photoMode;
+  $('bp-bar').classList.toggle('hidden', !v || paused || photoMode);
+  if (!show) { if (bpHeld.at) { bpHeld.at = ''; bpPreview.clear(); } return; }
+  const bp = turnedBp(v), [ox, oy, oz] = bpOrigin(bp, target), at = `${ox},${oy},${oz},${bpHeld.r},${bpHeld.flip}`;
+  if (at === bpHeld.at) return;
+  bpHeld.at = at;
+  const cells = [];
+  for (let j = 0; j < bp.h; j++) for (let k = 0; k < bp.d; k++) for (let i = 0; i < bp.w; i++) if (bp.data[i + bp.w * (k + bp.d * j)]) cells.push(ox + i, oy + j, oz + k);
+  bpPreview.set(cells, [[ox, oy, oz, bp.w, bp.h, bp.d]]);
+}
+// Set it down: built at once in creative, a ghost otherwise.
+function setBlueprint() {
+  const v = heldBp(), s = inventory.held();
+  if (!v) { const r = s?.doc && bpRead(s.doc); toast(r?.error ? `That blueprint can't be read: ${escapeHtml(r.error)}` : 'This blueprint is still on its way from the server', 2500); return; }
+  if (!target) { toast('Aim where the build should go', 1500); return; }
+  if (v.mods?.length) toast(`Blocks from ${v.mods.map(escapeHtml).join(', ')} aren't here: they'll be placeholders`, 3000);
+  const bp = turnedBp(v), [ox, oy, oz] = bpOrigin(bp, target);
+  if (creative) { buildBp(bp, ox, oy, oz); return; }
+  addGhost(ox, oy, oz, bp, v.name);
+}
+function buildBp(bp, ox, oy, oz) {
+  let n = 0;
+  beginUndo(); net.capture++;
+  try {
+    for (let j = 0; j < bp.h; j++) {
+      const y = oy + j;
+      if (y < world.minY + 1 || y >= H) continue;
+      for (let k = 0; k < bp.d; k++) for (let i = 0; i < bp.w; i++) {
+        const x = ox + i, z = oz + k, c = i + bp.w * (k + bp.d * j), id = bp.data[c];
+        if (!world.chunkAt(x, z, y)) continue;
+        if (world.get(x, y, z) !== id) { world.setBlock(x, y, z, id); n++; }
+        bpPutExtra(x, y, z, bp.extras.get(c));
+      }
+    }
+  } finally { net.capture--; endUndo(); }
+  sound.place('stone');
+  toast(`Built ${n} block${n === 1 ? '' : 's'} (undo takes it back)`, 1800);
+  return n;
+}
+
+// ---------- ghosts ----------
+function ghostFrom(k, v) {
+  if (!v || typeof v.c !== 'string' || v.c.length > MAX_CODE) return null;
+  const [x, y, z] = k.split(',').map(Number);
+  if (![x, y, z].every(Number.isInteger)) return null;
+  try {
+    const { bp } = decodeBp(fromCode(v.c), modBlockId, MISSING_BLOCK);
+    return { x, y, z, name: String(v.n ?? '').slice(0, 32), code: v.c, bp, left: -1, missing: new Map() };
+  } catch { return null; }
+}
+function addGhost(ox, oy, oz, bp, name) {
+  if (ghosts.size >= MAX_GHOSTS) { toast(`There are ${MAX_GHOSTS} blueprint ghosts already: finish or clear one first`, 2500); return null; }
+  const code = toCode(encodeBp(bp, name, modBlockOf));
+  const k = `${ox},${oy},${oz}`;
+  const g = ghostFrom(k, { c: code, n: name });
+  if (!g) return null;
+  ghosts.set(k, g); ghostsDirty = true;
+  checkGhost(g);
+  sound.click();
+  toast(g.left ? `Ghost set down: ${g.left} block${g.left === 1 ? '' : 's'} to build. Place matching blocks in it, or carry a builder's satchel` : 'That\'s built already', 3000);
+  if (!g.left) ghosts.delete(k);
+  return g;
+}
+function clearGhost(k, quiet) {
+  if (!ghosts.delete(k)) return;
+  ghostsDirty = true;
+  if (!quiet) { sound.click(); toast('Blueprint ghost cleared', 1500); }
+}
+// The ghost nearest you, and how far you are from its box.
+function nearestGhost() {
+  let best = null, bd = Infinity;
+  const p = player.pos;
+  for (const [k, g] of ghosts) {
+    const dx = Math.max(g.x - p.x, 0, p.x - (g.x + g.bp.w)), dy = Math.max(g.y - p.y, 0, p.y - (g.y + g.bp.h)), dz = Math.max(g.z - p.z, 0, p.z - (g.z + g.bp.d));
+    const d = Math.hypot(dx, dy, dz);
+    if (d < bd) { bd = d; best = [k, g]; }
+  }
+  return best ? { k: best[0], g: best[1], d: bd } : null;
+}
+// Count what's left of a ghost (where its land is loaded): left < 0 means it isn't loaded yet.
+function checkGhost(g) {
+  const { bp } = g;
+  let left = 0, loaded = false;
+  g.missing.clear();
+  for (let j = 0; j < bp.h; j++) {
+    const y = g.y + j;
+    for (let k = 0; k < bp.d; k++) for (let i = 0; i < bp.w; i++) {
+      const id = bp.data[i + bp.w * (k + bp.d * j)];
+      if (!bpNeeds(id)) continue;
+      const x = g.x + i, z = g.z + k;
+      if (!world.chunkAt(x, z, y)) continue;
+      loaded = true;
+      if (bpBuilt(world.get(x, y, z), id)) continue;
+      left++;
+      const it = bpItemFor(id);
+      if (it) g.missing.set(it, (g.missing.get(it) ?? 0) + 1);
+    }
+  }
+  g.left = loaded ? left : -1;
+  return g.left;
+}
+// A block you set down in a ghost takes the ghost's own facing and shape (and a sign there gets its writing).
+function snapToGhost(x, y, z) {
+  const have = world.get(x, y, z);
+  if (!have) return;
+  for (const g of ghosts.values()) {
+    const i = x - g.x, j = y - g.y, k = z - g.z;
+    if (i < 0 || j < 0 || k < 0 || i >= g.bp.w || j >= g.bp.h || k >= g.bp.d) continue;
+    const c = i + g.bp.w * (k + g.bp.d * j), want = g.bp.data[c];
+    if (!want || !bpBuilt(have, want)) continue;
+    if (have !== want) world.setBlock(x, y, z, want);
+    bpPutExtra(x, y, z, g.bp.extras.get(c));
+    ghostsDirty = true;
+    return;
+  }
+}
+// The satchel: a block a quarter second from what you carry, into the nearest ghost within reach, from the bottom up.
+function tickSatchel() {
+  if (creative || dead || !inventory.count(BUILDERS_SATCHEL)) return;
+  const n = nearestGhost();
+  if (!n || n.d > SATCHEL_REACH) return;
+  const { g } = n, { bp } = g;
+  for (let j = 0; j < bp.h; j++) {
+    const y = g.y + j;
+    if (y < world.minY + 1 || y >= H) continue;
+    for (let k = 0; k < bp.d; k++) for (let i = 0; i < bp.w; i++) {
+      const c = i + bp.w * (k + bp.d * j), id = bp.data[c];
+      if (!bpNeeds(id)) continue;
+      const x = g.x + i, z = g.z + k;
+      if (!world.chunkAt(x, z, y)) continue;
+      const there = world.get(x, y, z);
+      if (bpBuilt(there, id) || (there !== AIR && !isWaterId(there))) continue;
+      if (BLOCKS[id].solid && player.overlapsBlock(x, y, z)) continue;
+      const it = bpItemFor(id);
+      if (it && !inventory.count(it)) continue;
+      if (!it && !bpPartnerBuilt(g, i, j, k, id)) continue; // (the top of a door goes on once its bottom is there)
+      if (it) inventory.remove(it, 1);
+      net.capture++;
+      try { world.setBlock(x, y, z, id); } finally { net.capture--; }
+      if (world.get(x, y, z) !== id) { if (it) inventory.add(it, 1); continue; } // (not allowed there)
+      bpPutExtra(x, y, z, bp.extras.get(c));
+      sound.place(BLOCKS[id].sound ?? 'stone');
+      ghostsDirty = true;
+      return;
+    }
+  }
+}
+function bpPartnerBuilt(g, i, j, k, id) {
+  const b = BLOCKS[id], at = (a, bb, c) => (a >= 0 && bb >= 0 && c >= 0 && a < g.bp.w && bb < g.bp.h && c < g.bp.d ? g.bp.data[a + g.bp.w * (c + g.bp.d * bb)] : 0);
+  if (b.upper) { const below = at(i, j - 1, k); return below && bpBuilt(world.get(g.x + i, g.y + j - 1, g.z + k), below); }
+  if (bpRoot(id) === BED) { const [dx, dz] = FACING_DIRS[b.facing] ?? [0, 0], foot = at(i + dx, j, k + dz); return foot && bpBuilt(world.get(g.x + i + dx, g.y + j, g.z + k + dz), foot); }
+  return true;
+}
+// Set down by you: blocks you place that land in a ghost take its shape (see place()).
+let placeRec = null;
+{
+  const set = World.prototype.setBlock;
+  World.prototype.setBlock = function (x, y, z, id) {
+    set.call(this, x, y, z, id);
+    if (placeRec && this === world && id && placeRec.length < 64) placeRec.push([x, y, z]);
+  };
+}
+function tickGhosts(dt) {
+  if (!worldReady) return;
+  if ((satchelTimer -= dt) <= 0) { satchelTimer = 0.25; if (!paused) tickSatchel(); }
+  // holding break with a blueprint in hand clears the ghost you're nearest (within 4 blocks)
+  if (controls.breaking && inventory.heldId() === BLUEPRINT) {
+    if (!bpClearLatch) { bpClearLatch = true; const n = nearestGhost(); if (n && n.d <= 4) clearGhost(n.k); }
+  } else bpClearLatch = false;
+  if ((ghostTimer -= dt) > 0 && !ghostsDirty) return;
+  ghostTimer = 0.5;
+  ghostsDirty = false;
+  const cells = [], boxes = [], p = player.pos;
+  for (const [k, g] of ghosts) {
+    const was = g.left;
+    checkGhost(g);
+    if (g.left === 0) { ghosts.delete(k); if (was !== 0) { toast(`"${escapeHtml(g.name || 'Blueprint')}" is built!`, 2500); sound.levelUp?.(); } continue; }
+    if (Math.abs(g.x - p.x) > 160 || Math.abs(g.z - p.z) > 160) continue;
+    boxes.push([g.x, g.y, g.z, g.bp.w, g.bp.h, g.bp.d]);
+    const { bp } = g;
+    for (let j = 0; j < bp.h; j++) for (let kk = 0; kk < bp.d; kk++) for (let i = 0; i < bp.w; i++) {
+      const id = bp.data[i + bp.w * (kk + bp.d * j)];
+      if (!bpNeeds(id)) continue;
+      const x = g.x + i, y = g.y + j, z = g.z + kk;
+      if (world.chunkAt(x, z, y) && !bpBuilt(world.get(x, y, z), id) && cells.length < 3 * 65536) cells.push(x, y, z);
+    }
+  }
+  ghostView.set(cells, boxes);
+  renderMissing();
+}
+// Above the hotbar: what the nearest ghost still needs, and whether you have it.
+function renderMissing() {
+  const n = nearestGhost(), el = $('bp-missing');
+  if (!n || n.d > 24 || n.g.left <= 0 || photoMode) { el.classList.add('hidden'); return; }
+  const items = [...n.g.missing].sort((a, b) => b[1] - a[1]).slice(0, 8);
+  el.classList.remove('hidden');
+  $('bp-missing-head').textContent = `${n.g.name || 'Blueprint'}: ${n.g.left} to build`;
+  $('bp-missing-list').innerHTML = items.map(([id, c]) => {
+    const have = inventory.count(id);
+    return `<span class="bp-need${have >= c ? ' ok' : ''}" title="${escapeHtml(itemName(id))}: ${have} of ${c}"><img src="${icons[id] ?? ''}" alt=""><b>${c}</b></span>`;
+  }).join('');
+}
+function loadGhosts(list) {
+  ghosts.clear(); ghostsDirty = true; bpSel = null; bpHeld.at = ''; bpPreview.clear();
+  for (const e of Array.isArray(list) ? list.slice(0, MAX_GHOSTS) : []) {
+    if (!Array.isArray(e) || typeof e[0] !== 'string') continue;
+    const g = ghostFrom(e[0], e[1]);
+    if (g) ghosts.set(e[0], g);
+  }
+}
+const saveGhosts = () => [...ghosts].map(([k, g]) => [k, { c: g.code, n: g.name }]);
+
+// ---------- the blueprint book ----------
+// Keeps blueprints (their hashes, in packs like a backpack's contents), and exports and imports them.
+function bookList(s) {
+  if (!(s.pack > 0) || !Array.isArray(packs.get(s.pack)?.bps)) { s.pack = newPack({ bps: [] }); inventory.onChange(); }
+  return packs.get(s.pack).bps;
+}
+function openBpBook(s) {
+  bookOpen = s;
+  bookList(s);
+  paused = true; controls.reset(); document.exitPointerLock?.();
+  $('bp-code').value = '';
+  $('bp-book').classList.remove('hidden');
+  renderBpBook();
+}
+function closeBpBook() {
+  if (!bookOpen) return;
+  bookOpen = null;
+  $('bp-book').classList.add('hidden');
+  $('bp-code').blur();
+  paused = false;
+}
+function renderBpBook() {
+  if (!bookOpen) return;
+  const list = bookList(bookOpen);
+  $('bp-book-count').textContent = `${list.length} of ${BP_BOOK_SIZE}`;
+  $('bp-book-list').innerHTML = list.length ? list.map((h, i) => {
+    const d = docGet(h), v = bpRead(h);
+    const size = v?.bp ? `${v.bp.w} × ${v.bp.h} × ${v.bp.d}` : v?.error ? 'can\'t be read' : '…';
+    return `<li><span class="bp-title"><b>${escapeHtml(d?.t || 'Untitled')}</b> <small>${size}${d?.a ? ` · ${escapeHtml(d.a)}` : ''}</small></span>` +
+      `<span class="bp-acts"><button class="btn small" data-bp="take" data-i="${i}">Take</button><button class="btn small" data-bp="file" data-i="${i}">File</button>` +
+      `<button class="btn small" data-bp="code" data-i="${i}">Code</button><button class="btn small" data-bp="drop" data-i="${i}" aria-label="Remove">✕</button></span></li>`;
+  }).join('') : '<li class="hint">No blueprints yet. Put in the ones you carry, or import one.</li>';
+}
+// Put every saved blueprint you carry into the book.
+function bookPutAll() {
+  const list = bookList(bookOpen);
+  let n = 0;
+  inventory.slots.forEach((s, i) => {
+    if (s?.id !== BLUEPRINT || !s.doc || list.length >= BP_BOOK_SIZE) return;
+    list.push(s.doc); n++;
+    if (s.count > 1) s.count--; else inventory.slots[i] = null;
+  });
+  inventory.onChange();
+  toast(n ? `Put ${n} blueprint${n === 1 ? '' : 's'} in the book` : 'You aren\'t carrying any saved blueprints', 1800);
+  renderBpBook();
+}
+function bookTake(i) {
+  const list = bookList(bookOpen), h = list[i];
+  if (!h) return;
+  if (!inventory.slots.some((x) => !x)) { toast('Your inventory is full', 1500); return; }
+  list.splice(i, 1);
+  inventory.addItem({ id: BLUEPRINT, count: 1, doc: h });
+  renderBpBook();
+}
+function bookCode(i) {
+  const d = docGet(bookList(bookOpen)[i]);
+  if (!d?.c) return null;
+  $('bp-code').value = d.c;
+  $('bp-code').select();
+  navigator.clipboard?.writeText(d.c).then(() => toast('Blueprint code copied: paste it anywhere to share it', 2200), () => toast('Copy the code from the box below', 2000));
+  return d.c;
+}
+function bookFile(i) {
+  const d = docGet(bookList(bookOpen)[i]);
+  if (!d?.c) return;
+  const blob = new Blob([fromCode(d.c)], { type: 'application/octet-stream' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `${(d.t || 'blueprint').replace(/[^\w -]+/g, '').trim() || 'blueprint'}.mcbp`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+// Import from a file's bytes or a code: in survival it goes onto a blank blueprint you carry. Returns the hash.
+function bookImport(bytes) {
+  const list = bookList(bookOpen);
+  if (list.length >= BP_BOOK_SIZE) { toast('The book is full', 1500); return null; }
+  let v;
+  try { v = decodeBp(bytes, modBlockId, MISSING_BLOCK); } catch (err) { toast(`That didn't work: ${escapeHtml(err.message)}`, 2500); return null; }
+  if (!creative && !inventory.slots.some(isBlankBp)) { toast('Importing a blueprint takes a blank blueprint', 2200); return null; }
+  const code = toCode(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes));
+  if (code.length > MAX_CODE) { toast('That blueprint is too big', 2000); return null; }
+  const h = docPut({ k: 'p', t: v.name || 'Imported build', a: myName(), c: code });
+  if (!h) return null;
+  if (!creative) { const i = inventory.slots.findIndex(isBlankBp); if (--inventory.slots[i].count <= 0) inventory.slots[i] = null; inventory.onChange(); }
+  list.push(h);
+  renderBpBook();
+  toast(`Imported "${escapeHtml(v.name || 'Imported build')}" (${v.bp.w} × ${v.bp.h} × ${v.bp.d})${v.mods.length ? `. Missing mods: ${v.mods.map(escapeHtml).join(', ')}` : ''}`, 3000);
+  return h;
+}
+$('bp-book-list').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-bp]');
+  if (!b || !bookOpen) return;
+  const i = +b.dataset.i;
+  if (b.dataset.bp === 'take') bookTake(i);
+  else if (b.dataset.bp === 'file') bookFile(i);
+  else if (b.dataset.bp === 'code') bookCode(i);
+  else if (b.dataset.bp === 'drop') { bookList(bookOpen).splice(i, 1); renderBpBook(); }
+});
+$('btn-bp-putall').addEventListener('click', bookPutAll);
+$('btn-bp-paste').addEventListener('click', () => { try { bookImport(fromCode($('bp-code').value)); } catch (err) { toast(`That didn't work: ${escapeHtml(err.message)}`, 2500); } });
+$('btn-bp-file').addEventListener('click', () => $('bp-file').click());
+$('bp-file').addEventListener('change', async (e) => {
+  const f = e.target.files?.[0];
+  e.target.value = '';
+  if (!f || f.size > 200000) return;
+  try { bookImport(fileBytes(new Uint8Array(await f.arrayBuffer()))); } catch (err) { toast(`That didn't work: ${escapeHtml(err.message)}`, 2500); }
+});
+$('btn-close-bp-book').addEventListener('click', closeBpBook);
+$('bp-book').addEventListener('click', (e) => { if (e.target.id === 'bp-book') closeBpBook(); });
+$('bp-code').addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') closeBpBook(); });
+$('btn-bp-name-save').addEventListener('click', () => closeBpName(true));
+$('btn-bp-name-cancel').addEventListener('click', () => closeBpName(false));
+$('bp-name-text').addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') closeBpName(true); else if (e.key === 'Escape') closeBpName(false); });
+$('btn-bp-turn').addEventListener('click', () => turnBlueprint());
+$('btn-bp-flip').addEventListener('click', () => flipBlueprint());
+$('btn-bp-clear').addEventListener('click', () => { const n = nearestGhost(); if (n) clearGhost(n.k); });
+
+// (F4) A house a village builds now roofs with shingles (houses from when the world was made keep theirs).
+function withShingles(b) { const m = shingleFor(b.style, Math.random()); if (m !== undefined) b.shingle = m; return b; }
+
+// ---------- (F4) the paint roller ----------
+// It holds one dye at a time (stack field paint = colour * 1000 + coats) and repaints a placed coloured
+// block in that colour without breaking it: one coat a block. A sneak-tap does a 3 x 3 patch facing you.
+const rollerLoad = (s) => ({ c: Math.floor((s?.paint ?? 0) / 1000), coats: (s?.paint ?? 0) % 1000 });
+// What a block becomes painted colour c (or 0 if it isn't a paintable coloured block).
+function paintedId(id, c) {
+  const d = BLOCKS[id];
+  if (!d) return 0;
+  if (id === WOOL || (id > DYED_WOOL && id <= DYED_WOOL + 9)) return dyedWool(c);
+  if (id === CARPET || (id > DYED_CARPET && id <= DYED_CARPET + 9)) return dyedCarpet(c);
+  if (id >= STAINED_GLASS && id < STAINED_GLASS + 10) return STAINED_GLASS + c;
+  if (id >= PAINTED_PLANKS && id < PAINTED_PLANKS + 10) return PAINTED_PLANKS + c;
+  if (id === GLASS_PANE || (id >= STAINED_PANE && id < STAINED_PANE + 10)) return STAINED_PANE + c;
+  if (id === E2_TERRACOTTA || (id >= TERRA_COL && id < TERRA_COL + 10)) return TERRA_COL + c;
+  if (id >= GLAZED_TILE && id < GLAZED_TILE + 10) return GLAZED_TILE + c;
+  if (id >= POLYMER_BLOCK && id < POLYMER_BLOCK + 10) return POLYMER_BLOCK + c;
+  if (d.doorBase === DOOR || (d.doorBase >= PAINTED_DOOR && d.doorBase < PAINTED_DOOR + 160)) return PAINTED_DOOR + c * 16 + (id - d.doorBase);
+  return 0;
+}
+// Paint one block; returns whether it took a coat.
+function paintBlock(x, y, z, c) {
+  const id = world.get(x, y, z);
+  if (isBannerBlock(id)) {
+    const v = frames.get(x, y, z);
+    if (typeof v !== 'string' || v[0] !== 'B') return false;
+    const { base, layers, name } = parsePat(v.slice(1));
+    if (base === c) return false;
+    frames.set(x, y, z, 'B' + makePat(c, layers, name));
+    return true;
+  }
+  const to = paintedId(id, c);
+  if (!to || to === id || !ownsSpot(x, z, y)) return false;
+  world.setBlock(x, y, z, to);
+  if (isDoor(id)) { // (both halves of a door)
+    const oy = BLOCKS[id].upper ? y - 1 : y + 1, other = world.get(x, oy, z);
+    if (isDoor(other) && BLOCKS[other].doorBase === BLOCKS[id].doorBase) world.setBlock(x, oy, z, paintedId(other, c));
+  }
+  return true;
+}
+function useRoller(held, target) {
+  const { c, coats } = rollerLoad(held);
+  if (!coats) { toast('Load the roller first: drop a dye on it in your inventory', 2500); return; }
+  if (!target) return;
+  const cells = [[target.x, target.y, target.z]];
+  if (controls.down) { // a 3 x 3 patch in the plane of the tapped face
+    cells.length = 0;
+    const [ax, ay, az] = target.ny ? [1, 0, 1] : target.nx ? [0, 1, 1] : [1, 1, 0];
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+      cells.push(ax && ay ? [target.x + a, target.y + b, target.z] : ax ? [target.x + a, target.y, target.z + b] : [target.x, target.y + a, target.z + b]);
+    }
+  }
+  let left = coats;
+  for (const [x, y, z] of cells) { if (left > 0 && paintBlock(x, y, z, c)) left--; }
+  if (left === coats) return;
+  if (left > 0) held.paint = c * 1000 + left; else delete held.paint;
+  sound.place('wool');
+  if (!left) toast('The roller is dry', 1500);
+  inventory.onChange();
+}
+// Drop a dye on the roller in the inventory: it loads that colour (another colour washes out what was on it).
+function loadRoller(from, to) {
+  const dye = inventory.slots[from], roller = inventory.slots[to];
+  if (roller?.id !== PAINT_ROLLER || !(dye?.id >= DYE && dye.id < DYE + 10)) return false;
+  const c = dye.id - DYE, was = rollerLoad(roller);
+  const coats = was.c === c ? was.coats : 0;
+  if (coats + ROLLER_COATS > ROLLER_MAX) { toast('The roller is full', 1500); return true; }
+  roller.paint = c * 1000 + coats + ROLLER_COATS;
+  if (--dye.count <= 0) inventory.slots[from] = null;
+  sound.pop();
+  toast(`${COLORS[c].name} paint: ${coats + ROLLER_COATS} coats`, 1500);
+  inventory.onChange();
+  return true;
 }
 
 // ---------- achievements ----------
@@ -9317,6 +9917,7 @@ function buildOnPlot(v) {
     if (!ok) continue;
     // (v50 stage 2) a home like the village's others, in its materials, with beds
     const b = { kind: 'house', x: p.x, y: p.y, z: p.z, face: p.face, style: houseStyle(v.size, v.biome, Math.random()), size: Math.random() < 0.5 ? 'small' : 'long' };
+    withShingles(b); // (F4)
     const out = buildBuilding((x, y, z, id) => world.setBlock(x, y, z, id), b);
     return { x: p.x, y: p.y, z: p.z, door: out.door, beds: out.beds, size: b.size, style: b.style };
   }
@@ -9370,6 +9971,7 @@ function startSite(v, g) {
     if (ok && p.road) for (const [x, z] of roadCells(p.road)) if (world.get(x, p.road.y, z) !== p.road.id && !siteColumnOk(x, p.road.y, z)) { ok = false; break; }
     if (!ok) continue;
     g.site = { b: { kind: 'house', x: p.x, y: p.y, z: p.z, face: p.face, style: houseStyle(v.size, v.biome, Math.random()), size: Math.random() < 0.5 ? 'small' : 'long', ...(p.road ? { road: p.road } : {}) }, i: 0, scaf: [] };
+    withShingles(g.site.b); // (F4)
     if (Math.hypot(p.x - player.pos.x, p.z - player.pos.z) < 96) toast(`${v.name} is doing well: the villagers have started building a new house`, 3000);
     return;
   }
@@ -10146,6 +10748,7 @@ function tickTavern(v) {
     if (!ok) continue;
     if (Math.hypot(p.x - player.pos.x, p.z - player.pos.z) < 20) { waiting = true; continue; } // (not right in front of you)
     const b = { kind: 'tavern', x: p.x, y: p.y, z: p.z, face: p.face, style: houseStyle(v.size ?? 'village', v.biome, 0.3), ...(p.road ? { road: p.road } : {}) };
+    withShingles(b); // (F4)
     const list = siteList({ b });
     putUp(list);
     const out = list.out;
@@ -11785,6 +12388,7 @@ function stepGame(now, dt) {
   paintings.update(dt, world, { day: lightUniforms.uDay.value, flicker: lightUniforms.uFlicker.value, ambient: lightUniforms.uAmbient.value });
   screens.update(dt, world);
   signs.update(dt, world, { day: lightUniforms.uDay.value, flicker: lightUniforms.uFlicker.value, ambient: lightUniforms.uAmbient.value });
+  tickGhosts(dt); updateBpPreview(); // (F3)
   coordsTimer -= dt;
   if (coordsTimer <= 0) {
     coordsTimer = 0.25;
@@ -11883,7 +12487,7 @@ window.minicraft = {
   get riding() { return riding; }, explode, lightFuse, fuses, clockTime, compassText, place, editSign, closeSign, openInventory, closeInventory, chestMove, lamps, tickLamps, sleepUntilMorning, stations, openStation, closeStation,
   get caneToday() { return caneToday; }, get creative() { return creative; }, set creative(v) { creative = v; applyCreative(); }, toggleFly, wand, useWand, get achieved() { return achieved; }, achieve, worldMap, openMap, closeMap, openGuide, switchSlot, store, saveGame, renderWorlds, openWorlds, exportSlot, get target() { return target; }, set target(v) { target = v; }, applyKeys, renderKeys, camera, get controls() { return controls; }, loose, throwHeld, get waypoints() { return waypoints; }, toggleWaypoint, sortSlots, quickStack, dropMeteor, get meteors() { return meteors; }, weather, openTrade, closeTrade, mountMob, dismount, get ridingMob() { return ridingMob; }, effects, armourWear, useAnvil, rollLoot, settings,
   get skills() { return skills; }, set skills(v) { skills = loadSkills(v); skillsChanged(); }, train, skillPerk, openSkills, closeSkills, get reach() { return REACH; },
-  get bedSpawn() { return bedSpawn; }, fertilise, openJournal, closeJournal, get packs() { return packs; }, radiationAt, vehicles, boardVehicle, leaveVehicle, get boarded() { return boarded; }, get seated() { return seated; }, crows, onInvSlot, onStationSlot, quickMoveInv, quickMoveStation, usedIn, itemTipHTML, critters, tickPets, sealife, useRecordPlayer, recordNear, docs, docGet, docPut, openBookEdit, openBookRead, closeBook, signBook, takeLecternBook, openPlay, closePlay, playKey, keepRecording, stopRecording, get playing() { return playing; }, get bookView() { return bookView; }, tuneNoteBlock, noteInstrument, useLectern, usePress, useMusicBox, holderOf, boxPlayers, tunes, LORE_KEYS, placeBanner, bannerBroken, namedBanners, renderInventory, placeGate, useGate, gateBroken, gateList, travelGate, closeGatePanel, tickOldWays, startOldWays, knowsOldWays, dodge, dodging, parried, tickDodgeButton, throwSpear, loadCrossbow, fireCrossbow, updateSpearAndCrossbow, hitMob, get targetMob() { return targetMob; }, set targetMob(v) { targetMob = v; }, set parryAt(v) { parryAt = v; }, get oldWays() { return oldWays; }, set oldWays(o) { oldWays = o; }, openLoom, closeLoom, get loomStack() { return loomStack; }, bannerIcon, useStand, undoEdit, undoStack, get catGiftDay() { return catGiftDay; }, get villageGrowth() { return villageGrowth; }, notePlanting, tickPuzzles, airPumpNear, useStable, stableNear, horseLabel, logistics, openLogistics, closeLogistics, placeOrder, get lpOpen() { return lpOpen; }, music, musicMood, get guideDone() { return guideDone; }, get guideClaimed() { return guideClaimed; }, tickGuidebook, openGuidebook, closeGuidebook, claimGoal, goalMet, fineChance, fineHarvest, showProduce, foodContest, specialTrades, trainerTrades, readSkillBook, get quests() { return quests; }, get visited() { return visited; }, readSignpost, postSpots, wagonSpots, tickTavern, tavernName, tavernSpots, oldVillagePlots, innPlots, pavilion, openTavern, closeTavern, standRound, rentRoom, rumourPlaces, get rumours() { return rumours; }, get tale() { return tale; }, set tale(t) { tale = t; }, get talesDone() { return talesDone; }, tickTale, renderTavern, get tavernAt() { return tavernAt; }, tickRoadside, bigWagonSpots, bigWagonFits, bigWagonCells, teams, openWagon, closeWagon, travelTo, get ambush() { return ambush; }, set nextRoadEvent(e) { nextRoadEvent = e; }, tickAmbush, hearRumour, bountyOffers, passTime, villagesAround, villageQuests, acceptQuest, finishQuest, questKill, tickQuests, openQuests, closeQuests, renderQuestLog, catchAt, stockStable, tickStables, mangers, openSaddlebags, honeyAt, apiculture, scoopHive, beeEnv, fitUpgrade, piles, lightCharcoalPile, tickPiles, searchChests, takeFromChest, markChest, get chestMark() { return chestMark; }, enterPhotoMode, exitPhotoMode, snapPhoto, get photoMode() { return photoMode; }, photoCam, get lastPhoto() { return lastPhoto; }, tickStalactites, loosenStalactite, fallingRocks, shaking, workLock, findLock, tickLocks, openGates, lockJobs, hangRopeLadder, layBridge, rollUpRope, fireworks, ringBell, requestFor, festivalToday, repOf, addRep, tradeCost, tickFestival, villageEntry, hearths, tickHearths, feedHearth, chimneyTop, smoke, renderPins, togglePin, lightning, igniteAt, fires, tickFires, tickStorm, growVillage, buildVillageHouse, startSite, fillBeds, roadEndPlots, siteColumnOk, stallPrice, tickStalls, tickVillages, set catGiftDay(v) { catGiftDay = v; }, get places() { return places; }, get treasures() { return treasures; }, readTreasureMap, tickTreasure, beams, tickBeams, beaconSpots: () => beaconSpots, mistNow, tickSnow, tickExplore, sitOn, standUp, useDisplay, zips, linkZip, startZip, get zipping() { return zipping; }, burnCoal, get health() { return health; }, set health(v) { health = v; }, paintings, screens, tuneMonitor, tiltCamera, placeSwitchRail, signalAt, ailments, armourEnch, openAltar, lairNear, useBed, eat, drinkTea,
+  get bedSpawn() { return bedSpawn; }, fertilise, openJournal, closeJournal, get packs() { return packs; }, radiationAt, vehicles, boardVehicle, leaveVehicle, get boarded() { return boarded; }, get seated() { return seated; }, crows, onInvSlot, onStationSlot, quickMoveInv, quickMoveStation, usedIn, itemTipHTML, critters, tickPets, sealife, useRecordPlayer, recordNear, docs, docGet, docPut, openBookEdit, openBookRead, closeBook, signBook, takeLecternBook, openPlay, closePlay, playKey, keepRecording, stopRecording, get playing() { return playing; }, get bookView() { return bookView; }, tuneNoteBlock, noteInstrument, useLectern, usePress, useMusicBox, holderOf, boxPlayers, tunes, LORE_KEYS, placeBanner, bannerBroken, namedBanners, renderInventory, placeGate, useGate, gateBroken, gateList, travelGate, closeGatePanel, tickOldWays, startOldWays, knowsOldWays, dodge, dodging, parried, tickDodgeButton, throwSpear, loadCrossbow, fireCrossbow, updateSpearAndCrossbow, hitMob, get targetMob() { return targetMob; }, set targetMob(v) { targetMob = v; }, set parryAt(v) { parryAt = v; }, get oldWays() { return oldWays; }, set oldWays(o) { oldWays = o; }, openLoom, closeLoom, get loomStack() { return loomStack; }, ghosts, ghostView, bpPreview, bpHeld, bpOrigin, saveBlueprint, snapToGhost, tickSatchel, renderMissing, bpRead, setBlueprint, buildBp, addGhost, clearGhost, checkGhost, nearestGhost, tickGhosts, turnBlueprint, flipBlueprint, openBpBook, closeBpBook, bookImport, bookCode, bookTake, bookPutAll, bookList, saveGhosts, loadGhosts, askBpName, closeBpName, useBlueprint, paintedId, rollerLoad, withShingles, bannerIcon, useStand, undoEdit, undoStack, get catGiftDay() { return catGiftDay; }, get villageGrowth() { return villageGrowth; }, notePlanting, tickPuzzles, airPumpNear, useStable, stableNear, horseLabel, logistics, openLogistics, closeLogistics, placeOrder, get lpOpen() { return lpOpen; }, music, musicMood, get guideDone() { return guideDone; }, get guideClaimed() { return guideClaimed; }, tickGuidebook, openGuidebook, closeGuidebook, claimGoal, goalMet, fineChance, fineHarvest, showProduce, foodContest, specialTrades, trainerTrades, readSkillBook, get quests() { return quests; }, get visited() { return visited; }, readSignpost, postSpots, wagonSpots, tickTavern, tavernName, tavernSpots, oldVillagePlots, innPlots, pavilion, openTavern, closeTavern, standRound, rentRoom, rumourPlaces, get rumours() { return rumours; }, get tale() { return tale; }, set tale(t) { tale = t; }, get talesDone() { return talesDone; }, tickTale, renderTavern, get tavernAt() { return tavernAt; }, tickRoadside, bigWagonSpots, bigWagonFits, bigWagonCells, teams, openWagon, closeWagon, travelTo, get ambush() { return ambush; }, set nextRoadEvent(e) { nextRoadEvent = e; }, tickAmbush, hearRumour, bountyOffers, passTime, villagesAround, villageQuests, acceptQuest, finishQuest, questKill, tickQuests, openQuests, closeQuests, renderQuestLog, catchAt, stockStable, tickStables, mangers, openSaddlebags, honeyAt, apiculture, scoopHive, beeEnv, fitUpgrade, piles, lightCharcoalPile, tickPiles, searchChests, takeFromChest, markChest, get chestMark() { return chestMark; }, enterPhotoMode, exitPhotoMode, snapPhoto, get photoMode() { return photoMode; }, photoCam, get lastPhoto() { return lastPhoto; }, tickStalactites, loosenStalactite, fallingRocks, shaking, workLock, findLock, tickLocks, openGates, lockJobs, hangRopeLadder, layBridge, rollUpRope, fireworks, ringBell, requestFor, festivalToday, repOf, addRep, tradeCost, tickFestival, villageEntry, hearths, tickHearths, feedHearth, chimneyTop, smoke, renderPins, togglePin, lightning, igniteAt, fires, tickFires, tickStorm, growVillage, buildVillageHouse, startSite, fillBeds, roadEndPlots, siteColumnOk, stallPrice, tickStalls, tickVillages, set catGiftDay(v) { catGiftDay = v; }, get places() { return places; }, get treasures() { return treasures; }, readTreasureMap, tickTreasure, beams, tickBeams, beaconSpots: () => beaconSpots, mistNow, tickSnow, tickExplore, sitOn, standUp, useDisplay, zips, linkZip, startZip, get zipping() { return zipping; }, burnCoal, get health() { return health; }, set health(v) { health = v; }, paintings, screens, tuneMonitor, tiltCamera, placeSwitchRail, signalAt, ailments, armourEnch, openAltar, lairNear, useBed, eat, drinkTea,
 };
 
 // ---------- v31: catching bees ----------

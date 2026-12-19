@@ -1,8 +1,8 @@
 # Loose ends: a plan for the ideas we never built
 
-This is a plan only, and nothing here is built yet. Over earlier rounds, a number of ideas were suggested and never
-picked up. This plan gathers them and sets out stages (F1 to F9) for building them, the way E1 to E8 and R1 to R6
-were built.
+This is a plan. F1 to F4 are built (each has an "As built" note); the rest isn't yet. Over earlier rounds, a number
+of ideas were suggested and never picked up. This plan gathers them and sets out stages (F1 to F9) for building
+them, the way E1 to E8 and R1 to R6 were built.
 
 ## Contents
 
@@ -231,6 +231,73 @@ that aren't.
   - Mods' blocks are saved by id with the mod's name, and turn to a placeholder if the mod is missing.
 - **Playing together:** the ghost is shared, and filling it in is an ordinary block edit.
 
+### As built in F3
+
+- **Items.** A blank **blueprint** (4 paper, a blue dye and a book make four), the **blueprint book** (a book, 2 blue
+  dye, a leather) and the **builder's satchel** (3 leather, 2 string, a blue dye). There's also a **Missing Block**, a
+  magenta placeholder.
+- **Saving.** A blank blueprint saves what the copy wand last copied or, with no copy, the box between two corners
+  tapped with the blueprint itself, so it works in survival too. The build is kept in a doc, as written books are
+  (E2): `{ k: 'p', t: name, a: author, c: code }`. The blueprint carries the doc's hash, so it goes through chests,
+  drops and other players like any book. Signs keep their writing (and its colour), and banners their design.
+  Chests and machines are kept as blocks, with nothing inside.
+- **The file and the code** (`js/blueprints.js`). "MCBP", a version byte, then varints:
+  - the size and the name;
+  - a palette, each a block id or a mod block's key and its mod's name;
+  - the cells as runs;
+  - the extras.
+
+  The code is `MCBP-` and the same bytes in base64url. A 5 × 4 × 5 hut is about a hundred characters. A blueprint's code
+  is at most 56,000 characters, so it fits in one message to the server; a build with more detail than that is
+  refused when you save it. An import can be the file or a text file holding the code.
+- **Mods' blocks** are kept by key (`mymod:glow_stone`) with the mod's name. If the key isn't loaded where the
+  blueprint is read, the block becomes the placeholder, and the game says which mods are missing.
+- **Turning and flipping.**
+  - Nothing is written per block. Blocks are grouped into families: everything about them alike except their
+    pose. A pose is the way the block faces, its axis, the wall a torch is on, a rail's ends and slope, and a shaft's
+    axis.
+  - Turning a block means finding the block in its family with the turned pose. Where a family has several, it's
+    the one in the same run of ids (paintings).
+  - Every block turns back to itself after four quarter turns and after two flips. Switch rails stay as they are.
+    A ruin's loot chest is saved as a plain chest, so a blueprint can't make loot.
+  - New blocks with facings are covered without any change here.
+- **Setting it down.** The build goes against the face you aim at, starting at the aimed block and stretching away
+  from you, centred across your view. (Centred on the aim, it swallowed the player.) The preview is drawn the same
+  way as ghosts, in white.
+  - **Creative:** the build goes in at once inside the place's undo step, air included, as the copy wand pastes.
+  - **Survival:** it's a ghost.
+- **Ghosts** are kept by their lowest corner, at most 24 to a world, and saved with it (`ghosts` in the save).
+  - **Filling it in.** A cell counts as built when it holds the ghost's block or another state of it, such as an open
+    door or a lit lamp. A block you place that lands in a ghost takes the ghost's exact variant, such as a stair's
+    facing or a slab's half, and the sign's writing or the banner's design.
+  - **What a cell costs.** The top half of a door and the head of a bed cost nothing; they go in once their other
+    half is there. Water and placeholders aren't asked for.
+  - **The satchel** works from the bottom up, at four blocks a second, from 8 blocks away. It skips cells where
+    something else is in the way, and cells you'd be standing in.
+  - **The list over the hotbar** shows the nearest ghost within 24 blocks: up to 8 items, green where you carry
+    enough, with a ✕ to clear it. Holding break with a blueprint in hand also clears the ghost nearest you.
+  - A finished ghost goes away with a toast.
+  - Each ghost is drawn as one instanced mesh of faint boxes with an outline.
+- **The blueprint book** holds up to 54 blueprints (their hashes, kept like a backpack's contents). From it you can:
+  - put in every blueprint you carry, or take one out;
+  - download one as a `.mcbp` file, or copy its code;
+  - import one from a file or a pasted code. In survival an import takes a blank blueprint.
+- **Playing together.** Ghosts are a new channel, `ghost`, in the server's shared contents (with chests, signs and
+  frames). The server allows 60 kB for a ghost or a blueprint doc, against 16 kB for the others. Filling and building
+  are ordinary block edits.
+- **Keys.** X turns and H flips. Both can be rebound under ☰ → Keys. On a touch screen, ⟳ Turn and ⇋ Flip buttons show
+  while you hold a saved blueprint.
+- **Tests.** `tests/blueprints.js` (27 checks):
+  - every block turns and flips back to itself;
+  - the code reads back the same, and a missing mod gives a placeholder;
+  - saving keeps signs and banners;
+  - creative builds it turned, and undo takes it back;
+  - a survival ghost is drawn and listed, and a stair placed by hand takes the ghost's facing;
+  - the satchel finishes the ghost using just what it needs, at a few blocks a second;
+  - the ghost survives a reload and can be cleared;
+  - the book exports and imports;
+  - two players on the server share a ghost, fill it and clear it.
+
 ## F4: Building tools and shapes
 
 - **Paint roller.** It holds a dye and repaints placed blocks that come in colours without breaking them: wool,
@@ -248,6 +315,46 @@ that aren't.
   - Each comes as a full block, a slab, stairs and a vertical slab, so roofs can step, flatten and hip.
   - Copper turns green over in-game years, as copper does elsewhere.
   - Generated villages use shingles for the roofs of new buildings. Old villages are left alone.
+
+### As built in F4
+
+- **Vertical slabs.** Every slab material (the 8 old ones and the 7 shingle ones) has a vertical slab facing each of
+  the four ways, `VSLAB` + material × 4 + facing (1850 on). They are model blocks, so the mesher, collision and
+  picking come from their one box and needed no change. Path tracing is off for now, so it wasn't touched. Old ids
+  are unchanged.
+  - **Placing one.** Tapped onto a block's side, it stands against that block. Tapped onto a top or a bottom, it goes
+    on the far side of the space, the way you look. Placed into the open half of one of the same material, the two
+    make the full block.
+  - **Recipes.** Six from three full blocks on a table, or one from a slab in hand.
+- **Roof shingles.** `SHINGLES` (1784 on), each a full block with a slab, stairs and vertical slab in a new shape
+  range, `SHAPED3` (1800 on).
+  - **Oak** is made from planks. **Tarred** shingles are planks and coal or charcoal; the plan said spruce, but there
+    are no spruce trees, so these are the dark wood ones.
+  - **Slate** is made from **slate**, which lies in pockets in the deep (about 4% of its stone). Pockets keep inside
+    a chunk, so no new layout flag was needed.
+  - **Terracotta** is made from terracotta, and **copper** from copper ingots.
+  - **Copper** weathers in every shape, keeping that shape: copper, then weathered, then verdigris. It is a step about
+    every in-game year, run on the plant tick, a little sooner in the rain. Bone meal doesn't hurry it.
+- **Village roofs.** A house or tavern a village builds from now on is roofed in shingles that suit its walls:
+  - timber in oak;
+  - brick in tarred;
+  - stone and manor in slate;
+  - tiled and red brick in terracotta;
+  - about one in eight in copper.
+
+  The houses made with the world keep their old roofs, as do desert houses with their flat ones. The choice is
+  saved with a building site.
+- **Paint roller** (a wool and two sticks). Drop a dye onto it in the inventory to load it: 32 coats a dye, up to
+  128. A dye of another colour washes out what was on it. Its load shows as a bar in the colour, and is kept as the
+  stack's `paint`.
+  - **What it paints.** It repaints wool, carpet, stained glass, glass panes, terracotta, glazed tile, painted planks,
+    polymer blocks and doors (both halves). On a banner it repaints the cloth and keeps the design.
+  - **Coats.** A tap paints one block; a sneak-tap paints the 3 × 3 patch in the plane of the face you tap. A coat is
+    used only for a block that changes colour.
+  - It's a block edit, so creative undo and playing together need nothing new; a banner's cloth goes out on the frame
+    channel as before.
+- **Tests.** `tests/building.js` (22 checks): vertical slab shapes and placing, the roller's loading, painting,
+  sneak patch, coats and undo, shingles in every shape, copper weathering, slate in the deep, and village roofs.
 
 ## F5: Weather, crops and the coast
 

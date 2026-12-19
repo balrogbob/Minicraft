@@ -28,6 +28,7 @@ export const KEY_ACTIONS = [
   ['map', 'World map', 'KeyM'], ['fly', 'Fly on/off (creative)', 'KeyF'], ['drop', 'Throw item (Shift: whole stack)', 'KeyQ'],
   ['guidebook', 'Guidebook', 'KeyG'], ['skills', 'Skills', 'KeyK'], ['quests', 'Quest log', 'KeyJ'], ['view', 'Change view (first / third person)', 'KeyV'], ['chat', 'Chat (multiplayer)', 'KeyT'],
   ['dodge', 'Dodge (the way you\'re walking, or back)', 'KeyC'],
+  ['bpturn', 'Turn a blueprint', 'KeyX'], ['bpflip', 'Flip a blueprint', 'KeyH'],
 ];
 export const DEFAULT_KEYS = Object.fromEntries(KEY_ACTIONS.map(([a, , k]) => [a, k]));
 // How a key code is shown: "KeyW" -> "W", "Digit3" -> "3", "ShiftLeft" -> "Left Shift".
@@ -307,6 +308,8 @@ export class Controls {
       if (e.code === this.binds.fly) { this.hooks.toggleFly?.(); return; }
       if (e.code === this.binds.dodge) { if (!e.repeat) this.hooks.dodge?.(); return; } // (E5)
       if (e.code === this.binds.drop) { this.hooks.throwItem?.(e.shiftKey || e.ctrlKey); return; }
+      if (e.code === this.binds.bpturn && !e.repeat && this.hooks.turnBlueprint?.()) return; // (F3)
+      if (e.code === this.binds.bpflip && !e.repeat && this.hooks.flipBlueprint?.()) return;
       if (/^Digit[1-9]$/.test(e.code)) this.hooks.selectSlot(+e.code.slice(5) - 1);
       if (!e.repeat && this.toggleSprint && e.code === this.binds.sprint) { this.sprintOn = !this.sprintOn; this.hooks.onToggle?.(); }
       if (!e.repeat && this.toggleSneak && e.code === this.binds.down && !this.player.flying) { this.sneakOn = !this.sneakOn; this.hooks.onToggle?.(); }
