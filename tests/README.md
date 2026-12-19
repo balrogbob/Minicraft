@@ -16,9 +16,14 @@ Playwright must be installed where Node can find it (`run.sh` sets `NODE_PATH` t
 | `core.js` | The game starts; chunks mesh; edits across section lines show; raycasts; light; every chunk shows what meshing it from scratch gives |
 | `layers.js` | The deep layer and the Hush stream, mesh and take edits |
 | `mp.js` | Two players on the server: an edit reaches the other player and is meshed right |
+| `creatures.js` | Creature models merge their boxes, keep moving parts, and hide past the fog |
+| `farland.js` | Far-land tiles refine near the player, coarsen far off, and cover the view ring |
 | `perf.js` | Draw calls, triangles and frame rate at fixed spots, desktop-sized and phone-sized |
 
 `lib.js` has the shared helpers: `openGame` starts a fresh world on a fixed seed (`?seed=` in the address),
 `settle` waits for every chunk in view to be meshed, `goTo` moves the player, and `sceneStats` adds up what one
 frame draws. Tests use `window.minicraft`, the game's handle for tests, and `world.verifyMeshes()`, which meshes
 each shown chunk again and lists any whose triangles differ from what's on screen.
+
+Lint with `node $(npm root -g)/eslint/bin/eslint.js .`. The config is `eslint.config.mjs`. It needs no plugins and
+only catches mistakes like undefined names and duplicate keys; it doesn't enforce a style.

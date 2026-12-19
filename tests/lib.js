@@ -60,9 +60,22 @@ async function goTo(page, x, y, z, yaw = 0, pitch = 0) {
 // What is drawn: the renderer's numbers for one frame, and the chunk meshes in the scene.
 // (The renderer's own counters only hold the last of the frame's passes, so every pass is added up here, over a
 // whole frame, from one animation frame to the next.)
-async function sceneStats(page) {
-  return page.evaluate(() => new Promise((res) => {
+// only: 'chunks' or 'creatures' counts just those (everything else is hidden for the frame).
+async function sceneStats(page, only = null) {
+  return page.evaluate((only) => new Promise((res) => {
     const m = window.minicraft, r = m.gfx.renderer;
+    const hidden = [];
+    if (only) {
+      const mobRoots = new Set(m.mobs.mobs.map((x) => x.root));
+      const chunkMeshes = new Set();
+      for (const c of m.world.allChunks()) for (const x of [c.solid, c.water]) if (x) chunkMeshes.add(x);
+      const underMob = (o) => { for (let p = o; p; p = p.parent) if (mobRoots.has(p)) return true; return false; };
+      m.world.scene.traverse((o) => {
+        if (!(o.isMesh || o.isPoints || o.isLine || o.isSprite) || !o.visible) return;
+        const keep = only === 'chunks' ? chunkMeshes.has(o) : underMob(o);
+        if (!keep) { o.visible = false; hidden.push(o); }
+      });
+    }
     if (!r.__sum) {
       const render = r.render.bind(r);
       r.__sum = { calls: 0, triangles: 0 };
@@ -74,10 +87,11 @@ async function sceneStats(page) {
         const { calls, triangles } = r.__sum;
         let meshes = 0, visibleMeshes = 0;
         m.world.scene.traverse((o) => { if (o.isMesh) { meshes++; if (o.visible) visibleMeshes++; } });
+        for (const o of hidden) o.visible = true;
         res({ calls, triangles, programs: r.info.programs?.length ?? 0, meshes, visibleMeshes, ...m.world.meshStats() });
       });
     }));
-  }));
+  }), only);
 }
 
 module.exports = { BASE, check, done, launch, openGame, settle, goTo, sceneStats };

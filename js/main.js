@@ -827,6 +827,7 @@ async function startWorld(save, opts = {}) {
   if (!save) await store.clear();
   const seed = save?.seed ?? newSeed();
   world = new World(seed, store, save ? !!save.tall : true); // (v43: new worlds are tall; older saves stay classic)
+  world.cullCamera = camera; // (F1: chunks draw only the sections in this camera's view)
   world.generator.setVillageLayout(...villageLayoutFor(save));
   world.generator.setBiomeLayout(...biomeLayoutFor(save));
   world.generator.setSeaLayout(!save || save.sea === 1 ? 1 : 0); // (next Ca: the great sea, in worlds made since)
@@ -11612,7 +11613,8 @@ function frame(now) {
     if (!dead && worldReady) { logistics.update(dt); if ((keepTimer -= dt) <= 0) { keepTimer = 1; world.keepLoaded = new Set(logistics.loaderChunks()); } }
     if (openStationAt && (stationRefresh -= dt) <= 0) { stationRefresh = 0.15; renderStation(); }
   } catch (err) { reportError(err); }
-  try { world.update(player.pos.x, player.pos.z, scene, materials, 6, dt, player.pos.y); } catch (err) { reportError(err); }
+  // (F1) the time each frame may spend loading and meshing land: less on a phone, whose frames have less to spare
+  try { world.update(player.pos.x, player.pos.z, scene, materials, isPhone ? 3 : 6, dt, player.pos.y); } catch (err) { reportError(err); }
   farLand.hush = inHush(player.pos.x); // (R1: the distant land is the world's; there's none in the Hush)
   farLand.update(player.pos, Math.floor(player.pos.x / CHUNK), Math.floor(player.pos.z / CHUNK), settings.viewDistance);
   gfx.sunDir.copy(sky.sunDir); gfx.clouds = sky.cloudInfo(); gfx.overcast = weather?.overcast ?? 0; gfx.underwater = !!player.eyeInWater;

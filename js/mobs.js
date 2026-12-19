@@ -57,12 +57,69 @@ class Builder {
     return m;
   }
 
+  // (F1) Merge the boxes hanging from each joint that share a material into one mesh, so a creature is a handful
+  // of draw calls rather than dozens. Joints (pivots) stay, so it moves as before. A box the model keeps a handle to
+  // in its parts (a saddle, a coat, a collar: things shown, hidden or recoloured later) is left as it is.
+  merge(root, parts) {
+    const keep = new Set();
+    const walk = (v, depth) => {
+      if (!v || typeof v !== 'object' || depth > 4) return;
+      if (v.isObject3D) { keep.add(v); return; }
+      for (const x of Array.isArray(v) ? v : Object.values(v)) walk(x, depth + 1);
+    };
+    walk(parts, 0);
+    const nodes = [];
+    root.traverse((o) => { if (!o.isMesh) nodes.push(o); });
+    for (const node of nodes) {
+      const byMat = new Map();
+      for (const m of node.children) {
+        if (!m.isMesh || keep.has(m) || m.children.length || !this.geometries.includes(m.geometry) || !m.visible) continue;
+        (byMat.get(m.material) ?? byMat.set(m.material, []).get(m.material)).push(m);
+      }
+      for (const [material, list] of byMat) {
+        if (list.length < 2) continue;
+        const g = mergeBoxes(list);
+        for (const m of list) { node.remove(m); m.geometry.dispose(); this.geometries.splice(this.geometries.indexOf(m.geometry), 1); }
+        this.geometries.push(g);
+        node.add(new THREE.Mesh(g, material));
+      }
+    }
+  }
+
   pivot(parent, [x, y, z]) {
     const p = new THREE.Group();
     p.position.set(x, y, z);
     parent.add(p);
     return p;
   }
+}
+
+// (F1) One geometry from several boxes, each placed where its mesh sat (position, uv, normal and colour kept).
+const MERGE_ATTRS = [['position', 3], ['normal', 3], ['uv', 2], ['color', 3]];
+function mergeBoxes(list) {
+  let nv = 0, ni = 0;
+  for (const m of list) { nv += m.geometry.attributes.position.count; ni += m.geometry.index.count; }
+  const arrays = MERGE_ATTRS.map(([, n]) => new Float32Array(nv * n)), index = new Uint16Array(ni);
+  const v3 = new THREE.Vector3(), nm = new THREE.Matrix3();
+  let v = 0, i = 0;
+  for (const m of list) {
+    m.updateMatrix();
+    nm.getNormalMatrix(m.matrix);
+    const a = m.geometry.attributes, count = a.position.count;
+    for (let k = 0; k < count; k++) {
+      v3.fromBufferAttribute(a.position, k).applyMatrix4(m.matrix); arrays[0].set([v3.x, v3.y, v3.z], (v + k) * 3);
+      v3.fromBufferAttribute(a.normal, k).applyMatrix3(nm).normalize(); arrays[1].set([v3.x, v3.y, v3.z], (v + k) * 3);
+    }
+    arrays[2].set(a.uv.array, v * 2);
+    arrays[3].set(a.color.array, v * 3);
+    const src = m.geometry.index.array;
+    for (let k = 0; k < src.length; k++) index[i + k] = src[k] + v;
+    v += count; i += src.length;
+  }
+  const g = new THREE.BufferGeometry();
+  MERGE_ATTRS.forEach(([name, n], k) => g.setAttribute(name, new THREE.BufferAttribute(arrays[k], n)));
+  g.setIndex(new THREE.BufferAttribute(index, 1));
+  return g;
 }
 
 const shade = (c) => { const k = 0.85; return (((c >> 16) & 255) * k) << 16 | (((c >> 8) & 255) * k) << 8 | ((c & 255) * k); };
@@ -1399,6 +1456,7 @@ export function creatureModel(kind, opts = {}) {
   const material = new THREE.MeshBasicMaterial({ vertexColors: true }), glow = new THREE.MeshBasicMaterial({ vertexColors: true });
   glow.userData.ptGlow = true;
   const b = new Builder(material, glow), root = new THREE.Group(), parts = SPECIES[kind].build(b, root, opts);
+  b.merge(root, parts);
   return {
     root, parts, material, box: (...a) => b.box(...a),
     dispose(scene) { scene.remove(root); for (const g of b.geometries) g.dispose(); material.dispose(); glow.dispose(); },
@@ -1534,6 +1592,7 @@ class Mob {
     const b = new Builder(this.material, this.glowMaterial);
     this.root = new THREE.Group();
     this.parts = this.spec.build(b, this.root, opts);
+    b.merge(this.root, this.parts);
     this.coat = this.parts.coat; // passed on to its young
     if (this.spec.horse) {
       // how fast it gallops (blocks a second) and how high it jumps (blocks)
@@ -1552,6 +1611,7 @@ class Mob {
     this.root.clear();
     const b = new Builder(this.material, this.glowMaterial);
     this.parts = this.spec.build(b, this.root, opts);
+    b.merge(this.root, this.parts);
     this.geometries = b.geometries;
     this.root.scale.setScalar(this.baseScale);
   }
@@ -2245,6 +2305,9 @@ export class MobManager {
       const m = this.mobs[i];
       const dx = m.pos.x - player.pos.x, dz = m.pos.z - player.pos.z;
       const dist = Math.hypot(dx, dz);
+      // (F1) past the fog a creature can't be seen: it isn't drawn, and its legs and head don't move
+      m.far = dist > (this.scene.fog?.far ?? Infinity) + 4;
+      m.material.visible = m.glowMaterial.visible = !m.far;
       if (m.puppet && !m.dying) {
         if (now - m.seen > 3000 || m.gone) { m.dispose(this.scene); this.mobs.splice(i, 1); continue; }
         this.puppet(m, dt, light);
@@ -2756,6 +2819,7 @@ export class MobManager {
   }
 
   animate(m, dt) {
+    if (m.far) { m.root.position.copy(m.pos); m.root.rotation.y = m.yaw; return; } // (F1: out of sight)
     const p = m.parts, spec = m.spec;
     m.swing += ((m.moving ? 1 : 0) - m.swing) * Math.min(1, dt * 8);
     m.phase += dt * spec.stride * (m.state === 'flee' ? 1.6 : 1);

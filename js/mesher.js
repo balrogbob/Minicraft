@@ -14,6 +14,8 @@ const WATER_TOP = 0.875; // surface sits a little below the block top
 const WHEEL_STREAM = 0.3; // water running through a water wheel's cell is drawn as a shallow stream under it
 // the snapshot is the chunk plus one block all round: PW x PW per layer
 export const PW = CHUNK + 2, PL = PW * PW;
+// (F1) chunks are meshed in sections SEC blocks high: SECTIONS of them in a chunk, all of them SEC_ALL as bits
+export const SEC = 16, SECTIONS = Math.ceil(H / SEC), SEC_ALL = (1 << SECTIONS) - 1;
 
 // ---------- face tables for meshing ----------
 // For each of the 6 faces: axis d, sign s, plus per-corner vertex offset, AO neighbour offsets and uv.
@@ -69,7 +71,7 @@ function boundingSphere(p) {
   const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, cz = (z0 + z1) / 2;
   let r = 0;
   for (let i = 0; i < p.length; i += 3) { const dx = p[i] - cx, dy = p[i + 1] - cy, dz = p[i + 2] - cz; r = Math.max(r, dx * dx + dy * dy + dz * dz); }
-  return [cx, cy, cz, Math.sqrt(r)];
+  return [cx, cy, cz, Math.sqrt(r), x0, y0, z0, x1, y1, z1]; // ((F1) and the box itself)
 }
 
 // Shapes that depend on the blocks around them. Any class with get(x, y, z) and waterAt(x, y, z) can use these
@@ -230,7 +232,20 @@ export class MeshSource extends BlockShapes {
   }
   torchAt(x, y, z) { return lightBrightness(this.lightAt(x, y, z)) + 2 * this.tintAt(x, y, z); }
 
+  // (F1) A chunk is meshed in 16-high sections, each its own mesh, so the renderer can leave out the ones that are
+  // out of view and an edit only re-meshes its own. c.secs: a bit for each section to build (all when it's not
+  // given). Each comes back, with null meshes when the section has nothing to draw.
   build(c) {
+    const secs = c.secs ?? SEC_ALL, sections = [];
+    for (let s = 0; s < SECTIONS; s++) {
+      if (!(secs & (1 << s))) continue;
+      const ya = s === 0 && this.floor ? -1 : s * SEC, yb = Math.min(s * SEC + SEC - 1, H - 1, c.top);
+      sections.push({ s, ...(ya <= yb ? this.buildRange(c, ya, yb) : { solid: null, water: null }) });
+    }
+    return { sections };
+  }
+
+  buildRange(c, ya, yb) {
     const pos = [], uv = [], col = [], tl = [], sl = [], index = [];
     const wpos = [], wuv = [], wcol = [], wtl = [], wsl = [], windex = [];
     let wcount = 0, vcount = 0;
@@ -243,7 +258,7 @@ export class MeshSource extends BlockShapes {
     };
     const x0 = c.cx * CHUNK, z0 = c.cz * CHUNK;
     const waterU = x0 % 64, waterV = z0 % 64; // keeps water UVs small but seamless across chunks
-    for (let y = this.floor ? -1 : 0, yTop = Math.min(H - 1, c.top); y <= yTop; y++) for (let lz = 0; lz < CHUNK; lz++) for (let lx = 0; lx < CHUNK; lx++) {
+    for (let y = ya; y <= yb; y++) for (let lz = 0; lz < CHUNK; lz++) for (let lx = 0; lx < CHUNK; lx++) {
       let id = this.data[lx + 1 + (lz + 1) * PW + (y + 1) * PL];
       if (id === AIR) continue;
       const x = x0 + lx, z = z0 + lz;
@@ -534,6 +549,6 @@ export function meshJob(job) { return new MeshSource(job).build(job); }
 // the arrays in a result, to hand over rather than copy
 export function resultBuffers(r) {
   const out = [];
-  for (const g of [r.solid, r.water]) if (g) out.push(g.position.buffer, g.uv.buffer, g.color.buffer, g.torch.buffer, g.sky.buffer, g.index.buffer);
+  for (const sec of r.sections) for (const g of [sec.solid, sec.water]) if (g) out.push(g.position.buffer, g.uv.buffer, g.color.buffer, g.torch.buffer, g.sky.buffer, g.index.buffer);
   return out;
 }

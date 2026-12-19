@@ -36,7 +36,10 @@ async function fps(page, ms = 4000) {
       await page.waitForTimeout(500);
       const s = await sceneStats(page);
       const f = await fps(page);
-      out[prof.name][v.name] = { calls: s.calls, triangles: s.triangles, meshes: s.meshes, visibleMeshes: s.visibleMeshes, chunkMeshes: s.chunkMeshes, programs: s.programs, fps: f, settleMs };
+      // the same frame, just the chunks and just the creatures (their number nearby is down to chance)
+      const ch = await sceneStats(page, 'chunks'), cr = await sceneStats(page, 'creatures');
+      const mobs = await page.evaluate(() => window.minicraft.mobs.mobs.length);
+      out[prof.name][v.name] = { calls: s.calls, chunkCalls: ch.calls, chunkTriangles: ch.triangles, creatureCalls: cr.calls, creatures: mobs, otherCalls: s.calls - ch.calls - cr.calls, triangles: s.triangles, meshes: s.meshes, visibleMeshes: s.visibleMeshes, chunkMeshes: s.chunkMeshes, programs: s.programs, fps: f, settleMs };
     }
     out[prof.name].errors = page.errors.length;
     await page.context().close();

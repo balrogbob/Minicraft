@@ -31,6 +31,7 @@ async function join(page, name) {
   const placed = await a.evaluate(({ x, z }) => {
     const m = window.minicraft, w = m.world;
     let y = 250; while (y > 0 && w.get(x, y, z) === 0) y--;
+    y = Math.min(y, 100); // (the world is 128 high: keep the tower under the top)
     m.net.capture++; // (as if the player did it: it goes to everyone)
     try { for (let k = 1; k <= 20; k++) w.setBlock(x, y + k, z, 3); } finally { m.net.capture--; }
     return { y, top: w.get(x, y + 20, z) };

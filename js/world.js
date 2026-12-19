@@ -13,7 +13,7 @@ const isWheel = (id) => id === WATER_WHEEL || id === WATER_WHEEL + 1;
 const MOULD_SECONDS = 60; // (v33) seconds, on average, for each step of chocolate setting in a mould
 const TAP_SECONDS = 90; // (v32) seconds, on average, for a tree tap to fill another level of latex
 import { Generator, CHUNK, H, SEA_LEVEL, WORLD_SIZE, WORLD_CHUNKS, CHUNK_VOLUME, cellIndex, DEEP_Y, DEEP_KEY, MIN_Y, HUSH_X, HUSH_SIZE, HUSH_CX, HUSH_CHUNKS, HUSH_KEY, inHush } from './terrain.js';
-import { lightBrightness, skyBrightness, shareShapes, meshJob, PW, PL } from './mesher.js';
+import { lightBrightness, skyBrightness, shareShapes, meshJob, PW, PL, SECTIONS, SEC_ALL } from './mesher.js';
 export { lightBrightness, skyBrightness };
 
 export { CHUNK, H, SEA_LEVEL, WORLD_SIZE, WORLD_CHUNKS, DEEP_Y, DEEP_KEY, HUSH_X, HUSH_SIZE, HUSH_KEY, inHush };
@@ -59,6 +59,18 @@ function rayBoxes(o, d, x, y, z, boxes, maxDist) {
 }
 
 const NEIGHBOURS = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+// (F1) The sections (as bits) a change to the cell at height y (within its chunk) shows in: its own, the one next
+// to it when it's on the section's edge, and any up to `up` blocks above it.
+function secMask(y, up = 0) {
+  const lo = Math.max(0, (y - 1) >> 4), hi = Math.min(SECTIONS - 1, (y + 1 + up) >> 4);
+  let m = 0;
+  for (let k = lo; k <= hi; k++) m |= 1 << k;
+  return m;
+}
+const hasMesh = (c) => !!(c.solid || c.water);
+// (F1) the attributes of a chunk mesh, and how many numbers each vertex has in each
+const ATTRS = [['position', 3], ['uv', 2], ['color', 3], ['torch', 1], ['sky', 1]];
+const _frustum = new THREE.Frustum(), _pv = new THREE.Matrix4();
 const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 const passes = (id) => id === AIR || BLOCKS[id].transparent;
 // (v46) torch light shining through stained glass takes on its colour (an index into TINTS, like a glow lamp's)
@@ -77,8 +89,11 @@ class Chunk {
     this.tint = new Uint8Array(CHUNK_VOLUME); // the colour of that light (see TINTS in blocks.js)
     this.sky = new Uint8Array(CHUNK_VOLUME); // sunlight
     this.top = H - 1; // the highest layer with a block in it (worked out when it's lit)
-    this.solid = null; // meshes
+    this.solid = null; // meshes ((F1) each holding its 16-high sections one after another: see applyMesh)
     this.water = null;
+    this.dirtyMask = 0; // the sections that need meshing again (a bit each)
+    this.secWant = new Array(SECTIONS).fill(0); // each section's newest mesh job
+    this.secShown = new Array(SECTIONS).fill(0); // ...and the job it shows (or any begun before it was dropped)
     this.growing = new Set(); // local indices of plants that can still grow
     this.machines = new Set(); // local indices of water wheels, shafts, gears and crushers
     this.wards = new Set(); // (R5) local indices of blocks that keep the creatures of the dark off (a lit spire, a Dawnstone)
@@ -155,10 +170,10 @@ export class World {
     this.ringCache = null;
     this.failed = new Map(); // chunk key -> time it failed to load; retried after a pause
     this.onError = null; // called with an Error if a chunk fails to generate, load or mesh
-    // (v48) meshing: each job gets a number; a chunk shows the newest result that has come back (meshSeq: its
-    // newest job, shownSeq: the job it shows, or any job begun before it was dropped)
+    // (v48) meshing: each job gets a number; a chunk shows the newest result that has come back. (F1) This is kept
+    // per section (a chunk's secWant and secShown), as a job may mesh only some of a chunk's sections.
     this.meshSeq = 0;
-    this.inFlight = new Map(); // job number -> chunk key
+    this.inFlight = new Map(); // job number -> [chunk key, its sections]
     this.pool = typeof Worker !== 'undefined' && !globalThis.location?.search.includes('syncmesh')
       ? new MeshPool((msg) => this.meshDone(msg), (err) => this.meshBroken(err)) : null;
   }
@@ -276,7 +291,10 @@ export class World {
     if (old === LOG && id !== LOG) this.checkLeavesAround(x, y, z, LEAF_REACH);
     else if (isLeaves(old) && !isLeaves(id)) this.checkLeavesAround(x, y, z, 1);
     this.unsaved.add(c.key);
-    this.markCellDirty(x, z, y);
+    // (F1) a waterfall coming down onto a water wheel narrows for it, up to 24 blocks above, and a tall plant
+    // sways as one, up to 8 blocks: those reach past the section next door
+    const far = (b) => b === WATER_FALL || isWheel(b) || BLOCKS[b]?.shape === 'cross';
+    this.markCellDirty(x, z, y, far(old) || far(id) ? 24 : 0);
     this.updateLight(x, y, z);
     // water nearby may now flow in, or drain away
     this.flow.push([x, y, z], [x + 1, y, z], [x - 1, y, z], [x, y + 1, z], [x, y - 1, z], [x, y, z + 1], [x, y, z - 1]);
@@ -633,16 +651,27 @@ export class World {
   // A cell's mesh (and AO/light sampling) can affect the chunks next door when it's on a border.
   // (next Cb) y says which layer (the world's when it isn't given); a cell at the seam between the layers
   // (y 0 or -1) is in the border of the chunk on the other side too.
-  markCellDirty(x, z, y = 0) {
+  // (F1) And it can affect the section above or below its own when it's on a section's edge. up: how many blocks
+  // above it can look different too (a waterfall over a water wheel, a tall plant swaying as one).
+  markCellDirty(x, z, y = 0, up = 0) {
     const cx = x >> 4, cz = z >> 4, lx = x & 15, lz = z & 15;
     const xs = lx === 0 ? [cx, cx - 1] : lx === 15 ? [cx, cx + 1] : [cx];
     const zs = lz === 0 ? [cz, cz - 1] : lz === 15 ? [cz, cz + 1] : [cz];
     const deep = y < 0, seam = y === 0 || y === -1;
+    const surfMask = deep ? 1 : secMask(y, up), deepMask = deep ? secMask(y - DEEP_Y, up) : 1 << (SECTIONS - 1);
     for (const a of xs) for (const b of zs) {
       const k = chunkKey(a, b);
-      if (deep || seam) { if (this.deep.has(k + DEEP_KEY)) this.dirty.add(k + DEEP_KEY); }
-      if (!deep || seam) { if (this.chunks.has(k)) this.dirty.add(k); }
+      if (deep || seam) this.markDirty(k + DEEP_KEY, deepMask);
+      if (!deep || seam) this.markDirty(k, surfMask);
     }
+  }
+
+  // (F1) Mesh these sections of a chunk again (all of them when no mask is given), if it's loaded.
+  markDirty(key, mask = SEC_ALL) {
+    const c = this.byKey(key);
+    if (!c) return;
+    c.dirtyMask |= mask;
+    this.dirty.add(key);
   }
 
   // ---------- water ----------
@@ -929,7 +958,7 @@ export class World {
   // y0: (next Cb) DEEP_Y for a chunk of the deep layer
   addChunk(cx, cz, data, y0 = 0) {
     const c = new Chunk(cx, cz, data, y0);
-    c.meshSeq = c.shownSeq = this.meshSeq; // (results for an earlier copy of this chunk don't belong to it)
+    c.secWant.fill(this.meshSeq); c.secShown.fill(this.meshSeq); // (results for an earlier copy of this chunk don't belong to it)
     (y0 ? this.deep : this.chunks).set(c.key, c);
     this.lightChunk(c);
     const x0 = cx * CHUNK, z0 = cz * CHUNK;
@@ -944,10 +973,9 @@ export class World {
       else if (def?.kinetic || def?.machine || def?.hopper || def?.sensor || def?.painting || def?.ejector || def?.farm || def?.electric || def?.spawner || def?.screen) { c.machines.add(li); this.machinesChanged = true; }
       else if (isFlowing(id)) this.flow.push([x0 + (li & 15), (li >> 8) + y0, z0 + ((li >> 4) & 15)]); // water left running
     }
-    this.dirty.add(c.key);
+    this.markDirty(c.key);
     // (next Cb) the chunk on the other side of the seam shows its border with this one differently now
-    const ok = chunkKey(cx, cz) + (y0 ? 0 : DEEP_KEY);
-    if (this.byKey(ok)) this.dirty.add(ok);
+    this.markDirty(chunkKey(cx, cz) + (y0 ? 0 : DEEP_KEY), y0 ? 1 : 1 << (SECTIONS - 1));
     return c;
   }
 
@@ -1052,8 +1080,9 @@ export class World {
       }
       list.sort((a, b) => a[0] - b[0]);
       for (const [, c] of list) {
-        // always mesh at least one chunk so edits show up even when generation is busy
-        if (performance.now() - t0 > budgetMs && c !== list[0][1]) break;
+        // always mesh at least one chunk so edits show up even when generation is busy ((F1) one near you: a far
+        // one can wait for a frame with time to spare)
+        if (performance.now() - t0 > budgetMs && (c !== list[0][1] || list[0][0] > 2)) break;
         if (this.pool && !this.pool.broken && !this.pool.free) break; // (the workers have enough to do: the rest wait a frame)
         this.dirty.delete(c.key);
         try {
@@ -1073,7 +1102,7 @@ export class World {
         const keep = !c.y0 && this.keepLoaded.has(`${c.cx},${c.cz}`);
         const wanted = c.y0 ? L.deep : L.surface;
         if ((far > R + 3 || !wanted) && !keep) this.unloadChunk(c, scene);
-        else if ((far > R || !wanted) && (c.solid || c.water)) this.dropMeshes(c, scene); // out of view: free GPU memory
+        else if ((far > R || !wanted) && hasMesh(c)) this.dropMeshes(c, scene); // out of view: free GPU memory
       }
     }
   }
@@ -1082,7 +1111,7 @@ export class World {
   stats(px, pz) {
     const pcx = Math.floor(px / CHUNK), pcz = Math.floor(pz / CHUNK), R = this.renderDistance;
     let drawn = 0, waiting = 0;
-    for (const c of this.allChunks()) if (c.solid || c.water) drawn++;
+    for (const c of this.allChunks()) if (hasMesh(c)) drawn++;
     for (const key of this.dirty) {
       const c = this.byKey(key);
       if (c && Math.max(Math.abs(c.cx - pcx), Math.abs(c.cz - pcz)) <= R) waiting++;
@@ -1098,17 +1127,31 @@ export class World {
   }
 
   // (F1) For tests: mesh every chunk that's shown and up to date again, here and now, and list the ones whose
-  // triangles don't match what's on screen (as [key, shown, fresh]).
+  // triangles don't match what's on screen (as [key, shown, fresh]): their count, and a checksum of the corners of
+  // every triangle (its position, light and texture), which doesn't depend on the order they're in.
   verifyMeshes() {
     const bad = [];
     let n = 0;
+    const sum = (pos, uv, torch, index) => {
+      let t = 0;
+      for (let j = 0; j < index.length; j++) {
+        const v = index[j];
+        t += pos[v * 3] * 1.3 + pos[v * 3 + 1] * 2.7 + pos[v * 3 + 2] * 5.1 + uv[v * 2] * 11 + uv[v * 2 + 1] * 13 + torch[v] * 17;
+      }
+      return t;
+    };
     for (const c of this.allChunks()) {
-      if (this.dirty.has(c.key) || this.meshing(c) || !(c.solid || c.water)) continue;
+      if (this.dirty.has(c.key) || this.meshing(c) || !hasMesh(c)) continue;
       const fresh = meshJob(this.snapshot(c));
-      const count = (g) => g?.index.length ?? 0, shown = (m) => m?.geometry.index?.count ?? 0;
-      const a = shown(c.solid) + shown(c.water), b = count(fresh.solid) + count(fresh.water);
+      let a = 0, b = 0, ca = 0, cb = 0;
+      for (const m of [c.solid, c.water]) {
+        if (!m) continue;
+        const at = m.geometry.attributes;
+        a += m.geometry.index.count; ca += sum(at.position.array, at.uv.array, at.torch.array, m.geometry.index.array);
+      }
+      for (const sec of fresh.sections) for (const g of [sec.solid, sec.water]) if (g) { b += g.index.length; cb += sum(g.position, g.uv, g.torch, g.index); }
       n++;
-      if (a !== b) bad.push([c.key, a, b]);
+      if (a !== b || Math.abs(ca - cb) > 1e-6 * Math.max(1, Math.abs(cb))) bad.push([c.key, a, b, ca, cb]);
     }
     return { checked: n, bad };
   }
@@ -1130,11 +1173,11 @@ export class World {
   }
 
   dropMeshes(c, scene) {
-    c.shownSeq = c.meshSeq ?? 0; // (a mesh still being made for it is no longer wanted)
+    for (let k = 0; k < SECTIONS; k++) c.secShown[k] = c.secWant[k]; // (a mesh still being made for it is no longer wanted)
     for (const kind of ['solid', 'water']) {
       if (c[kind]) { scene.remove(c[kind]); c[kind].geometry.dispose(); c[kind] = null; }
     }
-    this.dirty.add(c.key); // rebuild if it comes back into view
+    this.markDirty(c.key); // rebuild if it comes back into view
   }
 
   unloadChunk(c, scene) {
@@ -1145,8 +1188,7 @@ export class World {
     if (this.lastChunk === c) this.lastChunk = null;
     if (this.lastDeep === c) this.lastDeep = null;
     // (next Cb) the chunk on the other side of the seam closes over (or under) where this one was
-    const ok = chunkKey(c.cx, c.cz) + (c.y0 ? 0 : DEEP_KEY);
-    if (this.byKey(ok)) this.dirty.add(ok);
+    this.markDirty(chunkKey(c.cx, c.cz) + (c.y0 ? 0 : DEEP_KEY), c.y0 ? 1 : 1 << (SECTIONS - 1));
   }
 
   // Write every edited chunk to storage.
@@ -1172,14 +1214,19 @@ export class World {
 
   // ---------- meshing ----------
 
-  // Mesh a chunk: in a worker, or here if there are none. Either way from a snapshot of it and its border.
+  // Mesh a chunk's dirty sections: in a worker, or here if there are none. Either way from a snapshot of it and its
+  // border (the whole column, which is cheap: the meshing is what costs).
   meshChunk(c, scene, materials) {
     c.rev = (c.rev ?? 0) + 1; // (v46: tells the traced-lighting picture to copy this chunk again, see voxels.js)
+    const mask = c.dirtyMask || SEC_ALL;
+    c.dirtyMask = 0;
     const job = this.snapshot(c);
-    job.seq = c.meshSeq = ++this.meshSeq;
+    job.seq = ++this.meshSeq;
     job.key = c.key;
+    job.secs = mask;
+    for (let k = 0; k < SECTIONS; k++) if (mask & (1 << k)) c.secWant[k] = job.seq;
     if (this.pool && !this.pool.broken) {
-      this.inFlight.set(job.seq, c.key);
+      this.inFlight.set(job.seq, [c.key, mask]);
       this.pool.post(job, [job.data.buffer, job.light.buffer, job.sky.buffer, job.tint.buffer]);
       return;
     }
@@ -1188,11 +1235,13 @@ export class World {
 
   // A worker has finished a job
   meshDone(msg) {
+    const [, mask] = this.inFlight.get(msg.seq) ?? [];
     this.inFlight.delete(msg.seq);
     const c = this.byKey(msg.key);
     if (this.disposed || !c) return;
     if (msg.error) {
-      if (msg.seq > (c.shownSeq ?? 0)) c.shownSeq = msg.seq; // (as good as done: don't hold up the loading screen)
+      // (as good as done: don't hold up the loading screen)
+      for (let k = 0; k < SECTIONS; k++) if ((mask ?? SEC_ALL) & (1 << k) && msg.seq > c.secShown[k]) c.secShown[k] = msg.seq;
       this.fail(c.key, new Error(msg.error));
       return;
     }
@@ -1202,44 +1251,104 @@ export class World {
   // The workers stopped working (or never started): mesh here from now on, starting with the jobs they had
   meshBroken(err) {
     console.warn('Meshing on the main thread:', err?.message ?? err);
-    for (const key of this.inFlight.values()) if (this.byKey(key)) this.dirty.add(key);
+    for (const [key, mask] of this.inFlight.values()) this.markDirty(key, mask);
     this.inFlight.clear();
   }
 
   // Is a mesh being made for this chunk that it doesn't show yet?
-  meshing(c) { return (c.meshSeq ?? 0) > (c.shownSeq ?? 0); }
+  meshing(c) {
+    for (let k = 0; k < SECTIONS; k++) if (c.secWant[k] > c.secShown[k]) return true;
+    return false;
+  }
 
-  // Show a mesh job's result (unless the chunk already shows a newer one, or was dropped since)
+  // Show a mesh job's result, section by section (unless a section already shows a newer one, or was dropped since).
+  // (F1) A chunk's sections share one mesh (one draw call), laid out bottom to top; a section that's meshed again
+  // is spliced in among the others, which are copied from the mesh as it was.
   applyMesh(c, seq, geo, scene, materials) {
-    if (!scene || seq <= (c.shownSeq ?? 0)) return;
-    c.shownSeq = seq;
+    if (!scene) return;
+    const fresh = new Map();
+    for (const sec of geo.sections) {
+      if (seq <= c.secShown[sec.s]) continue;
+      c.secShown[sec.s] = seq;
+      fresh.set(sec.s, sec);
+    }
+    if (!fresh.size) return;
     for (const kind of ['solid', 'water']) {
-      const a = geo[kind];
-      let g = null;
-      if (a) {
-        g = new THREE.BufferGeometry();
-        g.setAttribute('position', new THREE.BufferAttribute(a.position, 3));
-        g.setAttribute('uv', new THREE.BufferAttribute(a.uv, 2));
-        g.setAttribute('color', new THREE.BufferAttribute(a.color, 3));
-        g.setAttribute('torch', new THREE.BufferAttribute(a.torch, 1));
-        g.setAttribute('sky', new THREE.BufferAttribute(a.sky, 1));
-        g.setIndex(new THREE.BufferAttribute(a.index, 1));
-        g.boundingSphere = new THREE.Sphere(new THREE.Vector3(a.sphere[0], a.sphere[1], a.sphere[2]), a.sphere[3]);
+      const old = c[kind], oldR = old?.userData.ranges, oldG = old?.geometry;
+      // what goes in each section: a fresh result, or what the mesh holds now
+      const parts = [];
+      let nv = 0, ni = 0;
+      for (let k = 0; k < SECTIONS; k++) {
+        const f = fresh.get(k);
+        let part = null;
+        if (f) { const a = f[kind]; if (a) part = { a, v0: 0, vn: a.position.length / 3, i0: 0, in: a.index.length, sphere: a.sphere }; }
+        else if (oldR?.[k]?.in) part = { old: true, ...oldR[k] };
+        parts.push(part);
+        if (part) { nv += part.vn; ni += part.in; }
       }
-      let mesh = c[kind];
-      if (mesh) {
-        mesh.geometry.dispose();
-        if (g) mesh.geometry = g;
-        else { scene.remove(mesh); c[kind] = null; }
-      } else if (g) {
+      if (!ni) {
+        if (old) { scene.remove(old); old.geometry.dispose(); c[kind] = null; }
+        continue;
+      }
+      const g = new THREE.BufferGeometry(), arrays = {};
+      for (const [name, n] of ATTRS) arrays[name] = new Float32Array(nv * n);
+      const index = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
+      const ranges = [];
+      let v = 0, i = 0, lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+      for (let k = 0; k < SECTIONS; k++) {
+        const p = parts[k];
+        if (!p) { ranges.push(null); continue; }
+        for (const [name, n] of ATTRS) {
+          const src = p.old ? oldG.attributes[name].array.subarray(p.v0 * n, (p.v0 + p.vn) * n) : p.a[name];
+          arrays[name].set(src, v * n);
+        }
+        const srcI = p.old ? oldG.index.array.subarray(p.i0, p.i0 + p.in) : p.a.index, shift = v - p.v0;
+        for (let j = 0; j < p.in; j++) index[i + j] = srcI[j] + shift;
+        const [, , , , ax, ay, az, bx, by, bz] = p.sphere, ox = c.cx * CHUNK, oy = c.y0, oz = c.cz * CHUNK;
+        ranges.push({ v0: v, vn: p.vn, i0: i, in: p.in, sphere: p.sphere, world: new THREE.Box3(new THREE.Vector3(ax + ox, ay + oy, az + oz), new THREE.Vector3(bx + ox, by + oy, bz + oz)) });
+        lo = [Math.min(lo[0], ax), Math.min(lo[1], ay), Math.min(lo[2], az)];
+        hi = [Math.max(hi[0], bx), Math.max(hi[1], by), Math.max(hi[2], bz)];
+        v += p.vn; i += p.in;
+      }
+      for (const [name, n] of ATTRS) g.setAttribute(name, new THREE.BufferAttribute(arrays[name], n));
+      g.setIndex(new THREE.BufferAttribute(index, 1));
+      const mid = new THREE.Vector3((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2);
+      g.boundingSphere = new THREE.Sphere(mid, Math.hypot(hi[0] - mid.x, hi[1] - mid.y, hi[2] - mid.z));
+      let mesh = old;
+      if (mesh) { mesh.geometry.dispose(); mesh.geometry = g; }
+      else {
         mesh = new THREE.Mesh(g, materials[kind]);
         // vertices are chunk-local; the mesh sits at the chunk origin (keeps float precision far from 0)
         mesh.position.set(c.cx * CHUNK, c.y0, c.cz * CHUNK);
         if (kind === 'water') { mesh.renderOrder = 1; mesh.layers.set(3); } // (water layer: see graphics.js)
+        mesh.userData.chunk = c.key;
+        mesh.onBeforeRender = (renderer, sc, camera, geometry) => this.cullSections(mesh, camera, geometry, renderer);
         c[kind] = mesh;
         scene.add(mesh);
       }
+      mesh.userData.ranges = ranges;
     }
+  }
+
+  // (F1) Just before a chunk is drawn for the view (cullCamera, set by the game), draw only the run of its sections
+  // from the lowest to the highest that are in view. Other pictures (shadows, mirrors) draw the whole chunk.
+  cullSections(mesh, camera, geometry, renderer) {
+    const r = mesh.userData.ranges;
+    if (camera !== this.cullCamera || !r || this.noSectionCull) { geometry.setDrawRange(0, Infinity); return; }
+    const frame = renderer.info.render.frame;
+    if (this.cullFrame !== frame || this.cullCam !== camera) {
+      this.cullFrame = frame; this.cullCam = camera;
+      _frustum.setFromProjectionMatrix(_pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    }
+    let a = -1, b = -1;
+    for (let k = 0; k < r.length; k++) {
+      const s = r[k];
+      if (!s || !_frustum.intersectsBox(s.world)) continue;
+      if (a < 0) a = k;
+      b = k;
+    }
+    if (a < 0) geometry.setDrawRange(0, 0);
+    else geometry.setDrawRange(r[a].i0, r[b].i0 + r[b].in - r[a].i0);
   }
 
   // A copy of a chunk with a one-block border from its neighbours, up to a layer above its highest block: all

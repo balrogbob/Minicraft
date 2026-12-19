@@ -1,6 +1,6 @@
 // Core: the game starts, the land round you is meshed, and edits, light and raycasts work. Edits are made on and
 // either side of the 16-block section lines, so a chunk split into sections must still show every change.
-const { check, done, launch, openGame, goTo, settle, sceneStats } = require('./lib');
+const { check, done, launch, openGame, settle, sceneStats } = require('./lib');
 
 (async () => {
   const browser = await launch();
@@ -43,7 +43,7 @@ const { check, done, launch, openGame, goTo, settle, sceneStats } = require('./l
   // take blocks out at and around section lines (y = 16k - 1, 16k, 16k + 1); each removal must take triangles away
   // from the drawn mesh or change it, never leave the old block showing
   const cuts = await page.evaluate(({ x, y, z, top }) => {
-    const w = window.minicraft.world, out = [];
+    const out = [];
     for (let yy = y + 1; yy <= top; yy++) if (yy % 16 === 0) out.push(yy - 1, yy, yy + 1);
     return out.filter((yy) => yy > y && yy < top);
   }, { ...spot, top: r.top });

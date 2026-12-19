@@ -2800,6 +2800,10 @@ guide to how everything works.
 
 ## Version history
 
+- **Performance I (F1)**: chunks are meshed in 16-high sections, so an edit re-meshes only the part it touches, and
+  only the sections in view are drawn. That draws 22–60% fewer triangles at view distance 6. Creature models draw
+  about half as many pieces, and creatures past the fog aren't drawn. Distant land is coarser further out. Browser
+  tests now live in `tests/`.
 - **Hush polish (R6)**: a map of the Hush (your map opens on it there, with the spires marked), a guidebook chapter
   for the Hush and five new achievements. Going between the realms was measured at about 1.3 to 1.5 seconds, with only
   the realm you're in kept loaded.

@@ -7,11 +7,16 @@ import * as THREE from 'three';
 import { CHUNK, SEA_LEVEL, SNOW_LINE } from './terrain.js';
 import { gfxUniforms, gfxMaterials, GFX_PT_HEAD, GFX_CLOUD } from './graphics.js';
 
-const FAR_CELL = 4; // blocks per step
-const TILE = 64; // blocks per tile (a mesh each)
-const STEPS = TILE / FAR_CELL;
+// (F1) Tiles come in three sizes, all STEPS x STEPS steps: the nearest 64 blocks wide in steps of 4, then 128 in
+// steps of 8, then 256 in steps of 16, further out (a quadtree: a big tile too near splits into four smaller).
+// So the far land is about half as many meshes, with fewer triangles the further they are.
+const STEPS = 16;
+const TILE = 64; // blocks per tile at the finest level (each level up doubles it)
+const LEVELS = 3;
+const SPLIT = [0, 64, 160]; // a tile of level L nearer than this past the loaded square splits into level L - 1
+const SKIRT = 6; // tiles hang a short wall this deep round their edges, so no cracks show where sizes meet
 export const FAR_REACH = 192; // how far past the loaded chunks it goes, in blocks
-const PER_FRAME = 2; // tiles built per frame at most (each samples the generator 17 x 17 times)
+const PER_FRAME = 2; // tiles built per frame at most (each samples the generator 18 x 18 times)
 
 // colours, in sRGB (converted when the mesh is built)
 const C = {
@@ -68,28 +73,40 @@ export class FarLand {
     this.uInner.value = inner - 2;
     this.uCentre.value.set((cx + 0.5) * CHUNK, (cz + 0.5) * CHUNK);
     const outer = inner + FAR_REACH;
-    const t0x = Math.floor((camPos.x - outer) / TILE), t1x = Math.floor((camPos.x + outer) / TILE);
-    const t0z = Math.floor((camPos.z - outer) / TILE), t1z = Math.floor((camPos.z + outer) / TILE);
     const ccx = (cx + 0.5) * CHUNK, ccz = (cz + 0.5) * CHUNK;
-    const want = new Set();
-    const todo = [];
-    for (let tx = t0x; tx <= t1x; tx++) for (let tz = t0z; tz <= t1z; tz++) {
-      const x0 = tx * TILE, z0 = tz * TILE;
-      // skip tiles wholly inside the loaded square, or wholly beyond the reach
-      const insideX = x0 >= ccx - inner && x0 + TILE <= ccx + inner, insideZ = z0 >= ccz - inner && z0 + TILE <= ccz + inner;
-      if (insideX && insideZ) continue;
-      const dx = Math.max(0, Math.abs(x0 + TILE / 2 - camPos.x) - TILE / 2), dz = Math.max(0, Math.abs(z0 + TILE / 2 - camPos.z) - TILE / 2);
-      if (Math.hypot(dx, dz) > outer) continue;
-      const k = `${tx},${tz}`;
+    const want = new Set(), todo = [];
+    // from the biggest tiles down: a tile wholly in the loaded square or past the reach is skipped, one too near
+    // for its size splits into four
+    const visit = (L, tx, tz) => {
+      const size = TILE << L, x0 = tx * size, z0 = tz * size;
+      if (x0 >= ccx - inner && x0 + size <= ccx + inner && z0 >= ccz - inner && z0 + size <= ccz + inner) return;
+      const dx = Math.max(0, Math.abs(x0 + size / 2 - camPos.x) - size / 2), dz = Math.max(0, Math.abs(z0 + size / 2 - camPos.z) - size / 2);
+      const d = Math.hypot(dx, dz);
+      if (d > outer) return;
+      if (L > 0 && d < inner + SPLIT[L]) { for (const [i, j] of [[0, 0], [1, 0], [0, 1], [1, 1]]) visit(L - 1, tx * 2 + i, tz * 2 + j); return; }
+      const k = `${L},${tx},${tz}`;
       want.add(k);
-      if (!this.tiles.has(k)) todo.push([Math.hypot(dx, dz), tx, tz, k]);
+      if (!this.tiles.has(k)) todo.push([d, L, tx, tz, k]);
+    };
+    const top = TILE << (LEVELS - 1);
+    for (let tx = Math.floor((camPos.x - outer) / top); tx <= Math.floor((camPos.x + outer) / top); tx++) {
+      for (let tz = Math.floor((camPos.z - outer) / top); tz <= Math.floor((camPos.z + outer) / top); tz++) visit(LEVELS - 1, tx, tz);
     }
-    for (const [k, m] of this.tiles) if (!want.has(k)) { this.group.remove(m); m.geometry.dispose(); this.tiles.delete(k); }
+    // tiles no longer wanted go once the ones taking their place are built (so no gap opens meanwhile), or at once
+    // when they're past the reach
+    for (const [k, m] of this.tiles) {
+      if (want.has(k)) continue;
+      if (todo.length && m.userData.d <= outer) continue;
+      this.group.remove(m); m.geometry.dispose(); this.tiles.delete(k);
+    }
+    for (const m of this.tiles.values()) m.userData.d = Math.hypot(Math.max(0, Math.abs(m.userData.mid[0] - camPos.x) - m.userData.half), Math.max(0, Math.abs(m.userData.mid[1] - camPos.z) - m.userData.half));
     todo.sort((a, b) => a[0] - b[0]);
-    for (const [, tx, tz, k] of todo.slice(0, PER_FRAME)) {
-      const m = new THREE.Mesh(this.buildTile(tx * TILE, tz * TILE), this.material);
+    for (const [, L, tx, tz, k] of todo.slice(0, PER_FRAME)) {
+      const size = TILE << L;
+      const m = new THREE.Mesh(this.buildTile(tx * size, tz * size, size / STEPS), this.material);
       m.matrixAutoUpdate = false;
       m.userData.noShadow = true;
+      m.userData.mid = [tx * size + size / 2, tz * size + size / 2]; m.userData.half = size / 2; m.userData.d = 0;
       this.group.add(m);
       this.tiles.set(k, m);
     }
@@ -97,7 +114,8 @@ export class FarLand {
 
   // one tile: a flat top for each step, at the land's height there (or the sea's), with walls down to the
   // lower neighbour on each side, so hills read as blocky steps
-  buildTile(x0, z0) {
+  // (F1) cell: blocks per step (4, 8 or 16, by the tile's size)
+  buildTile(x0, z0, FAR_CELL) {
     const g = this.gen, N = STEPS + 2;
     const hs = new Float32Array(N * N), cols = new Array(N * N);
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
@@ -134,6 +152,11 @@ export class FarLand {
       if (he < h) quad([xb, he, zb], [xb, he, za], [xb, h, za], [xb, h, zb], side, 0.8);
       if (hn < h) quad([xb, hn, za], [xa, hn, za], [xa, h, za], [xb, h, za], side, 0.65);
       if (hsouth < h) quad([xa, hsouth, zb], [xb, hsouth, zb], [xb, h, zb], [xa, h, zb], side, 0.65);
+      // (F1) the skirt: round the tile's edge, a wall down past the lower of the two sides
+      if (i === 1) { const b = Math.min(h, hw) - SKIRT; quad([xa, b, za], [xa, b, zb], [xa, h, zb], [xa, h, za], side, 0.8); }
+      if (i === STEPS) { const b = Math.min(h, he) - SKIRT; quad([xb, b, zb], [xb, b, za], [xb, h, za], [xb, h, zb], side, 0.8); }
+      if (j === 1) { const b = Math.min(h, hn) - SKIRT; quad([xb, b, za], [xa, b, za], [xa, h, za], [xb, h, za], side, 0.65); }
+      if (j === STEPS) { const b = Math.min(h, hsouth) - SKIRT; quad([xa, b, zb], [xb, b, zb], [xb, h, zb], [xa, h, zb], side, 0.65); }
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));

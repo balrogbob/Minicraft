@@ -95,6 +95,39 @@ that aren't.
   desktop size. Draw calls, triangles and fps all go in the stage notes.
 - **Target:** under 100 draw calls on a typical view, and a fifth fewer triangles at view distance 6.
 
+### As built in F1
+
+- **Sections.** Chunks are meshed in 16-high sections in the worker. An edit re-meshes only the sections it
+  touches: its own, plus the one above or below on a boundary. Falling water, wheels and plants reach a little
+  further. Each chunk still draws as **one** solid and one water mesh, with the fresh sections spliced in. Before
+  each draw, a per-camera draw range cuts it down to the sections in view, using each section's exact box. Separate
+  meshes per section were tried first; draw calls nearly doubled (250 → 440), so they were dropped. Shadow, mirror
+  and reflection passes draw the whole chunk.
+- **Creatures.** Each creature's boxes are merged into one geometry per material for every part that moves, and
+  parts the game shows and hides stay separate. Over all 45 kinds, meshes per creature went from 15.8 to 7.4 on
+  average (villager 14 → 6, horse 18 → 7, buffalo 23 → 7). Creatures past the fog are hidden and not animated.
+  Birds, owls and bats are left as they were: they have few parts, and those are referenced by name.
+- **Far land.** A three-level quadtree of tiles (64, 128 and 256 blocks, all 16 × 16 cells). Coarse tiles have
+  skirts so the levels meet without gaps. About 27 tiles are in view, against about 85 before.
+- **Items 3, 8 and 9.** Item 3 doesn't apply: path tracing is off and its code sits behind its own define. Item 8 is
+  done: the meshing budget is 3 ms on phones, and a mesh is only forced through for chunks next to the player.
+  Item 9 was dropped: a CPU profile put the game's own script at under 2% of main-thread time, with nearly all the
+  rest spent in rendering, so throttling ticks would gain nothing measurable.
+- **Tests.** They now live in `tests/` (see its README): core, layers, multiplayer, creatures and far land, 39
+  checks. `world.verifyMeshes()` meshes every shown chunk from scratch and compares it with what's on screen.
+- **Measured** at the same spots, seed 12345, view distance 6, desktop 960×540. Frame rates are from software
+  rendering, so only the direction counts. Each fps value is the range over two runs.
+
+  | View | Triangles | Draw calls | fps |
+  | --- | --- | --- | --- |
+  | Surface, looking out | 542k → 420k (−22%) | 239–448 → 193–220 | about the same (9–13 → 10–11) |
+  | Surface, looking down | 633k → 336k (−47%) | 363–456 → 260–289 | 11–15 → 17–18.5 |
+  | In the deep | 522k → 209k (−60%) | 125 → 122 | 14–15 → 18–19 |
+
+  The triangle target is met. **The draw-call target isn't.** A typical view still makes about 190 calls: about 130
+  chunks, 20–90 creatures and about 30 others. Getting under 100 needs chunks batched into a few large buffers drawn
+  together. F2's cave culling needs that same buffer machinery, so it moves there.
+
 ## F2: Performance II, workers and cave culling
 
 - **Generation and lighting in workers.**

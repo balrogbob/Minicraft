@@ -147,6 +147,8 @@ Effort: **S** about a day, **M** a few days, **L** a week or more.
 | 11 | **Lower far-land detail.** Use coarser LOD rings with distance and merge far-land tiles into fewer meshes. | Most of the 75k far-land triangles and about 60 draw calls. | M |
 | 12 | **Add a debug perf overlay** (fps, ms, draw calls, triangles, programs from `renderer.info`) behind a key, so regressions like 2.1 get caught when they land. | Prevents a repeat. | S |
 
+**Status (stage F1 of GAPS-PLAN.md):** 1, 2, 4, 7 and 12 were done earlier. F1 did 5, 8, 10 and 11. 3 no longer applies, because path tracing is off. 9 was measured and dropped, because script is under 2% of frame time. 6 is in F2. Draw calls are still about 190, so batching chunks moves to F2 too. See "As built in F1" in GAPS-PLAN.md for the numbers.
+
 **Suggested order:** do 1–4 first. They are mostly confined to `js/graphics.js` and the world-material setup in `js/main.js`, and together they should restore mobile to 60 fps with options off. Then do 7–9 for smoothness, and 5, 6, 10 and 11 to gain headroom for the newer effects.
 
 ## 5. Reproducing
