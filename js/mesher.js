@@ -17,6 +17,25 @@ export const PW = CHUNK + 2, PL = PW * PW;
 // (F1) chunks are meshed in sections SEC blocks high: SECTIONS of them in a chunk, all of them SEC_ALL as bits
 export const SEC = 16, SECTIONS = Math.ceil(H / SEC), SEC_ALL = (1 << SECTIONS) - 1;
 
+// (F2) Cave culling: for each section, which of its six faces (+x, -x, +y, -y, +z, -z: 0 to 5, so a face's
+// opposite is f ^ 1) can see which others through the cells in it that aren't solid. One bit for each pair of
+// faces: 15 bits, VIS_ALL when every face sees every other (a section of open air).
+export const FACE_PAIR = [];
+{
+  let k = 0;
+  for (let a = 0; a < 6; a++) FACE_PAIR.push([]);
+  for (let a = 0; a < 6; a++) for (let b = a + 1; b < 6; b++) { FACE_PAIR[a][b] = FACE_PAIR[b][a] = k++; }
+}
+export const VIS_ALL = (1 << 15) - 1;
+// every pair among the faces in a mask of faces
+const PAIRS_OF = Array.from({ length: 64 }, (_, m) => {
+  let v = 0;
+  for (let a = 0; a < 6; a++) for (let b = a + 1; b < 6; b++) if (m & (1 << a) && m & (1 << b)) v |= 1 << FACE_PAIR[a][b];
+  return v;
+});
+let OPAQUE = new Uint8Array(0);
+const _seen = new Uint8Array(4096), _q = new Uint16Array(4096);
+
 // ---------- face tables for meshing ----------
 // For each of the 6 faces: axis d, sign s, plus per-corner vertex offset, AO neighbour offsets and uv.
 const FACES = [];
@@ -240,9 +259,48 @@ export class MeshSource extends BlockShapes {
     for (let s = 0; s < SECTIONS; s++) {
       if (!(secs & (1 << s))) continue;
       const ya = s === 0 && this.floor ? -1 : s * SEC, yb = Math.min(s * SEC + SEC - 1, H - 1, c.top);
-      sections.push({ s, ...(ya <= yb ? this.buildRange(c, ya, yb) : { solid: null, water: null }) });
+      sections.push({ s, vis: this.sectionVis(s), ...(ya <= yb ? this.buildRange(c, ya, yb) : { solid: null, water: null }) });
     }
     return { sections };
+  }
+
+  // (F2) Which faces of section s see which others (see FACE_PAIR): a flood fill through the cells that aren't
+  // solid (the cells a face is drawn against), noting the faces each open space reaches.
+  sectionVis(s) {
+    const y0 = s * SEC;
+    if (y0 >= this.ny) return VIS_ALL; // (all air: above the chunk's highest block)
+    if (OPAQUE.length !== BLOCKS.length) { OPAQUE = new Uint8Array(BLOCKS.length); for (let i = 0; i < BLOCKS.length; i++) OPAQUE[i] = BLOCKS[i] && i !== AIR && !BLOCKS[i].transparent ? 1 : 0; }
+    const data = this.data, ny = this.ny, seen = _seen, q = _q;
+    // seen: 1 for a solid cell (or one already reached)
+    let open = 0;
+    for (let ly = 0; ly < SEC; ly++) {
+      const y = y0 + ly;
+      for (let lz = 0; lz < CHUNK; lz++) for (let lx = 0; lx < CHUNK; lx++) {
+        const solid = y < ny && OPAQUE[data[lx + 1 + (lz + 1) * PW + (y + 1) * PL]] === 1;
+        seen[lx | (lz << 4) | (ly << 8)] = solid ? 1 : 0;
+        if (!solid) open++;
+      }
+    }
+    if (!open) return 0;
+    if (open === 4096) return VIS_ALL;
+    let vis = 0;
+    for (let i0 = 0; i0 < 4096; i0++) {
+      if (seen[i0]) continue;
+      let head = 0, tail = 0, faces = 0;
+      seen[i0] = 1; q[tail++] = i0;
+      while (head < tail) {
+        const i = q[head++], x = i & 15, z = (i >> 4) & 15, y = i >> 8;
+        if (x === 15) faces |= 1; else if (!seen[i + 1]) { seen[i + 1] = 1; q[tail++] = i + 1; }
+        if (x === 0) faces |= 2; else if (!seen[i - 1]) { seen[i - 1] = 1; q[tail++] = i - 1; }
+        if (y === 15) faces |= 4; else if (!seen[i + 256]) { seen[i + 256] = 1; q[tail++] = i + 256; }
+        if (y === 0) faces |= 8; else if (!seen[i - 256]) { seen[i - 256] = 1; q[tail++] = i - 256; }
+        if (z === 15) faces |= 16; else if (!seen[i + 16]) { seen[i + 16] = 1; q[tail++] = i + 16; }
+        if (z === 0) faces |= 32; else if (!seen[i - 16]) { seen[i - 16] = 1; q[tail++] = i - 16; }
+      }
+      vis |= PAIRS_OF[faces];
+      if (vis === VIS_ALL) break;
+    }
+    return vis;
   }
 
   buildRange(c, ya, yb) {

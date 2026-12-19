@@ -68,7 +68,7 @@ async function sceneStats(page, only = null) {
     if (only) {
       const mobRoots = new Set(m.mobs.mobs.map((x) => x.root));
       const chunkMeshes = new Set();
-      for (const c of m.world.allChunks()) for (const x of [c.solid, c.water]) if (x) chunkMeshes.add(x);
+      m.world.scene.traverse((o) => { if (o.userData.chunks) chunkMeshes.add(o); });
       const underMob = (o) => { for (let p = o; p; p = p.parent) if (mobRoots.has(p)) return true; return false; };
       m.world.scene.traverse((o) => {
         if (!(o.isMesh || o.isPoints || o.isLine || o.isSprite) || !o.visible) return;
@@ -94,4 +94,23 @@ async function sceneStats(page, only = null) {
   }), only);
 }
 
-module.exports = { BASE, check, done, launch, openGame, settle, goTo, sceneStats };
+// An open cell for the camera underground: air with air above, under solid ground, near (x, z) between y lo and hi.
+async function caveSpot(page, x, z, lo, hi) {
+  return page.evaluate(([x, z, lo, hi]) => {
+    const w = window.minicraft.world, B = (id) => id !== 0;
+    for (let r = 0; r < 40; r++) for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
+      if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
+      for (let y = lo; y < hi; y++) {
+        const X = x + dx, Z = z + dz;
+        if (!w.chunkAt(X, Z, y)) continue;
+        if (w.get(X, y, Z) === 0 && w.get(X, y + 1, Z) === 0 && w.get(X, y + 2, Z) === 0 && B(w.get(X, y - 1, Z))) {
+          let roof = 0; for (let k = 3; k < 30; k++) if (B(w.get(X, y + k, Z))) roof++;
+          if (roof > 6) return { x: X + 0.5, y, z: Z + 0.5 };
+        }
+      }
+    }
+    return null;
+  }, [Math.floor(x), Math.floor(z), lo, hi]);
+}
+
+module.exports = { BASE, check, done, launch, openGame, settle, goTo, caveSpot, sceneStats };

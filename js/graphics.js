@@ -223,6 +223,12 @@ void main() {
 // + 32 x how many blocks up a plant this point is), and sway
 // (1 = leaves: the whole block wobbles a little; 2 = the top of a plant: it bends)
 export const GFX_VERT_HEAD = `
+// (F2) where a vertex is in the world: chunks are drawn in a batch, each piece moved to its chunk by its own matrix
+#ifdef USE_BATCHING
+#define gfxModelM (modelMatrix * batchingMatrix)
+#else
+#define gfxModelM modelMatrix
+#endif
 uniform float uTime;
 uniform float uSway;
 varying float vWet;
@@ -241,7 +247,7 @@ vSky = skyR - vWet * 2.0;
 export const GFX_VERT_SWAY = `
 #ifdef GFX_SWAY
 if (uSway > 0.5 && swayK > 0.5) {
-  vec3 swp = (modelMatrix * vec4(position, 1.0)).xyz;
+  vec3 swp = (gfxModelM * vec4(position, 1.0)).xyz;
   // (a plant bends as one piece from its root: every block of a tall one keeps time with the rest, by its
   // column, and sways more the higher up it is: plantH is how many blocks up from the root this point is)
   float ph = swayK > 1.5 ? floor(swp.x) * 0.7 + floor(swp.z) * 0.6 : swp.x * 0.7 + swp.z * 0.6 + swp.y * 0.3;

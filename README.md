@@ -2800,6 +2800,9 @@ guide to how everything works.
 
 ## Version history
 
+- **Performance II (F2)**: new land is made and lit in the background, so walking and flying no longer jerk as it
+  loads. Every chunk is drawn in a few big batches (a handful of draw calls, not one or two a chunk), and caves you
+  can't see into aren't drawn at all: underground, most of the surface drops out too.
 - **Performance I (F1)**: chunks are meshed in 16-high sections, so an edit re-meshes only the part it touches, and
   only the sections in view are drawn. That draws 22–60% fewer triangles at view distance 6. Creature models draw
   about half as many pieces, and creatures past the fog aren't drawn. Distant land is coarser further out. Browser
@@ -3013,7 +3016,9 @@ guide to how everything works.
 | `js/villages.js` | Village plans (sizes, roads, bridges, plots, houses, fields, levelled ground, city walls) and putting them into chunks |
 | `js/buildings.js` | Village buildings: homes with beds, church, smithy, railsmith, machine shop, guard towers, market stalls |
 | `js/world.js` | Chunk streaming, sunlight and torch light propagation across chunks, sending chunks to be meshed (in workers) and showing the results, water flow, raycasting |
-| `js/mesher.js`, `js/mesh-worker.js` | Chunk meshing (face culling + AO + smooth light, separate water mesh) from a snapshot of a chunk and its border; the shapes of fences, walls, wires, stairs and water surfaces. The worker runs it off the main thread |
+| `js/mesher.js`, `js/mesh-worker.js` | Chunk meshing (face culling + AO + smooth light, separate water mesh) from a snapshot of a chunk and its border; the shapes of fences, walls, wires, stairs and water surfaces. The worker runs it off the main thread. Also which faces of each 16-high section can see each other, for cave culling |
+| `js/gen-worker.js`, `js/light.js` | New land made and lit off the main thread: the worker sets up a generator like the game's and makes each chunk; `light.js` lights a chunk by itself (the world then joins the light up across chunk borders) |
+| `js/batch.js` | Every chunk's meshes drawn as a few batches (one draw call each): each 16-high section a piece of one, checked against each camera's view and the cave culling before it's drawn |
 | `js/store.js` | Saving edited chunks to IndexedDB, per world slot (16 bits per block; older one-byte chunks are widened as they load) |
 | `js/legacy.js` | The old 128 × 128 generator, used once to migrate old saves |
 | `js/held.js` | What you hold: blocks and items as solid shapes, your arm (first person) and your character (third person, and other players) |

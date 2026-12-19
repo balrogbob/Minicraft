@@ -18,10 +18,11 @@ Playwright must be installed where Node can find it (`run.sh` sets `NODE_PATH` t
 | `mp.js` | Two players on the server: an edit reaches the other player and is meshed right |
 | `creatures.js` | Creature models merge their boxes, keep moving parts, and hide past the fog |
 | `farland.js` | Far-land tiles refine near the player, coarsen far off, and cover the view ring |
-| `perf.js` | Draw calls, triangles and frame rate at fixed spots, desktop-sized and phone-sized |
+| `caves.js` | Land made in a worker matches the main thread's; light is settled across chunk borders; cave culling leaves sections out but draws the same picture, pixel for pixel; the chunk batches stay consistent |
+| `perf.js` | Draw calls, triangles and frame rate at fixed spots (on the surface, in caves, inside rock), desktop-sized and phone-sized; and the walking hitch: the world's own work in each frame while flying in a line, with the CPU slowed down like a phone's (`ONLY=walk` for just that) |
 
 `lib.js` has the shared helpers: `openGame` starts a fresh world on a fixed seed (`?seed=` in the address),
-`settle` waits for every chunk in view to be meshed, `goTo` moves the player, and `sceneStats` adds up what one
+`settle` waits for every chunk in view to be meshed, `goTo` moves the player, `caveSpot` finds open space underground, and `sceneStats` adds up what one
 frame draws. Tests use `window.minicraft`, the game's handle for tests, and `world.verifyMeshes()`, which meshes
 each shown chunk again and lists any whose triangles differ from what's on screen.
 
