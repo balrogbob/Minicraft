@@ -8,10 +8,10 @@
 //   torch shadows (0-50) - the nearest lights that aren't in sunlight cast shadows too
 //   torchDay   - (v40) ...and the ones in sunlight as well (their shadows show in shade: under roofs, in doorways)
 //   godrays (0-2) - shafts of sunlight around things that hide the sun: 1 classic (smeared out from the sun's
-//                 spot on the screen: cheap, only while you look towards the sun), 2 volumetric (v47: the air
+//                 spot on the screen: cheap, only while you look towards the sun), 2 volumetric (F10: the air
 //                 along each view ray lit or shaded by the sun shadow picture: beams through windows, tree gaps
 //                 and cave mouths, from any angle, coloured by stained glass; needs sun shadows, else classic)
-//   clouds     - (v47) cloud shadows: the drifting clouds shade the ground under them
+//   clouds     - (F10) cloud shadows: the drifting clouds shade the ground under them
 //   sway       - leaves and plants move in the wind
 //   reflections - water mirrors the world above it (the scene drawn again, upside down)
 //   ripple     - the view wobbles while your head is under water
@@ -117,7 +117,7 @@ export const gfxUniforms = {
   uVoxStr: { value: 0 },
   uPTPass: { value: 0 }, // (v46: path tracing: which picture of the scene is being drawn, see renderPathTraced)
   uPTFar: { value: 1000 },
-  uCloudMap: { value: null }, // (v47) cloud shadows: the sky's cloud pattern, and (drift, blocks across, height, strength)
+  uCloudMap: { value: null }, // (F10) cloud shadows: the sky's cloud pattern, and (drift, blocks across, height, strength)
   uCloud: { value: new THREE.Vector4(0, 512, 136, 0) },
 };
 // (v48) the world materials compile only the effects that are switched on. Each effect is a #define rather
@@ -139,7 +139,7 @@ export function gfxDefines(o) {
   if (o.water || o.shadows || o.traced || o.pathtrace) d.GFX_SHINE = '';
   return d;
 }
-// (v47) how much cloud is between p and the sun: 0 clear .. 1 under a cloud (soft-edged: 5 taps)
+// (F10) how much cloud is between p and the sun: 0 clear .. 1 under a cloud (soft-edged: 5 taps)
 export const GFX_CLOUD = `
 uniform sampler2D uCloudMap;
 uniform vec4 uCloud;
@@ -172,7 +172,7 @@ vec2 gfxOct(vec3 n) {
   if (n.y < 0.0) e = (1.0 - abs(n.zx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0, n.z >= 0.0 ? 1.0 : -1.0);
   return e * 0.5 + 0.5;
 }
-// (v47) b: glow 0-31, + 32 x shine (0 matt, 1 glassy: ice, glass, obsidian, 2 metal, 3 wet ground), + 128 if it moves
+// (F10) b: glow 0-31, + 32 x shine (0 matt, 1 glassy: ice, glass, obsidian, 2 metal, 3 wet ground), + 128 if it moves
 float gfxPTShine = 0.0;
 vec4 gfxPTOut(vec3 albedo, vec3 wp, vec3 n, float emit, float moving) {
   if (uPTPass < 1.5) return vec4(gfxSRGB(albedo), 1.0);
@@ -503,7 +503,7 @@ sunT *= 1.0 - gfxSunK * (1.0 - gfxSunVis);
 #endif
 float gfxCl = 1.0;
 #ifdef GFX_CLOUDS
-if (uCloud.w > 0.0 && sunT > 0.0) { gfxCl = 1.0 - uCloud.w * gfxCloud(vWorldP, uSunDir); sunT *= gfxCl; } // (v47)
+if (uCloud.w > 0.0 && sunT > 0.0) { gfxCl = 1.0 - uCloud.w * gfxCloud(vWorldP, uSunDir); sunT *= gfxCl; } // (F10)
 #endif
 #ifdef GFX_VOX
 vec2 gfxAmb = vec2(1.0);
@@ -642,7 +642,7 @@ void main() {
   for (int i = 0; i < 40; i++) { acc += glow(uv) * w; w *= 0.96; uv += step1; }
   gl_FragColor = vec4(vec3(acc / 40.0), 1.0);
 }`;
-// (v47) volumetric sun shafts: march the view ray through the air, asking the sun shadow picture at each step
+// (F10) volumetric sun shafts: march the view ray through the air, asking the sun shadow picture at each step
 // whether sunlight reaches it (and through what colour of stained glass, and under how much cloud); light seen
 // mostly towards the sun, a little all round
 const SUNVOL_FRAG = `uniform sampler2D tDepth; uniform mat4 uInvProj; uniform mat4 uCamWorld; uniform vec3 uCamPos;

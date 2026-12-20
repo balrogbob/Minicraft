@@ -31,13 +31,13 @@ const { check, done, launch, openGame } = require('./lib');
     return {
       recipes: [B.WEATHERVANE, B.BAROMETER, B.FLEECE_COVER, B.CARTOGRAPHY_TABLE].map(rec), glass: B.RECIPES.some((r) => r.in.some(([id]) => id === B.SEA_GLASS)),
       mussels: STATION_KINDS.oven.recipes.some((r) => r.out[0] === B.STEAMED_MUSSELS && r.in[0][0] === B.MUSSEL),
-      tide: [B.BLOCKS[B.TIDE_WATER].liquid, B.isWetId(B.TIDE_WATER), B.BLOCKS[B.TIDE_WATER].drop], spring: [B.BLOCKS[B.HOT_SPRING].liquid, B.BLOCKS[B.HOT_SPRING].grows],
+      tide: [B.BLOCKS[B.TIDE_WATER].liquid, B.isWaterId(B.TIDE_WATER), B.BLOCKS[B.TIDE_WATER].drop], spring: [B.BLOCKS[B.HOT_SPRING].liquid, B.BLOCKS[B.HOT_SPRING].grows],
       sensors: [B.BLOCKS[B.WEATHERVANE].sensor, B.BLOCKS[B.BAROMETER].sensor], tender: B.TENDER_CROPS.has(B.CARROT_CROP),
     };
   });
   check('a weathervane, a barometer, fleece covers and a cartography table can be made; sea glass makes glass', defs.recipes.every(Boolean) && defs.glass, defs);
   check('mussels steam in an oven', defs.mussels, defs);
-  check('tide water is wet, and drops nothing; a hot spring steams', defs.tide[0] && defs.tide[1] && defs.tide[2] === 0 && defs.spring[0] && defs.spring[1] === 'steam', defs);
+  check('tide water is water, and drops nothing; a hot spring steams', defs.tide[0] && defs.tide[1] && defs.tide[2] === 0 && defs.spring[0] && defs.spring[1] === 'steam', defs);
   check('the vane and the barometer are sensors; carrots are tender', defs.sensors.join() === 'vane,barometer' && defs.tender, defs);
 
   // ---------- the forecast ----------
@@ -157,14 +157,14 @@ const { check, done, launch, openGame } = require('./lib');
   // ---------- tides ----------
   const tide = await page.evaluate(async () => {
     const m = window.minicraft, w = m.world, B = await import('./js/blocks.js'), { SEA_LEVEL } = await import('./js/terrain.js');
-    const count = () => { let n = 0, wrongY = 0; for (const c of w.chunks.values()) c.data.forEach((v, i) => { if (v === B.TIDE_WATER) { n++; if ((i >> 8) + (c.y0 ?? 0) !== SEA_LEVEL + 1) wrongY++; } }); return [n, wrongY]; };
-    m.sky.time = 0.1; for (let i = 0; i < 400; i++) m.tickTides(0.1);
+    const count = () => { let n = 0, wrongY = 0; for (const c of w.chunks.values()) c.data.forEach((v, i) => { if (B.isTide(v)) { n++; if ((i >> 8) + (c.y0 ?? 0) !== SEA_LEVEL + 1) wrongY++; } }); return [n, wrongY]; };
+    m.sky.time = 0.1; m.tickTides(0, true);
     const high = count(), hi = m.tideHigh();
-    m.sky.time = 0.3; for (let i = 0; i < 400; i++) m.tickTides(0.1);
+    m.sky.time = 0.3; m.tickTides(0, true);
     const low = count(), lo = m.tideHigh();
     return { high, low, hi, lo };
   });
-  check('at high tide the shore\'s edge fills, a block up, and nowhere else', tide.hi && tide.high[0] > 50 && tide.high[1] === 0, tide);
+  check('at high tide the sea rises a block (see water.js), and nowhere else', tide.hi && tide.high[0] > 50 && tide.high[1] === 0, tide);
   check('at low tide it empties again', !tide.lo && tide.low[0] === 0, tide);
 
   // ---------- a hot spring ----------

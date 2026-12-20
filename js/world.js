@@ -3,9 +3,9 @@
 import * as THREE from 'three';
 import {
   BLOCKS, AIR, LEAVES, LOG, isLeaves, FRUIT_SAPLING, FRUITS, fruitLeaves, saplingLeaves, GLASS, DIRT, GRASS, WATER, MAX_LIGHT, SUGAR_CANE, MAX_CANE_HEIGHT,
-  PUMPKIN, isWheat, WATER_FLOW, WATER_FALL, WATER_WHEEL, isWaterId, isFlowing, waterLevel, LAVA, OBSIDIAN, COBBLE, FLOWERS, isFlower, isWetId,
+  PUMPKIN, isWheat, flowId, WATER_FALL, WATER_WHEEL, isWaterId, isFlowing, waterLevel, LAVA, OBSIDIAN, COBBLE, FLOWERS, isFlower, isWetId,
 } from './blocks.js';
-import { PALM_SAPLING, PALM_FRONDS, PALM_CROWN, SAND, STONE, EXTRA_BLOCKS, plainBlock, QUIETWATER, TIDE_WATER, HOT_SPRING } from './blocks.js';
+import { PALM_SAPLING, PALM_FRONDS, PALM_CROWN, SAND, STONE, EXTRA_BLOCKS, plainBlock, QUIETWATER, isTide, HOT_SPRING } from './blocks.js';
 
 // Water wheels let water run through their cell (and over them); see waterAt().
 const isWheel = (id) => id === WATER_WHEEL || id === WATER_WHEEL + 1;
@@ -242,13 +242,13 @@ export class World {
     return BLOCKS[c.data[cellIndex(x, y, z)]]?.solid ?? false;
   }
 
-  isWater(x, y, z) { const id = this.waterAt(x, y, z); return isWaterId(id) || id === QUIETWATER || id === TIDE_WATER || id === HOT_SPRING; } // ((R3) quietwater swims like water)
+  isWater(x, y, z) { const id = this.waterAt(x, y, z); return isWaterId(id) || id === QUIETWATER || id === HOT_SPRING; } // ((R3) quietwater swims like water)
 
   // The water in a cell: the block itself, except that a water wheel's cell can hold flowing water too
   // (kept in wheelWater rather than in the block data).
   waterAt(x, y, z) {
     const id = this.get(x, y, z);
-    return isWheel(id) ? this.wheelWater.get(pack(x, y, z)) ?? AIR : isWetId(id) && id !== TIDE_WATER ? WATER : id; // (v44: sea plants stand in still water; F5: nothing runs from the tide)
+    return isWheel(id) ? this.wheelWater.get(pack(x, y, z)) ?? AIR : isWetId(id) ? WATER : id; // (v44: sea plants stand in still water)
   }
 
   lightAt(x, y, z) {
@@ -296,7 +296,7 @@ export class World {
       }
     }
     const li = cellIndex(x, y, z), old = c.data[li];
-    if (id === AIR && isWetId(old) && old !== TIDE_WATER) id = WATER; // (v44) a sea plant broken leaves its water behind
+    if (id === AIR && isWetId(old)) id = WATER; // (v44) a sea plant broken leaves its water behind
     c.data[li] = id;
     if (id !== AIR && y > c.top) c.top = y; // (see lightChunk)
     if (isWheel(old) && !isWheel(id)) this.wheelWater.delete(pack(x, y, z));
@@ -696,7 +696,7 @@ export class World {
   // below sea level that touches it, as still "source" water, so holes dug by the sea flood but it
   // never runs away. Water poured from a bucket above sea level is a source too, and runs: it falls
   // straight down over edges, and on a floor spreads sideways, one level weaker per block, for up to
-  // 7 blocks. Flowing water drains away again when its source is taken.
+  // 15 blocks (F10: it was 7). Flowing water drains away again when its source is taken.
   tickWater(dt) {
     if (!this.flow.length) return;
     this.flowTimer += dt;
@@ -718,6 +718,7 @@ export class World {
   }
 
   updateWater(x, y, z) {
+    const isRunner = (id) => isWaterId(id) && !isTide(id); // (nothing runs from the tide)
     const wheel = isWheel(this.get(x, y, z));
     let id = this.waterAt(x, y, z);
     const open = id === AIR || isFlowing(id);
@@ -731,14 +732,14 @@ export class World {
     // what a flowing cell should be, from the water around it
     if (open) {
       let want = AIR;
-      if (isWaterId(this.waterAt(x, y + 1, z))) want = WATER_FALL;
+      if (isRunner(this.waterAt(x, y + 1, z))) want = WATER_FALL;
       else {
         let m = 0;
         for (const [dx, dz] of SIDES) {
           const nid = this.waterAt(x + dx, y, z + dz);
-          if (isWaterId(nid) && this.isFloor(x + dx, y - 1, z + dz)) m = Math.max(m, waterLevel(nid));
+          if (isRunner(nid) && this.isFloor(x + dx, y - 1, z + dz)) m = Math.max(m, waterLevel(nid));
         }
-        if (m >= 2) want = WATER_FLOW + m - 2;
+        if (m >= 2) want = flowId(m - 1);
       }
       if (want !== id) { this.setWater(x, y, z, want, wheel); id = want; }
       if (id === AIR) return;
@@ -754,7 +755,7 @@ export class World {
       for (const [dx, dz] of SIDES) {
         const nid = this.get(x + dx, y, z + dz);
         if (!this.chunkAt(x + dx, z + dz, y)) continue;
-        if (nid === AIR || (isFlowing(nid) && nid !== WATER_FALL && waterLevel(nid) < next)) this.setBlock(x + dx, y, z + dz, WATER_FLOW + next - 1);
+        if (nid === AIR || (isFlowing(nid) && nid !== WATER_FALL && waterLevel(nid) < next)) this.setBlock(x + dx, y, z + dz, flowId(next));
       }
     }
   }

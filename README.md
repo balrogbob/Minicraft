@@ -714,9 +714,11 @@ in and closes the view right down. The sky clouds over and the day dims. Rain ma
   one just sown dies. **Hail** up in the mountains flattens them too. A crop is spared under glass (in a greenhouse),
   with a fire or lamp close by, or under a **fleece cover** (2 wool, 4 sticks makes two). Ripe crops and hardy ones
   like wheat aren't hurt. On peaceful, or with hazards off, crops are never hurt.
-- **Tides.** Twice a day the sea comes a block up the shore and goes back. At low tide look in the **rock pools** along
-  the beaches for **mussels** (steam three in an oven) and **sea glass** (four make two stained glass). Crabs scuttle
-  about the shore.
+- **Tides.** Twice a day the sea rises a block and goes back down. All the water within 64 blocks of the shore rises
+  (so a lake or bay smaller than that rises all over), easing back down to the open sea's level further out. At the
+  water's edge it runs out over the beach as flowing water does, up to 15 blocks, a little lower each block. At low
+  tide look in the **rock pools** along the beaches for **mussels** (steam three in an oven) and **sea glass** (four
+  make two stained glass). Crabs scuttle about the shore.
 - **Hot springs** steam near volcanoes, and now and then in warm land, ringed with mineral crust. A bath mends you
   slowly, cures a chill and leaves you warm for a while. They never freeze.
 
@@ -1522,7 +1524,7 @@ you have some of that metal.
 
 **Flowing water.** Fill a wooden bucket from still water (the sea refills behind it) and tap a block to
 pour it out. Poured above sea level, it's a source: it falls straight down over edges, and on a floor
-spreads out up to 7 blocks, lower the further it runs. Take the source back up with a bucket and the flow
+spreads out up to 15 blocks, a sixteenth of a block lower for each block it runs. Take the source back up with a bucket and the flow
 drains away. Water at or below sea level just fills the hole, as before.
 
 **Parts** (all at a crafting table):
@@ -2976,6 +2978,12 @@ stands (which take your clothes along with your armour, and give them back).
 
 ## Version history
 
+- **Water in sixteen levels, and a real tide (F10)**: flowing water now runs 15 blocks from its source, in sixteen
+  levels, a sixteenth lower each block (running water in older saves carries on in the new levels). The tide is
+  redone: at high tide the sea rises a block over everything within 64 blocks of the shore (all of a smaller lake)
+  and runs out over the beach up to 15 blocks, instead of a two-block ring around the shore that left holes and
+  stray patches in lakes. Each game works the tide out for itself, a little each frame, and it's never saved or sent,
+  so old tide water in saves and on servers is cleared.
 - **The desktop app (F9)**: Minicraft for Windows, macOS and Linux, running offline from its own files with its
   storage in the app's data folder; **Host a game** runs the multiplayer server inside the app for others on your
   network; real save and open dialogs; F11 for full screen, and no browser keys in the way. Version tags build the

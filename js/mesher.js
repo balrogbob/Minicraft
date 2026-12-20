@@ -4,7 +4,7 @@
 // Also the shapes of joined blocks (fences, walls, panes, wires, stairs) and water surfaces, which the world
 // uses for collision as well (see World in world.js, which shares these methods).
 import {
-  BLOCKS, AIR, isLeaves, WATER, MAX_LIGHT, WATER_FALL, WATER_WHEEL, isWaterId, waterLevel, PUMP, SPOUT, T, FACING_DIRS, isWetId, STONE,
+  BLOCKS, AIR, isLeaves, WATER, MAX_LIGHT, WATER_FALL, WATER_WHEEL, isWaterId, waterLevel, WATER_LEVELS, PUMP, SPOUT, T, FACING_DIRS, isWetId, STONE,
 } from './blocks.js';
 import { TILE, ATLAS_COLS } from './textures.js';
 import { CHUNK, H } from './terrain.js';
@@ -205,8 +205,9 @@ export class BlockShapes {
   // flowing water is lower the further it has run, and water with water above fills the cell.
   waterHeight(x, y, z, id) {
     if (isWaterId(this.waterAt(x, y + 1, z))) return 1;
-    if (id === WATER || id === WATER_FALL) return WATER_TOP;
-    return Math.max(0.12, (WATER_TOP * waterLevel(id)) / 8);
+    const level = waterLevel(id);
+    if (id === WATER || level >= WATER_LEVELS) return WATER_TOP;
+    return Math.max(1 / 16, (WATER_TOP * level) / WATER_LEVELS); // (F10: in sixteenths)
   }
 
 }

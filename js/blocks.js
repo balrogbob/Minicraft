@@ -29,13 +29,14 @@ export const AIR = 0, GRASS = 1, DIRT = 2, STONE = 3, COBBLE = 4, LOG = 5, PLANK
   SAPLING = 92, // grows into a tree
   GRAVEL = 93, CLAY = 94, CLAY_BRICKS = 95, FIRE_BRICKS = 96,
   // (ids 100..189 are items; more blocks continue from 190)
-  WATER_FLOW = 190, // 190..196: flowing water, level 1..7 (7 is next to the source)
+  OLD_FLOW = 190, // 190..196: flowing water as it was before F10, level 1..7 (now read as levels 2..14)
   WATER_FALL = 197, // falling water
   CRUSHER = 198, // 198..201: + facing
   WATER_WHEEL = 202, // 202 = axle along x, 203 = along z
   KINETIC = 204, // 204..230: shafts, small gears and large gears; see kineticId()
   BLAST_SMELTER = 231, // 231..238: + facing, + 4 while burning
-  // (ids 239..399 are unused or items; blocks continue from 400)
+  WATER_FLOW = 240, // 240..254: (F10) flowing water, level 1..15 (15 is next to the source)
+  // (ids 255..399 are unused or items; blocks continue from 400)
   CHEST = 400, // 400..403: + facing
   IRON_CHEST = 404, // 404..407: + facing
   LADDER = 408, // 408..411: + facing (it faces away from the wall it's fixed to)
@@ -317,15 +318,34 @@ block(BLAST_CHARGE, { name: 'Blasting Charge', sound: 'wool', top: T.CHARGE_TOP,
 block(LAVA, { name: 'Lava', tex: T.LAVA, liquid: true, hardness: Infinity, drop: 0, light: 15, sound: 'water', blastproof: true });
 block(OBSIDIAN, { name: 'Obsidian', tex: T.OBSIDIAN, hardness: 25, tool: 'pick', needsTool: true, tier: 5, blastproof: true });
 block(WATER, { name: 'Water', transparent: true, liquid: true, hardness: Infinity, drop: 0, sound: 'water' });
-// Flowing water: spreads out from a source (placed with a water bucket) and falls over edges.
-for (let level = 1; level <= 7; level++) {
+// Flowing water: spreads out from a source (placed with a water bucket) and falls over edges. (F10) A source
+// is level 16, and each block the water runs out from it is a level lower, down to 1: it runs 15 blocks.
+export const WATER_LEVELS = 16;
+for (let level = 1; level < WATER_LEVELS; level++) {
   block(WATER_FLOW + level - 1, { name: 'Water', transparent: true, liquid: true, hardness: Infinity, drop: 0, sound: 'water', variantOf: WATER });
 }
+// (running water saved before F10, in eight levels: it reads as the nearest new level, and runs on from there)
+for (let level = 1; level <= 7; level++) {
+  block(OLD_FLOW + level - 1, { name: 'Water', transparent: true, liquid: true, hardness: Infinity, drop: 0, sound: 'water', variantOf: WATER });
+}
 block(WATER_FALL, { name: 'Water', transparent: true, liquid: true, hardness: Infinity, drop: 0, sound: 'water', variantOf: WATER });
-export const isWaterId = (id) => id === WATER || (id >= WATER_FLOW && id <= WATER_FALL);
-export const isFlowing = (id) => id >= WATER_FLOW && id <= WATER_FALL;
-// How strongly a water cell pushes water outward: 8 for a source or falling water, else its level.
-export const waterLevel = (id) => (id === WATER || id === WATER_FALL ? 8 : id >= WATER_FLOW && id < WATER_FALL ? id - WATER_FLOW + 1 : 0);
+// (F10) The tide: still water a block over the sea at high tide (1947), and the water it runs out over the beach
+// with, levels 1..15 (1964..1978). Worked out afresh by each game from the time of day, never saved as a change.
+const TIDE_ID = 1947, TIDE_RUN = 1964;
+export const isTide = (id) => id === TIDE_ID || (id >= TIDE_RUN && id < TIDE_RUN + WATER_LEVELS - 1);
+export const isWaterId = (id) => id === WATER || (id >= OLD_FLOW && id <= WATER_FALL) || (id >= WATER_FLOW && id < WATER_FLOW + WATER_LEVELS - 1) || isTide(id);
+// water that runs (and that the water sim works out): not the sea, and not the tide
+export const isFlowing = (id) => (id >= OLD_FLOW && id <= WATER_FALL) || (id >= WATER_FLOW && id < WATER_FLOW + WATER_LEVELS - 1);
+export const flowId = (level) => WATER_FLOW + level - 1;
+// How strongly a water cell pushes water outward: 16 for a source, falling water or the tide's still water,
+// else its level.
+export const waterLevel = (id) => {
+  if (id === WATER || id === WATER_FALL || id === TIDE_ID) return WATER_LEVELS;
+  if (id >= WATER_FLOW && id < WATER_FLOW + WATER_LEVELS - 1) return id - WATER_FLOW + 1;
+  if (id >= TIDE_RUN && id < TIDE_RUN + WATER_LEVELS - 1) return id - TIDE_RUN + 1;
+  if (id >= OLD_FLOW && id < WATER_FALL) return 2 * (id - OLD_FLOW + 1);
+  return 0;
+};
 const torch = { name: 'Torch', sound: 'wood', tex: T.TORCH, transparent: true, solid: false, shape: 'torch', hardness: 0, light: 14, drop: TORCH };
 block(TORCH, torch);
 WALL_TORCH_DIRS.forEach((wall, i) => block(TORCH_WALL_W + i, { ...torch, wall, variantOf: TORCH }));
@@ -3445,7 +3465,7 @@ export const CORAL_FAN = 1535; // 1535..1538: the fans, in the same colours
 export const SEA_GRASS = 1539, KELP = 1540;
 export const DRIED_KELP = 3244;
 export const CORALS = ['Red', 'Yellow', 'Blue', 'Pink'];
-export const isWetId = (id) => (id >= CORAL_FAN && id <= KELP) || id === OYSTER_BED || id === MUSSEL_BED || id === TIDE_WATER; // (next Ca: and oyster beds; F5: mussels, and the tide)
+export const isWetId = (id) => (id >= CORAL_FAN && id <= KELP) || id === OYSTER_BED || id === MUSSEL_BED; // (next Ca: and oyster beds; F5: mussels. F10: the tide is water now)
 Object.assign(T, { CORAL: 477, CORAL_FAN: 481, SEA_GRASS: 485, KELP: 486 }); // (477..480 coral, 481..484 fans)
 const wet = { ...plant, sound: 'water', wet: true };
 CORALS.forEach((c, i) => {
@@ -4160,14 +4180,14 @@ RECIPES.push(
 // ---------- (F5) weather, crops and the coast ----------
 // A weathervane turns each dawn to the next day's wind; a barometer signals (and tells you, tapped) when rain or a
 // storm is coming in the next half day, from the weather planned ahead (see weather.js). A fleece cover laid over a
-// crop keeps frost and hail off it. Tide water is the sea's one-block rise on the shore twice a day: still water of
-// its own, drawn as the sea, that nothing flows from. Rock pools on the shore hold mussels and sea glass; hot springs
+// crop keeps frost and hail off it. Tide water is the sea's one-block rise twice a day (see isTide above, and
+// tickTides in main.js). Rock pools on the shore hold mussels and sea glass; hot springs
 // (their water warm, so it never freezes) lie near volcanoes and in warm land, ringed with mineral crust. The
 // cartography table copies, merges, locks and brings up to date charts (maps on paper) and renames waypoints.
 Object.assign(T, { VANE: 586, BARO: 587, BARO_ON: 588, HOT_SPRING: 589, CRUST: 590, MUSSEL: 591, SEA_GLASS: 592, CARTO_TOP: 593, CARTO_SIDE: 594 });
 export const WEATHERVANE = 1940, // 1940..1943: + facing (the way tomorrow's wind blows)
   BAROMETER = 1944, // 1945: signalling
-  FLEECE_COVER = 1946, TIDE_WATER = 1947, HOT_SPRING = 1948, MINERAL_CRUST = 1949, MUSSEL_BED = 1950, SEA_GLASS_PEBBLES = 1951,
+  FLEECE_COVER = 1946, TIDE_WATER = TIDE_ID, HOT_SPRING = 1948, MINERAL_CRUST = 1949, MUSSEL_BED = 1950, SEA_GLASS_PEBBLES = 1951,
   CARTOGRAPHY_TABLE = 1952;
 export const MUSSEL = 3447, STEAMED_MUSSELS = 3448, SEA_GLASS = 3449, CHART = 3450;
 // the crops frost and hail hurt (those from v26, v27 and v34; wheat is hardy)
@@ -4184,6 +4204,8 @@ for (let k = 0; k < 2; k++) {
 block(FLEECE_COVER, { name: 'Fleece Cover', sound: 'wool', hardness: 0.3, transparent: true, solid: false,
   model: [[0, 0, 0, 16, 1, 16, T.WOOL], [0, 1, 0, 1, 4, 1, T.PLANKS], [15, 1, 0, 16, 4, 1, T.PLANKS], [0, 1, 15, 1, 4, 16, T.PLANKS], [15, 1, 15, 16, 4, 16, T.PLANKS]], boxes: [[0, 0, 0, 16, 2, 16]] });
 block(TIDE_WATER, { name: 'Tide Water', sound: 'water', liquid: true, transparent: true, solid: false, hardness: Infinity, drop: 0, model: [], boxes: [] });
+export const TIDE_FLOW = TIDE_RUN; // + level - 1
+for (let level = 1; level < WATER_LEVELS; level++) block(TIDE_FLOW + level - 1, { ...BLOCKS[TIDE_WATER], variantOf: TIDE_WATER });
 block(HOT_SPRING, { name: 'Hot Spring', tex: T.HOT_SPRING, sound: 'water', liquid: true, transparent: true, solid: false, hardness: Infinity, drop: 0, light: 4, grows: 'steam' });
 block(MINERAL_CRUST, { name: 'Mineral Crust', tex: T.CRUST, sound: 'stone', hardness: 1.2, tool: 'pick' });
 block(MUSSEL_BED, { ...plant, sound: 'stone', wet: true, name: 'Mussel Bed', tex: T.MUSSEL, hardness: 0.6, drop: () => [[MUSSEL, 1 + (Math.random() < 0.5 ? 1 : 0)]] });

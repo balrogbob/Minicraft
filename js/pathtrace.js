@@ -406,7 +406,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     irr += lightAt(L, wp, o, N) * (f32(u.nLights) / f32(min(u.nLights, 2u)));
   }
   textureStore(outIrr, gid.xy, vec4f(min(irr, vec3f(24.0)), dist));
-  // (v47) what shiny things mirror, and the light caught in the air on the way here
+  // (F10) what shiny things mirror, and the light caught in the air on the way here
   var spec = inscatter(u.camPos, rd, min(dist, 64.0), select(1.0, 0.0, dot(sunHere, vec3f(1.0)) > 0.001));
   let sh = shineOf(ne.b);
   if (sh != 0u) {
@@ -640,7 +640,7 @@ export class PathTracer {
     const half = () => d.createTexture({ size: [this.hw, this.hh], format: 'rgba16float', usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING });
     this.g = [full(), full(), full(), full()];
     this.cur = half(); this.hist = [half(), half()]; this.histD = [half(), half()]; this.filt = [half(), half()];
-    this.curS = half(); this.histS = [half(), half()]; // (v47: reflections and light in the air)
+    this.curS = half(); this.histS = [half(), half()]; // (F10: reflections and light in the air)
     this.textures = [...this.g, this.cur, ...this.hist, ...this.histD, ...this.filt, this.curS, ...this.histS];
     if (this.headless) { this.out = d.createTexture({ size: [w, h], format: 'rgba8unorm', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC }); this.textures.push(this.out); }
     const v = (t) => t.createView();

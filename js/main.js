@@ -97,7 +97,7 @@ import { Logic } from './logic.js';
 import { BOOK_QUILL, WRITTEN_BOOK, BLANK_ROLL, MUSIC_ROLL, INK, NOTE_BLOCK, NOTE_PITCHES, isNoteBlock, LECTERN, isLectern, PRINTING_PRESS, MUSIC_BOX, isMusicBox, INSTRUMENT_OF, TERRACOTTA as E2_TERRACOTTA } from './blocks.js';
 import { BLUEPRINT, BLUEPRINT_BOOK, BUILDERS_SATCHEL, MISSING_BLOCK } from './blocks.js';
 import { MAX_CHART, CHART_MARKS } from './writing.js';
-import { WEATHERVANE, FLEECE_COVER, TIDE_WATER, HOT_SPRING, TENDER_CROPS, CARTOGRAPHY_TABLE, CHART } from './blocks.js';
+import { WEATHERVANE, FLEECE_COVER, TIDE_WATER, TIDE_FLOW, isTide, WATER_LEVELS, HOT_SPRING, TENDER_CROPS, CARTOGRAPHY_TABLE, CHART } from './blocks.js';
 import { PAINT_ROLLER, ROLLER_COATS, ROLLER_MAX, STAINED_PANE, GLAZED_TILE, POLYMER_BLOCK, PAINTED_DOOR } from './blocks.js';
 import { BP_MAX, MAX_CODE, capture as captureBp, encode as encodeBp, decode as decodeBp, transform as transformBp, solidCount as solidCountBp, toCode, fromCode, fileBytes, forgetTurns } from './blueprints.js';
 import { CellCloud } from './ghosts.js';
@@ -178,7 +178,7 @@ const settings = (() => {
   s.gfx = { ...GFX_DEFAULTS, ...(s.gfx && typeof s.gfx === 'object' ? s.gfx : {}) };
   s.gfx.torches = Math.max(0, Math.min(MAX_TORCH_SHADOWS, s.gfx.torches | 0));
   s.gfx.traced = Math.max(0, Math.min(2, s.gfx.traced | 0));
-  s.gfx.godrays = Math.max(0, Math.min(2, s.gfx.godrays | 0)); // (v47: was on/off; on is classic)
+  s.gfx.godrays = Math.max(0, Math.min(2, s.gfx.godrays | 0)); // (F10: was on/off; on is classic)
   s.gfx.shafts = Math.max(0, Math.min(MAX_TORCH_SHADOWS, s.gfx.shafts | 0));
   s.gfx.torchRate = Math.max(1, Math.min(MAX_TORCH_SHADOWS, s.gfx.torchRate | 0 || 2));
   s.gfx.shadows = s.gfx.shadows === true ? 2 : Math.max(0, Math.min(2, s.gfx.shadows | 0)); // (v36 saved on/off)
@@ -322,7 +322,7 @@ function addTorchLight(mat, water = false) {
       // which way it faces and how much it glows; see renderPathTraced in graphics.js)
       .replace('#include <dithering_fragment>', '#include <dithering_fragment>\n#ifdef GFX_PT\n' +
         'if (uPTPass > 0.5) { float ptE = vGlow > 0.5 ? texture2D(uGlowMap, vMapUv).r : 0.0;\n' +
-        // (v47: and how shiny it is, for path-traced reflections: metal, glassy, or a wet patch of open ground after rain)
+        // (F10: and how shiny it is, for path-traced reflections: metal, glassy, or a wet patch of open ground after rain)
         (water ? '' : '  float ptS = texture2D(uGlowMap, vMapUv).b; vec3 ptN = gfxNormal(); gfxPTShine = ptS > 0.8 ? 2.0 : ptS > 0.3 ? 1.0 : 0.0;\n' +
           '  if (gfxPTShine < 0.5 && uWet > 0.0 && ptN.y > 0.7 && vSky > 0.85 && uWet * (fract(sin(dot(floor(vWorldP.xz * 2.0), vec2(12.99, 78.23))) * 437.58) * 0.5 + 0.5 * sin(vWorldP.x * 0.7 + 1.3 * sin(vWorldP.z * 0.5))) > 0.45) gfxPTShine = 3.0;\n') +
         '  gl_FragColor = gfxPTOut(baseC / max(vColor.rgb, vec3(0.05)), vWorldP, gfxNormal(), ptE, 0.0); if (uPTPass < 1.5) gl_FragColor.a = diffuseColor.a; }\n#endif\n');
@@ -373,7 +373,7 @@ gfx.findLights = (n) => {
   found.sort((a, b) => a.d - b.d);
   return found.slice(0, n);
 };
-// (v47) path tracing's lights: every light within 32 blocks, in sun or not, and the open tops of lava as lights too,
+// (F10) path tracing's lights: every light within 32 blocks, in sun or not, and the open tops of lava as lights too,
 // gathered into patches 4 blocks across (a patch's light is as wide as the patch and stronger the more lava it holds)
 gfx.findPTLights = (n) => {
   if (!world || !player) return [];
@@ -5345,7 +5345,7 @@ function placeInner() {
   if (!id) return;
   const x = target.x + target.nx, y = target.y + target.ny, z = target.z + target.nz;
   let there = world.get(x, y, z);
-  if (there === TIDE_WATER) there = AIR; // (F5: the tide gives way)
+  if (isTide(there)) there = AIR; // (F5: the tide gives way)
   if (!world.inBounds(x, y, z) || (there !== AIR && !isWaterId(there))) return;
   if (id === TORCH) {
     // torches need a solid block to stand on or hang from, and can't go underwater or on ceilings
@@ -5603,7 +5603,7 @@ function useBucket(id) {
   if (!target) return;
   const x = target.x + target.nx, y = target.y + target.ny, z = target.z + target.nz;
   const there = world.get(x, y, z);
-  if (!world.inBounds(x, y, z) || (there !== AIR && !isFlowing(there))) return;
+  if (!world.inBounds(x, y, z) || (there !== AIR && !isFlowing(there) && !isTide(there))) return;
   world.setBlock(x, y, z, id === BK.QUIET_BUCKET ? BK.QUIETWATER : WATER);
   inventory.slots[inventory.selected] = { id: BUCKET, count: 1 };
   inventory.onChange();
@@ -6246,6 +6246,7 @@ async function mpLeave() {
   renderMp();
 }
 function queueEdit(x, y, z, id) {
+  if (isTide(id)) return; // (F10: the tide is each game's own; old servers may still hold some)
   const k = chunkKey(Math.floor(x / CHUNK), Math.floor(z / CHUNK)) + (y < 0 ? DEEP_KEY : 0); // (next Cb: the deep layer's waits for its own chunks)
   let list = pendingEdits.get(k);
   if (!list) pendingEdits.set(k, (list = []));
@@ -6260,6 +6261,7 @@ function applyEdit(x, y, z, id) {
   try { world.setBlock(x, y, z, id); } finally { netApplying = false; }
 }
 function mpBlock(x, y, z, id) {
+  if (isTide(id)) return;
   if (activeSlot !== MP_SLOT || !worldReady) { queueEdit(x, y, z, id); return; }
   if (world.chunkAt(x, z, y)) applyEdit(x, y, z, id); else queueEdit(x, y, z, id);
 }
@@ -7712,39 +7714,124 @@ function tickCropWeather(dt) {
   if (weather.raining) harmCrops(0.08, (x, y, z) => skyKindAt(x, y + 1, z) === 'hail');
 }
 
-// Tides: the sea rises a block on the shore twice a day. Only the shore's edge changes: the open air over the last
-// row of sea and over the beach at sea level beside it fills with tide water at high tide, and empties at low tide.
-// Each chunk works out its own shore when the tide turns, a few chunks a frame.
+// Tides: the sea rises a block twice a day. (F10) At high tide all the sea within TIDE_REACH blocks of the shore
+// rises (so all of a smaller lake or bay does), easing back down to the sea's own level over the next 15 blocks out,
+// and at the shore it runs out over the beach as flowing water does, up to 15 blocks, a level lower each block.
+// Each game works out its own tide from the land it has loaded, the same everywhere: the tide is never a change to
+// the world, and isn't sent or kept (old tide water left in a save is cleared, or redone, when the tide is next
+// worked out). Lock gates count as land.
+const TIDE_REACH = 64;
 const tideHigh = () => Math.sin(sky.time * Math.PI * 4) > 0;
-const isLand = (id) => id !== AIR && !isWaterId(id) && id !== TIDE_WATER && BLOCKS[id]?.solid;
-function tideCell(x, z) {
-  const Y = SEA_LEVEL + 1;
-  if (world.get(x, Y, z) !== AIR) return false;
-  const below = world.get(x, SEA_LEVEL, z);
-  for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-    const n = world.get(x + dx, SEA_LEVEL, z + dz), n2 = world.get(x + dx, Y, z + dz);
-    if (n === LOCK_GATE || n2 === LOCK_GATE) return false;
-    if (below === WATER && (isLand(n2) || isLand(n))) return true;
-    if (isLand(below) && n === WATER && (n2 === AIR || n2 === TIDE_WATER)) return true;
-  }
-  return false;
-}
-let tideBudget = 0;
-function tickTides(dt) {
+let tideWas = null, tideTimer = 0, tideChunks = -1, tideBudget = 0, tideJob = null;
+function tickTides(dt, now = false) {
   if (inHush(player.pos.x)) return;
-  const want = tideHigh() ? 1 : 0, Y = SEA_LEVEL + 1;
-  tideBudget = Math.min(4, tideBudget + dt * 60); // (chunks a frame, on average)
+  const high = tideHigh();
+  tideTimer -= dt;
+  if (high) {
+    // when the tide turns, as land loads, and every so often (the shore may have been dug or built on); worked out a
+    // little each frame, so it never holds a frame up
+    if (!tideJob && (now || high !== tideWas || tideTimer <= 0 || (tideChunks !== world.chunks.size && tideTimer < 7))) {
+      tideWas = high; tideTimer = 10; tideChunks = world.chunks.size;
+      tideJob = layTide();
+    }
+    const until = now ? Infinity : performance.now() + 1.5;
+    while (tideJob && performance.now() < until) if (tideJob.next().done) tideJob = null;
+    return;
+  }
+  // low tide: clear it away, a few chunks a frame
+  tideWas = high; tideJob = null;
+  tideBudget = now ? Infinity : Math.min(8, tideBudget + dt * 120);
   for (const c of world.chunks.values()) {
     if (tideBudget < 1) break;
-    if (c.tide === want) continue;
+    if (c.tide === 0) continue;
     tideBudget--;
-    const x0 = c.cx * CHUNK, z0 = c.cz * CHUNK, cells = [];
+    tideFill(c, () => AIR, 0);
+  }
+}
+// Set the tide cells of a chunk (open air or tide water a block over sea level) from want(lx, lz). high: 1 at high tide
+function tideFill(c, want, high) {
+  const Y = SEA_LEVEL + 1;
+  let changed = false;
+  for (let lz = 0; lz < CHUNK; lz++) for (let lx = 0; lx < CHUNK; lx++) {
+    const i = localIndex(lx, Y, lz), was = c.data[i];
+    if (was !== AIR && !isTide(was)) continue;
+    const id = want(lx, lz);
+    if (id !== was) { c.data[i] = id; changed = true; if (id !== AIR && Y > c.top) c.top = Y; } // (see World.lightChunk)
+  }
+  c.tide = high;
+  if (!changed) return;
+  // (the water's surface slopes across into the chunks next door, and the sea's own surface hides under the tide)
+  const mask = (1 << (SEA_LEVEL >> 4)) | (1 << (Y >> 4));
+  for (const [dx, dz] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) world.markDirty(chunkKey(c.cx + dx, c.cz + dz), mask);
+}
+// Work out the tide over all the land loaded, and lay it (a step at a time: see tickTides).
+function* layTide() {
+  const Y = SEA_LEVEL + 1;
+  let cx0 = Infinity, cz0 = Infinity, cx1 = -Infinity, cz1 = -Infinity;
+  const list = [];
+  for (const c of world.chunks.values()) {
+    if (inHush(c.cx * CHUNK)) continue;
+    list.push(c);
+    cx0 = Math.min(cx0, c.cx); cx1 = Math.max(cx1, c.cx); cz0 = Math.min(cz0, c.cz); cz1 = Math.max(cz1, c.cz);
+  }
+  if (!list.length) return;
+  const W = (cx1 - cx0 + 1) * CHUNK, D = (cz1 - cz0 + 1) * CHUNK, N = W * D;
+  // each column: 0 not loaded, 1 sea (open above), 2 land, 3 beach (land at sea level, open above)
+  const kind = new Uint8Array(N);
+  let n = 0;
+  for (const c of list) {
+    if (++n % 32 === 0) yield;
+    const ox = (c.cx - cx0) * CHUNK, oz = (c.cz - cz0) * CHUNK;
     for (let lz = 0; lz < CHUNK; lz++) for (let lx = 0; lx < CHUNK; lx++) {
-      const x = x0 + lx, z = z0 + lz;
-      if (want ? tideCell(x, z) : c.data[localIndex(lx, Y, lz)] === TIDE_WATER) cells.push([x, z]);
+      const sea = c.data[localIndex(lx, SEA_LEVEL, lz)], up = c.data[localIndex(lx, Y, lz)];
+      const open = up === AIR || isTide(up), wet = isWaterId(sea) || isWetId(sea);
+      kind[(oz + lz) * W + ox + lx] = wet ? (open ? 1 : 2) : open && sea !== LOCK_GATE && BLOCKS[sea]?.solid ? 3 : 2;
     }
-    for (const [x, z] of cells) if (ownsSpot(x, z, Y)) world.setBlock(x, Y, z, want ? TIDE_WATER : AIR);
-    c.tide = want;
+  }
+  // how far each column of sea is from the shore (in half blocks: 2 straight, 3 diagonally)
+  const far = new Uint16Array(N).fill(65535);
+  for (let i = 0; i < N; i++) if (kind[i] >= 2) far[i] = 0;
+  const step = (i, j, d) => { if (far[j] + d < far[i]) far[i] = far[j] + d; };
+  for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) {
+    const i = z * W + x;
+    if (!x && z % 64 === 63) yield;
+    if (!far[i]) continue;
+    if (x > 0) step(i, i - 1, 2);
+    if (z > 0) { step(i, i - W, 2); if (x > 0) step(i, i - W - 1, 3); if (x < W - 1) step(i, i - W + 1, 3); }
+  }
+  for (let z = D - 1; z >= 0; z--) for (let x = W - 1; x >= 0; x--) {
+    const i = z * W + x;
+    if (x === W - 1 && z % 64 === 0) yield;
+    if (!far[i]) continue;
+    if (x < W - 1) step(i, i + 1, 2);
+    if (z < D - 1) { step(i, i + W, 2); if (x < W - 1) step(i, i + W + 1, 3); if (x > 0) step(i, i + W - 1, 3); }
+  }
+  // the tide's level over each column: full near the shore, easing down out to sea, and running out over the beach
+  const level = new Uint8Array(N), queue = [];
+  for (let i = 0; i < N; i++) {
+    if (kind[i] !== 1) continue;
+    const out = far[i] / 2 - TIDE_REACH;
+    level[i] = out <= 0 ? WATER_LEVELS : Math.max(0, WATER_LEVELS - Math.ceil(out));
+    if (out <= 0) queue.push(i);
+  }
+  for (let q = 0; q < queue.length; q++) {
+    const i = queue[q], x = i % W, next = level[i] - 1;
+    if (next < 1) continue;
+    const run = (j) => { if (kind[j] === 3 && level[j] < next) { level[j] = next; queue.push(j); } };
+    if (x > 0) run(i - 1);
+    if (x < W - 1) run(i + 1);
+    if (i >= W) run(i - W);
+    if (i + W < N) run(i + W);
+  }
+  yield;
+  for (const c of list) {
+    if (++n % 32 === 0) yield;
+    if (world.chunks.get(c.key) !== c) continue; // (gone since)
+    const ox = (c.cx - cx0) * CHUNK, oz = (c.cz - cz0) * CHUNK;
+    tideFill(c, (lx, lz) => {
+      const l = level[(oz + lz) * W + ox + lx];
+      return l >= WATER_LEVELS ? TIDE_WATER : l ? TIDE_FLOW + l - 1 : AIR;
+    }, 1);
   }
 }
 
@@ -12930,7 +13017,7 @@ window.minicraft = {
   get riding() { return riding; }, explode, lightFuse, fuses, clockTime, compassText, place, editSign, closeSign, openInventory, closeInventory, chestMove, lamps, tickLamps, sleepUntilMorning, stations, openStation, closeStation,
   get caneToday() { return caneToday; }, get creative() { return creative; }, set creative(v) { creative = v; applyCreative(); }, toggleFly, wand, useWand, get achieved() { return achieved; }, achieve, worldMap, openMap, closeMap, openGuide, switchSlot, store, saveGame, renderWorlds, openWorlds, exportSlot, get target() { return target; }, set target(v) { target = v; }, applyKeys, renderKeys, camera, get controls() { return controls; }, loose, throwHeld, get waypoints() { return waypoints; }, toggleWaypoint, sortSlots, quickStack, dropMeteor, get meteors() { return meteors; }, weather, openTrade, closeTrade, mountMob, dismount, get ridingMob() { return ridingMob; }, effects, armourWear, useAnvil, rollLoot, settings,
   get skills() { return skills; }, set skills(v) { skills = loadSkills(v); skillsChanged(); }, train, skillPerk, openSkills, closeSkills, get reach() { return REACH; },
-  get bedSpawn() { return bedSpawn; }, fertilise, openJournal, closeJournal, get packs() { return packs; }, radiationAt, vehicles, boardVehicle, leaveVehicle, get boarded() { return boarded; }, get seated() { return seated; }, crows, onInvSlot, onStationSlot, quickMoveInv, quickMoveStation, usedIn, itemTipHTML, critters, tickPets, sealife, useRecordPlayer, recordNear, docs, docGet, docPut, openBookEdit, openBookRead, closeBook, signBook, takeLecternBook, openPlay, closePlay, playKey, keepRecording, stopRecording, get playing() { return playing; }, get bookView() { return bookView; }, tuneNoteBlock, noteInstrument, useLectern, usePress, useMusicBox, holderOf, boxPlayers, tunes, LORE_KEYS, placeBanner, bannerBroken, namedBanners, renderInventory, placeGate, useGate, gateBroken, gateList, travelGate, closeGatePanel, tickOldWays, startOldWays, knowsOldWays, dodge, dodging, parried, tickDodgeButton, throwSpear, loadCrossbow, fireCrossbow, updateSpearAndCrossbow, hitMob, get targetMob() { return targetMob; }, set targetMob(v) { targetMob = v; }, set parryAt(v) { parryAt = v; }, get oldWays() { return oldWays; }, set oldWays(o) { oldWays = o; }, openLoom, closeLoom, get loomStack() { return loomStack; }, ghosts, ghostView, bpPreview, bpHeld, bpOrigin, saveBlueprint, snapToGhost, tickSatchel, renderMissing, bpRead, setBlueprint, buildBp, addGhost, clearGhost, checkGhost, nearestGhost, tickGhosts, turnBlueprint, flipBlueprint, openBpBook, closeBpBook, bookImport, bookCode, bookTake, bookPutAll, bookList, saveGhosts, loadGhosts, askBpName, closeBpName, useBlueprint, paintedId, rollerLoad, withShingles, forecastText, vaneFacing, vaneText, frostNight, harmCrops, tickCropWeather, tickTides, tideCell, tideHigh, cropSpared, tickHotSpring, skyKindAt, openCarto, closeCarto, cartoCopyMap, cartoAct, cartoMerge, readChart, myChartLand, get frostDone() { return frostDone; }, set frostDone(v) { frostDone = v; }, bannerIcon, useStand, undoEdit, undoStack, get catGiftDay() { return catGiftDay; }, get villageGrowth() { return villageGrowth; }, notePlanting, tickPuzzles, airPumpNear, useStable, stableNear, horseLabel, logistics, openLogistics, closeLogistics, placeOrder, get lpOpen() { return lpOpen; }, music, musicMood, get guideDone() { return guideDone; }, get guideClaimed() { return guideClaimed; }, tickGuidebook, openGuidebook, closeGuidebook, claimGoal, goalMet, fineChance, fineHarvest, showProduce, foodContest, specialTrades, trainerTrades, readSkillBook, get quests() { return quests; }, get visited() { return visited; }, readSignpost, postSpots, wagonSpots, tickTavern, tavernName, tavernSpots, oldVillagePlots, innPlots, pavilion, openTavern, closeTavern, standRound, rentRoom, rumourPlaces, get rumours() { return rumours; }, get tale() { return tale; }, set tale(t) { tale = t; }, get talesDone() { return talesDone; }, tickTale, renderTavern, get tavernAt() { return tavernAt; }, tickRoadside, bigWagonSpots, bigWagonFits, bigWagonCells, teams, openWagon, closeWagon, travelTo, get ambush() { return ambush; }, set nextRoadEvent(e) { nextRoadEvent = e; }, tickAmbush, hearRumour, bountyOffers, passTime, villagesAround, villageQuests, acceptQuest, finishQuest, questKill, tickQuests, openQuests, closeQuests, renderQuestLog, catchAt, stockStable, tickStables, mangers, openSaddlebags, honeyAt, apiculture, scoopHive, beeEnv, fitUpgrade, piles, lightCharcoalPile, tickPiles, searchChests, takeFromChest, markChest, get chestMark() { return chestMark; }, enterPhotoMode, exitPhotoMode, snapPhoto, get photoMode() { return photoMode; }, photoCam, get lastPhoto() { return lastPhoto; }, tickStalactites, loosenStalactite, fallingRocks, shaking, workLock, findLock, tickLocks, openGates, lockJobs, hangRopeLadder, layBridge, rollUpRope, fireworks, ringBell, requestFor, festivalToday, repOf, addRep, tradeCost, tickFestival, villageEntry, hearths, tickHearths, feedHearth, chimneyTop, smoke, renderPins, togglePin, lightning, igniteAt, fires, tickFires, tickStorm, growVillage, buildVillageHouse, startSite, fillBeds, roadEndPlots, siteColumnOk, stallPrice, tickStalls, tickVillages, set catGiftDay(v) { catGiftDay = v; }, get places() { return places; }, get treasures() { return treasures; }, readTreasureMap, tickTreasure, beams, tickBeams, beaconSpots: () => beaconSpots, mistNow, tickSnow, tickExplore, sitOn, standUp, useDisplay, zips, linkZip, startZip, get zipping() { return zipping; }, burnCoal, get health() { return health; }, set health(v) { health = v; }, paintings, screens, tuneMonitor, tiltCamera, placeSwitchRail, signalAt, ailments, armourEnch, openAltar, lairNear, useBed, eat, drinkTea,
+  get bedSpawn() { return bedSpawn; }, fertilise, openJournal, closeJournal, get packs() { return packs; }, radiationAt, vehicles, boardVehicle, leaveVehicle, get boarded() { return boarded; }, get seated() { return seated; }, crows, onInvSlot, onStationSlot, quickMoveInv, quickMoveStation, usedIn, itemTipHTML, critters, tickPets, sealife, useRecordPlayer, recordNear, docs, docGet, docPut, openBookEdit, openBookRead, closeBook, signBook, takeLecternBook, openPlay, closePlay, playKey, keepRecording, stopRecording, get playing() { return playing; }, get bookView() { return bookView; }, tuneNoteBlock, noteInstrument, useLectern, usePress, useMusicBox, holderOf, boxPlayers, tunes, LORE_KEYS, placeBanner, bannerBroken, namedBanners, renderInventory, placeGate, useGate, gateBroken, gateList, travelGate, closeGatePanel, tickOldWays, startOldWays, knowsOldWays, dodge, dodging, parried, tickDodgeButton, throwSpear, loadCrossbow, fireCrossbow, updateSpearAndCrossbow, hitMob, get targetMob() { return targetMob; }, set targetMob(v) { targetMob = v; }, set parryAt(v) { parryAt = v; }, get oldWays() { return oldWays; }, set oldWays(o) { oldWays = o; }, openLoom, closeLoom, get loomStack() { return loomStack; }, ghosts, ghostView, bpPreview, bpHeld, bpOrigin, saveBlueprint, snapToGhost, tickSatchel, renderMissing, bpRead, setBlueprint, buildBp, addGhost, clearGhost, checkGhost, nearestGhost, tickGhosts, turnBlueprint, flipBlueprint, openBpBook, closeBpBook, bookImport, bookCode, bookTake, bookPutAll, bookList, saveGhosts, loadGhosts, askBpName, closeBpName, useBlueprint, paintedId, rollerLoad, withShingles, forecastText, vaneFacing, vaneText, frostNight, harmCrops, tickCropWeather, tickTides, tideHigh, cropSpared, tickHotSpring, skyKindAt, openCarto, closeCarto, cartoCopyMap, cartoAct, cartoMerge, readChart, myChartLand, get frostDone() { return frostDone; }, set frostDone(v) { frostDone = v; }, bannerIcon, useStand, undoEdit, undoStack, get catGiftDay() { return catGiftDay; }, get villageGrowth() { return villageGrowth; }, notePlanting, tickPuzzles, airPumpNear, useStable, stableNear, horseLabel, logistics, openLogistics, closeLogistics, placeOrder, get lpOpen() { return lpOpen; }, music, musicMood, get guideDone() { return guideDone; }, get guideClaimed() { return guideClaimed; }, tickGuidebook, openGuidebook, closeGuidebook, claimGoal, goalMet, fineChance, fineHarvest, showProduce, foodContest, specialTrades, trainerTrades, readSkillBook, get quests() { return quests; }, get visited() { return visited; }, readSignpost, postSpots, wagonSpots, tickTavern, tavernName, tavernSpots, oldVillagePlots, innPlots, pavilion, openTavern, closeTavern, standRound, rentRoom, rumourPlaces, get rumours() { return rumours; }, get tale() { return tale; }, set tale(t) { tale = t; }, get talesDone() { return talesDone; }, tickTale, renderTavern, get tavernAt() { return tavernAt; }, tickRoadside, bigWagonSpots, bigWagonFits, bigWagonCells, teams, openWagon, closeWagon, travelTo, get ambush() { return ambush; }, set nextRoadEvent(e) { nextRoadEvent = e; }, tickAmbush, hearRumour, bountyOffers, passTime, villagesAround, villageQuests, acceptQuest, finishQuest, questKill, tickQuests, openQuests, closeQuests, renderQuestLog, catchAt, stockStable, tickStables, mangers, openSaddlebags, honeyAt, apiculture, scoopHive, beeEnv, fitUpgrade, piles, lightCharcoalPile, tickPiles, searchChests, takeFromChest, markChest, get chestMark() { return chestMark; }, enterPhotoMode, exitPhotoMode, snapPhoto, get photoMode() { return photoMode; }, photoCam, get lastPhoto() { return lastPhoto; }, tickStalactites, loosenStalactite, fallingRocks, shaking, workLock, findLock, tickLocks, openGates, lockJobs, hangRopeLadder, layBridge, rollUpRope, fireworks, ringBell, requestFor, festivalToday, repOf, addRep, tradeCost, tickFestival, villageEntry, hearths, tickHearths, feedHearth, chimneyTop, smoke, renderPins, togglePin, lightning, igniteAt, fires, tickFires, tickStorm, growVillage, buildVillageHouse, startSite, fillBeds, roadEndPlots, siteColumnOk, stallPrice, tickStalls, tickVillages, set catGiftDay(v) { catGiftDay = v; }, get places() { return places; }, get treasures() { return treasures; }, readTreasureMap, tickTreasure, beams, tickBeams, beaconSpots: () => beaconSpots, mistNow, tickSnow, tickExplore, sitOn, standUp, useDisplay, zips, linkZip, startZip, get zipping() { return zipping; }, burnCoal, get health() { return health; }, set health(v) { health = v; }, paintings, screens, tuneMonitor, tiltCamera, placeSwitchRail, signalAt, ailments, armourEnch, openAltar, lairNear, useBed, eat, drinkTea,
 };
 
 // ---------- v31: catching bees ----------
