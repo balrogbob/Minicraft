@@ -6151,6 +6151,7 @@ function renderMp() {
   const names = [...net.remotes.values()].map((r) => r.name);
   $('mp-players').textContent = net.live ? (names.length ? T`Also here: ${names.join(', ')}` : T`Nobody else is here yet`) : '';
   renderMpAdmin();
+  renderHost();
 }
 function mpStatus(st, why) {
   const text = { connecting: 'Connecting…', open: T`Connected to ${net.url}`, failed: T`Could not reach the server (is it running, and is the address right?)`, lost: T`Lost the connection to the server: you're playing on your own copy now. Join again to carry on together.`, left: T`Not connected`, full: T`The server is full`, denied: why || T`The server didn't let you in`, kicked: `${why || 'You were sent off the server'}. You're playing on your own copy now.`, error: T`That address doesn't work${why ? ` (${why})` : ''}` }[st] ?? st;
@@ -6170,6 +6171,44 @@ $('btn-mp-join').addEventListener('click', () => {
   net.connect(url, settings.mpName || 'Player', lookNow(), { key: settings.mpKey, pass: settings.mpPass });
 });
 $('btn-mp-leave').addEventListener('click', () => mpLeave());
+// (F9) In the desktop app: host a game. The app runs the game's own server (with its world kept in the app's data
+// folder), and you join it; others on your network join at the address shown, from the app or a browser.
+const desktop = window.desktop ?? null;
+let hosting = null; // { port, local, share } while the app's server runs
+async function hostGame() {
+  const b = $('btn-mp-host');
+  b.disabled = true;
+  if (hosting) {
+    if (activeSlot === MP_SLOT || net.live) await mpLeave();
+    await desktop.stopHost().catch(() => {});
+    hosting = null;
+  } else {
+    const name = $('mp-name').value.trim().slice(0, 20) || settings.mpName || T`Player`;
+    if (!$('mp-name').value.trim()) $('mp-name').value = name;
+    const h = await desktop.host({ name }).catch((err) => ({ hosting: false, error: String(err?.message ?? err) }));
+    if (h.hosting) {
+      hosting = h;
+      $('mp-url').value = h.local;
+      $('btn-mp-join').click();
+    } else toast(escapeHtml(T`The server couldn't start: ${h.error ?? T`no reason given`}`), 5000);
+  }
+  b.disabled = false;
+  renderMp();
+}
+function renderHost() {
+  const b = $('btn-mp-host'), info = $('mp-host-info');
+  // (not while playing on someone else's server)
+  b.classList.toggle('hidden', !desktop || (!hosting && (net.live || activeSlot === MP_SLOT)));
+  b.textContent = hosting ? T`Stop hosting (saves its world)` : T`Host a game`;
+  info.classList.toggle('hidden', !hosting);
+  if (hosting) info.textContent = hosting.share.length ? T`You're hosting. Others on your network join at ${hosting.share.join(T` or `)} (in the app's Multiplayer, or in a browser).`
+    : T`You're hosting, but no network was found: only this computer can join.`;
+}
+if (desktop) {
+  $('btn-mp-host').addEventListener('click', hostGame);
+  desktop.onHostStopped(() => { hosting = null; renderMp(); });
+  desktop.hosting().then((h) => { if (h?.hosting) { hosting = h; renderMp(); } }).catch(() => {});
+}
 $('btn-mp-pvp').addEventListener('click', () => { if (net.mayPvp) net.send({ t: 'pvp', on: !net.pvp }); });
 async function mpWelcome(m) {
   saveGame(); await world?.saveChunks();
@@ -6932,6 +6971,7 @@ $('btn-inventory').addEventListener('click', () => toggleInventory());
 $('btn-close-inv').addEventListener('click', closeInventory);
 $('inventory').addEventListener('click', (e) => { if (e.target.id === 'inventory') closeInventory(); });
 $('btn-fullscreen').addEventListener('click', async () => {
+  if (window.desktop) { window.desktop.fullscreen(); return; } // (F9: the app's window goes full screen, as F11 does)
   try {
     if (!document.fullscreenElement) {
       await document.documentElement.requestFullscreen({ navigationUI: 'hide' });

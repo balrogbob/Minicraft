@@ -3,3 +3,7 @@ server/world.json.tmp
 server/world.admin.json
 server/world.admin.json.tmp
 server/world.admin.log
+
+# (F9) the desktop app's packages and builds
+desktop/node_modules/
+desktop/dist/

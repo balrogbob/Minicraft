@@ -26,6 +26,7 @@ Playwright must be installed where Node can find it (`run.sh` sets `NODE_PATH` t
 | `guardians.js` | The Bellwarden and the Squall and what they leave; the Bellwarden asleep behind a shut vault and waking (only one) once it's open, its bubble vents, a toll throwing you back and squeezing the air out, breath over a vent, the lanterns going out one by one from half health and coming back on when it falls; the Squall staying away from a full chest or a calm sky and coming in a thunderstorm, its dark core shrugging off blows, its lit core after a throw, its own lightning sparing it, metal armour noticed, its split into three, the little squalls going with it; both back a year on, stronger; the year saved and a bad save cleaned; stormglass power in a storm and charged by lightning; the tidal hammer in water; the weather charm once a day |
 | `perf.js` | Draw calls, triangles and frame rate at fixed spots (on the surface, in caves, inside rock), desktop-sized and phone-sized; and the walking hitch: the world's own work in each frame while flying in a line, with the CPU slowed down like a phone's (`ONLY=walk` for just that) |
 | `i18n.js` | Translation: `lang/en.json` complete; the test language (`?lang=pseudo`) on the page, menus, inventory, guidebook, skills, names, toasts and the death screen; plurals and nested keys; mods' strings; longer text fitting a phone at 150%; server messages as keys |
+| `desktop.js` | The desktop app: the game from `app://`, nothing of Node in the page, storage kept across restarts, exports as files, F11 and the browser keys, and Host a game (a browser player joining, stopping, quitting). Needs `cd desktop && npm install`; `run.sh` includes it once that's done, and gives it a virtual screen |
 
 `lib.js` has the shared helpers: `openGame` starts a fresh world on a fixed seed (`?seed=` in the address),
 `settle` waits for every chunk in view to be meshed, `goTo` moves the player, `caveSpot` finds open space underground, and `sceneStats` adds up what one
@@ -34,3 +35,9 @@ each shown chunk again and lists any whose triangles differ from what's on scree
 
 Lint with `node $(npm root -g)/eslint/bin/eslint.js .`. The config is `eslint.config.mjs`. It needs no plugins and
 only catches mistakes like undefined names and duplicate keys; it doesn't enforce a style.
+
+**In the desktop app.** After `cd desktop && npm install`, `DESKTOP=1 tests/run.sh core style i18n mp` runs those
+tests in the app instead of Chromium: each browser context is the app started on a data folder of its own, and the
+game is loaded from `app://minicraft/` (multiplayer still uses the test server). Add
+`MINICRAFT_APP=desktop/dist/linux-unpacked/minicraft` to run them in a built app (after `npm run desktop:dist`).
+With no screen, `run.sh` puts the app on a virtual one (`xvfb-run`). `perf.js` is browser-only.

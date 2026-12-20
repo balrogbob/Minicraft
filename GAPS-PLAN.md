@@ -1,6 +1,6 @@
 # Loose ends: a plan for the ideas we never built
 
-This is a plan. F1 to F8 are built (each has an "As built" note); the rest isn't yet. Over earlier rounds, a number
+This is a plan. F1 to F9 are built, so all of it (each has an "As built" note); the rest isn't yet. Over earlier rounds, a number
 of ideas were suggested and never picked up. This plan gathers them and sets out stages (F1 to F9) for building
 them, the way E1 to E8 and R1 to R6 were built.
 
@@ -647,6 +647,43 @@ stronger a year (24 days) later, and are shared fights when playing together.
 - **Testing.** Here, the Linux build is checked by starting it headless and running the existing browser tests
   against it. The Windows and macOS builds are only checked by the CI run.
 
+### As built in F9
+
+- **`desktop/`** is an Electron 45 app. `main.js`:
+  - serves the game's files to the window at `app://minicraft/` (a privileged, standard, secure scheme of its own:
+    ES modules, workers, `fetch` and storage all work as on https). `/server/`, `/desktop/`, `/tests/` and dotfiles
+    aren't served. Installed, the game's files are a copy beside the app (`resources/game`); from the repo, the
+    repo's own;
+  - keeps the window on the game: other links open in the system's browser, and it never navigates away;
+  - has no menu (on a Mac, a small one for Quit and copy and paste), so Ctrl+W, Ctrl+R and F5 do nothing. F11
+    (Ctrl+Cmd+F) toggles full screen, as does the game's full-screen button in the app;
+  - asks where to save downloads (exports, blueprints, photos), starting in Documents with the right file type;
+  - ignores the GPU blocklist and switches off Chromium's component updates, so nothing calls home.
+- **`preload.js`** gives the page `window.desktop`: `host`, `stopHost`, `hosting`, `onHostStopped`, `fullscreen`,
+  `info`. Context isolation and the sandbox are on; the page gets nothing of Node.
+- **Hosting.** `server/server.js`, run by the app's own executable as Node (`ELECTRON_RUN_AS_NODE`), on port
+  8080 (or the next free one up to 8089), its world in the app's data folder (`server/world.json`), with your name
+  as the first operator. The game joins `ws://localhost:<port>/mc` and shows the network addresses for others.
+  Stopping sends the server's new console-only `stop` command (save, then exit); quitting the app does the same
+  first.
+- **Storage** is the app's own (Electron's data folder for `app://minicraft`), so it's apart from browsers'.
+- **Building.** `npm run desktop` / `npm run desktop:dist` at the root; `electron-builder` 26 makes an NSIS
+  installer (Windows x64), a DMG (macOS x64 and arm64) and an AppImage and a .deb (Linux x64). The icon
+  (`desktop/build/icon.png`) is drawn for the app: a floating island with a tree and a lit cottage at dusk.
+- **Releases.** `.github/workflows/desktop.yml`: on a `v*` tag, the three systems build (the tag sets the version),
+  and a last job makes a **draft** release with the installers. By hand, it builds them as the run's artifacts.
+- **Tests.** `tests/desktop.js` (22 checks), with Playwright's Electron on a virtual screen (`xvfb-run`):
+  - the game from `app://`, no errors, `window.desktop` and no Node, the hidden folders;
+  - storage in the data folder, and still there (with a world change) after a restart;
+  - an export saved as a file;
+  - F11 and the full-screen button; Ctrl+W, Ctrl+R and F5 doing nothing;
+  - Host a game: the server started, you joined as an operator, the address shown, a browser player joining,
+    Stop hosting (back to your world, the hosted world saved, the guest told), hosting again, and quitting stopping
+    and saving the server.
+  - `DESKTOP=1 tests/run.sh core style i18n mp blueprints building` runs those suites in the app instead of
+    Chromium, and `MINICRAFT_APP=desktop/dist/linux-unpacked/minicraft` runs them in the built Linux app. Both pass
+    here. Windows and macOS are only built by CI.
+
 ## Playing together
 
 | Stage | What playing together needs |
@@ -684,7 +721,8 @@ Settled before F1 started:
 2. **Languages:** F8 ships English only, with the framework ready for more languages later.
 3. **Crop damage:** on by default; the "relaxed" difficulty turns it off.
 4. **Tides:** one block.
-5. **Desktop app releases:** not settled yet. It's asked again before F9.
+5. **Desktop app releases:** a version tag builds the installers into a **draft** release, which you publish by
+   hand (settled before F9).
 6. **Path tracing** (WebGPU) is switched off for now: the option is hidden and old settings are ignored. It will be
    repaired or replaced later, using the principles of a separate ray tracer project. Until then, F1 and F2 don't
    have to keep it working, but they don't remove it either. `?pathtrace` turns it back on for that work.

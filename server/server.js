@@ -53,7 +53,8 @@ function saveWorld() {
   try { fs.writeFileSync(tmp, JSON.stringify(world)); fs.renameSync(tmp, DATA); } catch (err) { console.error('Could not save the world:', err.message); }
 }
 setInterval(saveWorld, 30_000).unref();
-for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { saveWorld(); process.exit(0); });
+function stopServer() { saveWorld(); saveAdmin(); process.exit(0); }
+for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, stopServer);
 
 // ---------- static files ----------
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.txt': 'text/plain; charset=utf-8', '.md': 'text/plain; charset=utf-8' };
@@ -357,6 +358,8 @@ const COMMANDS = {
   save: { op: true, help: tn`/save: save the world now`, run: (me) => { dirty = true; saveWorld(); saveAdmin(); say(me, tn`Saved`); } },
 };
 COMMANDS.w = { ...COMMANDS.msg, hidden: true };
+// (F9) typed into the server's own window only (the desktop app sends it when you stop hosting): save and stop
+COMMANDS.stop = { hidden: true, console: true, help: tn`stop: save the world and stop the server`, run: () => { stopServer(); } };
 function toHost(me, m, text) {
   const h = players.get(hostId);
   if (!h?.hello) return say(me, tn`Nobody is playing to change it for`);
@@ -371,7 +374,7 @@ function setPvp(on, by) {
 function command(me, line) {
   const [word, ...args] = line.replace(/^\//, '').trim().split(/\s+/);
   const c = COMMANDS[lower(word)];
-  if (!c || (c.op && !isOp(me))) { say(me, c ? tn`Only operators can do that` : tn`There's no /${word}: try /help`); return; }
+  if (!c || (c.op && !isOp(me)) || (c.console && !me.console)) { say(me, c ? tn`Only operators can do that` : tn`There's no /${word}: try /help`); return; }
   try { c.run(me, args); } catch (err) { say(me, tn`That didn't work (${err.message})`); }
 }
 // commands typed into the server's own window, as the server (with or without the /)
