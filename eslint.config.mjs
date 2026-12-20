@@ -18,8 +18,9 @@ const rules = {
   'no-func-assign': 'error', 'no-import-assign': 'error', 'use-isnan': 'error', 'valid-typeof': 'error', 'no-unsafe-negation': 'error',
 };
 export default [
-  { ignores: ['js/lib/**', 'undefined/**', 'worlds/**'] },
+  { ignores: ['js/lib/**', 'undefined/**', 'worlds/**', 'desktop/node_modules/**', 'desktop/dist/**'] },
   { files: ['js/**/*.js', 'mods/**/*.js', 'sw.js'], languageOptions: { ecmaVersion: 2023, sourceType: 'module', globals: browser }, rules },
   { files: ['server/**/*.js'], languageOptions: { ecmaVersion: 2023, sourceType: 'commonjs', globals: node }, rules },
+  { files: ['desktop/**/*.js', 'lang/**/*.js'], languageOptions: { ecmaVersion: 2023, sourceType: 'commonjs', globals: { ...node, Response: 'readonly' } }, rules },
   { files: ['tests/**/*.js'], languageOptions: { ecmaVersion: 2023, sourceType: 'commonjs', globals: { ...node, window: 'readonly', document: 'readonly', location: 'readonly', localStorage: 'readonly', sessionStorage: 'readonly', requestAnimationFrame: 'readonly', Worker: 'readonly' } }, rules },
 ];

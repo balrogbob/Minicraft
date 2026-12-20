@@ -587,7 +587,7 @@ body.photo.snapping #photo-bar { display: none; }
 #sk-total { flex: 1; font-size: 13px; color: #555; margin-left: 10px; }
 #sk-list { overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 10px; padding: 2px; }
 .sk { background: rgba(0,0,0,0.05); border-radius: 6px; padding: 8px 10px; }
-.sk-head { display: flex; align-items: center; gap: 8px; }
+.sk-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; }
 .sk-icon { font-size: 22px; }
 .sk-lv { margin-left: auto; font-size: 13px; color: #3d6b3a; font-weight: bold; }
 .sk-bar { height: 8px; border-radius: 4px; background: rgba(0,0,0,0.12); margin: 6px 0 2px; overflow: hidden; }

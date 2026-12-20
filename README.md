@@ -10,7 +10,7 @@ image or audio files.
 
 ## Contents
 
-- [Running it](#running-it) ([fancy graphics](#fancy-graphics), [playing together](#playing-together), [running a server](#running-a-server))
+- [Running it](#running-it) ([the desktop app](#the-desktop-app), [fancy graphics](#fancy-graphics), [playing together](#playing-together), [running a server](#running-a-server))
 - [Controls](#controls) ([accessibility](#accessibility))
 - [Getting started](#getting-started)
 - [Basics](#basics)
@@ -61,6 +61,44 @@ When hosted over https, a small service worker (`sw.js`) makes the browser fetch
 every time you're online (so updates aren't hidden by the browser cache) and lets the game load offline.
 The version number is shown at the bottom of the ☰ menu; bump `GAME_VERSION` in `js/main.js` with each release.
 ☰ → **Performance info** shows FPS and how many chunks are loaded, drawn and waiting to be drawn.
+
+### The desktop app
+
+Minicraft also comes as an app for Windows, macOS and Linux (`desktop/`, built with Electron). It's the same game,
+with a few extras:
+
+- **No web server, no internet.** The game is inside the app and runs offline.
+- **Its own storage.** Settings, worlds and blueprints are kept in the app's data folder, apart from any browser's,
+  so clearing a browser's data doesn't touch them. (The browser game's worlds aren't moved over by themselves:
+  export a world in the browser, ☰ → Worlds… → Export, and import it in the app.)
+- **Host a game.** ☰ → Multiplayer → **Host a game** starts the multiplayer server inside the app and joins you to
+  it as its operator. Others on your network join at the address it shows, in the app (Multiplayer → Join) or in
+  a browser. The hosted world is kept in the app's data folder and comes back the next time you host. **Stop
+  hosting**, or quitting the app, saves it and stops the server. (Your firewall may ask whether to let the app
+  accept connections: allow it on private networks.)
+- **Real files.** Exporting a world, saving a blueprint or a photo asks where to save; importing opens the
+  system's file picker.
+- **Keys.** F11 (Ctrl+Cmd+F on a Mac), or the full-screen button, toggles full screen. The browser's keys that
+  close or reload a page (Ctrl+W, Ctrl+R, F5) do nothing.
+
+**Installing.** Download the installer for your system from the repository's Releases page: `.exe` for Windows,
+`.dmg` for macOS (Intel and Apple silicon), `.AppImage` or `.deb` for Linux. The installers aren't signed yet, so
+the first time:
+
+- on **Windows**, SmartScreen says it "protected your PC": choose **More info → Run anyway**;
+- on a **Mac**, right-click the app and choose **Open**, then **Open** again (or allow it in System Settings →
+  Privacy & Security);
+- an **AppImage** needs to be made runnable first (`chmod +x Minicraft-*.AppImage`, or the file's Properties).
+
+**Running it from the code.** With Node.js 18 or newer, `npm run desktop` in the repo's folder installs the app's
+packages (Electron, about 400 MB) into `desktop/node_modules` and starts it. `npm run desktop:dist` makes the
+installers for the system you're on into `desktop/dist`.
+
+**Releases.** Pushing a version tag (`git tag v47 && git push origin v47`) runs the **Desktop app** workflow
+(`.github/workflows/desktop.yml`): it builds the Windows, macOS and Linux installers, with the tag as their version
+(v47 is 47.0.0), and attaches them to a **draft** release. Nothing is public until you open the draft on GitHub
+(Releases), check it, and press **Publish release**. The workflow can also be run by hand (Actions → Desktop app
+→ Run workflow) to build the installers without a release; they're kept with the run as its artifacts.
 
 ### Fancy graphics
 
@@ -228,6 +266,9 @@ Still each player's own: your inventory, health and hunger, your pets' saved sta
 belts (only the game that runs that part of the world sees those).
 
 ### Running a server
+
+In the desktop app, ☰ → Multiplayer → **Host a game** runs one for you (see [The desktop app](#the-desktop-app)).
+For anything more, run `server/server.js` yourself.
 
 A server open to more than a few friends needs someone to look after it. The server has **operators** (ops) for
 that, and a few settings to keep it the way you want:
@@ -2935,6 +2976,10 @@ stands (which take your clothes along with your armour, and give them back).
 
 ## Version history
 
+- **The desktop app (F9)**: Minicraft for Windows, macOS and Linux, running offline from its own files with its
+  storage in the app's data folder; **Host a game** runs the multiplayer server inside the app for others on your
+  network; real save and open dialogs; F11 for full screen, and no browser keys in the way. Version tags build the
+  installers into a draft GitHub release. Also: the server's console has a `stop` command (saves, then stops).
 - **Ready for translation (F8)**: every word the game shows (the page, menus, blocks and items, toasts, quests and
   the tavern, the guidebook, skills, achievements, death messages and captions) now goes through one translation
   step, with the English listed in `lang/en.json`; a Language setting that follows the browser; the server's
@@ -3188,6 +3233,8 @@ stands (which take your clothes along with your armour, and give them back).
 | `js/ripples.js` | Rings, wakes and spray on the water |
 | `js/net.js` | Multiplayer: talking to the server and showing the other players |
 | `server/server.js` | The multiplayer server (Node.js, no packages): serves the game and keeps the shared world, its admin settings and commands |
+| `desktop/main.js`, `desktop/preload.js` | The desktop app (Electron): serving the game from its own files at `app://minicraft/`, its window and keys, save dialogs, and hosting (running `server/server.js`); the preload gives the page `window.desktop` and nothing else |
+| `js/i18n.js`, `lang/` | Translation: `t`/`tr`, plurals, the language picker and the test language; `lang/en.json` and `lang/extract.js`, which makes it |
 | `js/writing.js` | Books and music rolls as data, shared by the server and the game: the limits, the checks, the codes, and the old books found in chests |
 | `js/heraldry.js` | Banner designs as short codes, shared by the server and the game: the patterns, checking a design, and drawing one |
 | `js/tunes.js` | The instruments' sounds and playing back a roll |

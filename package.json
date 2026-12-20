@@ -1,0 +1,11 @@
+{
+  "name": "minicraft",
+  "private": true,
+  "description": "Minicraft, a voxel sandbox game for the browser. No build step: open index.html through any web server, or run node server/server.js.",
+  "scripts": {
+    "start": "node server/server.js",
+    "test": "tests/run.sh",
+    "desktop": "npm --prefix desktop install && npm --prefix desktop start",
+    "desktop:dist": "npm --prefix desktop install && npm --prefix desktop run dist"
+  }
+}

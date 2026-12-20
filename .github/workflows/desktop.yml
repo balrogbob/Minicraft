@@ -1,0 +1,73 @@
+# (F9) The desktop app: pushing a version tag (v47, v47.1, v47.1.2) builds the Windows, macOS and Linux installers
+# and puts them on a DRAFT release for that tag. Nothing is published until you open the draft on GitHub
+# (Releases), check it, and press "Publish release". Run it by hand (Actions → Desktop app → Run workflow) to build
+# the installers without a release: they're kept as the run's artifacts.
+#
+# The installers aren't signed, so Windows (SmartScreen) and macOS (Gatekeeper) warn the first time they're opened.
+name: Desktop app
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - run: npm ci
+      # the app's version is the tag's (v47 -> 47.0.0)
+      - name: Set the version from the tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          while [ "$(echo "$v" | tr -cd . | wc -c)" -lt 2 ]; do v="$v.0"; done
+          npm version "$v" --no-git-tag-version --allow-same-version
+      - name: Build the installers
+        run: npx electron-builder --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: minicraft-${{ matrix.os }}
+          path: |
+            desktop/dist/*.exe
+            desktop/dist/*.dmg
+            desktop/dist/*.AppImage
+            desktop/dist/*.deb
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: installers
+          merge-multiple: true
+      - name: Make a draft release with the installers
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" installers/* --repo "$GITHUB_REPOSITORY" --draft --title "Minicraft $GITHUB_REF_NAME" \
+            --notes "Desktop app for Windows (.exe), macOS (.dmg, Intel and Apple silicon) and Linux (.AppImage, .deb). The installers aren't signed: Windows and macOS warn the first time (on Windows choose More info → Run anyway; on a Mac, right-click the app → Open). See \"The desktop app\" in README.md."

@@ -1,8 +1,17 @@
 // Shared helpers for the browser tests: start the game in Chromium on a fixed seed, wait for the land round the
 // player to be loaded and meshed, and record checks. Each test file is a plain Node script (see tests/README.md).
-const { chromium } = require('playwright');
+const { chromium, _electron } = require('playwright');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 
 const BASE = process.env.BASE || 'http://localhost:8123/';
+// (F9) DESKTOP=1 runs the same tests in the desktop app (desktop/, after npm install there) instead of Chromium:
+// each browser context is the app started on a data folder of its own, its pages the app's windows. The game is then
+// loaded from the app's own files; BASE is still the test server, for multiplayer.
+const DESKTOP = !!process.env.DESKTOP;
+const GAME = DESKTOP ? 'app://minicraft/' : BASE;
+const GL_ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
 let passed = 0, failed = 0;
 
 function check(name, ok, info) {
@@ -16,7 +25,53 @@ function done() {
   process.exit(failed ? 1 : 0);
 }
 
-async function launch() { return chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] }); }
+async function launch() { return DESKTOP ? desktopBrowser() : chromium.launch({ args: GL_ARGS }); }
+
+// Start the desktop app (with a data folder of its own unless one's given). env: more for its environment
+// (MINICRAFT_DOWNLOADS: save downloads there without asking; MINICRAFT_START: the first page, instead of the game).
+async function launchApp(opts = {}) {
+  const dir = opts.dir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'minicraft-app-'));
+  const app = await _electron.launch({
+    // MINICRAFT_APP: a built app's own executable (desktop/dist/linux-unpacked/minicraft) instead of desktop/ run by Electron
+    executablePath: process.env.MINICRAFT_APP || require(path.join(__dirname, '../desktop/node_modules/electron')),
+    args: [...(process.env.MINICRAFT_APP ? [] : [path.join(__dirname, '../desktop')]), '--no-sandbox', ...GL_ARGS],
+    env: { ...process.env, MINICRAFT_USER_DATA: dir, ...(opts.env ?? {}) },
+  });
+  app.dataDir = dir;
+  return app;
+}
+// a stand-in for a browser whose contexts are copies of the app
+function desktopBrowser() {
+  const apps = [];
+  return {
+    async newContext(opts = {}) {
+      const app = await launchApp({ env: { MINICRAFT_START: 'about:blank' } });
+      apps.push(app);
+      let used = false;
+      const ctx = {
+        app,
+        async newPage() {
+          let page;
+          if (!used) { used = true; page = await app.firstWindow(); } else {
+            const next = app.waitForEvent('window');
+            await app.evaluate(() => globalThis.minicraftNewWindow('', 'about:blank'));
+            page = await next;
+          }
+          const vp = opts.viewport ?? { width: 960, height: 540 };
+          await (await app.browserWindow(page)).evaluate((w, v) => w.setContentSize(v.width, v.height), vp);
+          // (a test's page.context().close() closes the app)
+          const real = page.context(), own = real.close.bind(real);
+          let going = false;
+          real.close = () => { if (going) return own(); going = true; return app.close(); };
+          return page;
+        },
+        close: () => app.close(),
+      };
+      return ctx;
+    },
+    async close() { for (const a of apps) await a.close().catch(() => {}); },
+  };
+}
 
 // Open the game on a fresh new world. opts: { seed, settings (merged into the saved settings), query (extra
 // address text), viewport, ctx (a browser context to reuse, for keeping storage) }.
@@ -29,7 +84,7 @@ async function openGame(browser, opts = {}) {
   const settings = { tips: false, guided: false, music: 0, volume: 0, ...(opts.settings ?? {}) };
   if (!opts.ctx) await page.addInitScript((s) => { try { if (!sessionStorage.getItem('t-init')) { localStorage.clear(); localStorage.setItem('minicraft-settings-v1', JSON.stringify(s)); sessionStorage.setItem('t-init', '1'); } } catch { /* */ } }, settings);
   const q = `?seed=${opts.seed ?? 12345}${opts.query ?? ''}`;
-  await page.goto(BASE + q);
+  await page.goto(GAME + q);
   await page.waitForFunction(() => window.minicraft?.world && !window.minicraft.paused, null, { timeout: 120000 });
   await settle(page);
   return page;
@@ -113,4 +168,4 @@ async function caveSpot(page, x, z, lo, hi) {
   }, [Math.floor(x), Math.floor(z), lo, hi]);
 }
 
-module.exports = { BASE, check, done, launch, openGame, settle, goTo, caveSpot, sceneStats };
+module.exports = { BASE, GAME, DESKTOP, launchApp, check, done, launch, openGame, settle, goTo, caveSpot, sceneStats };
