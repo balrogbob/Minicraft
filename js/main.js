@@ -178,7 +178,7 @@ const settings = (() => {
   s.gfx = { ...GFX_DEFAULTS, ...(s.gfx && typeof s.gfx === 'object' ? s.gfx : {}) };
   s.gfx.torches = Math.max(0, Math.min(MAX_TORCH_SHADOWS, s.gfx.torches | 0));
   s.gfx.traced = Math.max(0, Math.min(2, s.gfx.traced | 0));
-  s.gfx.godrays = Math.max(0, Math.min(2, s.gfx.godrays | 0)); // (F10: was on/off; on is classic)
+  s.gfx.godrays = Math.max(0, Math.min(2, s.gfx.godrays | 0)); // (v47: was on/off; on is classic)
   s.gfx.shafts = Math.max(0, Math.min(MAX_TORCH_SHADOWS, s.gfx.shafts | 0));
   s.gfx.torchRate = Math.max(1, Math.min(MAX_TORCH_SHADOWS, s.gfx.torchRate | 0 || 2));
   s.gfx.shadows = s.gfx.shadows === true ? 2 : Math.max(0, Math.min(2, s.gfx.shadows | 0)); // (v36 saved on/off)
@@ -322,7 +322,7 @@ function addTorchLight(mat, water = false) {
       // which way it faces and how much it glows; see renderPathTraced in graphics.js)
       .replace('#include <dithering_fragment>', '#include <dithering_fragment>\n#ifdef GFX_PT\n' +
         'if (uPTPass > 0.5) { float ptE = vGlow > 0.5 ? texture2D(uGlowMap, vMapUv).r : 0.0;\n' +
-        // (F10: and how shiny it is, for path-traced reflections: metal, glassy, or a wet patch of open ground after rain)
+        // (v47: and how shiny it is, for path-traced reflections: metal, glassy, or a wet patch of open ground after rain)
         (water ? '' : '  float ptS = texture2D(uGlowMap, vMapUv).b; vec3 ptN = gfxNormal(); gfxPTShine = ptS > 0.8 ? 2.0 : ptS > 0.3 ? 1.0 : 0.0;\n' +
           '  if (gfxPTShine < 0.5 && uWet > 0.0 && ptN.y > 0.7 && vSky > 0.85 && uWet * (fract(sin(dot(floor(vWorldP.xz * 2.0), vec2(12.99, 78.23))) * 437.58) * 0.5 + 0.5 * sin(vWorldP.x * 0.7 + 1.3 * sin(vWorldP.z * 0.5))) > 0.45) gfxPTShine = 3.0;\n') +
         '  gl_FragColor = gfxPTOut(baseC / max(vColor.rgb, vec3(0.05)), vWorldP, gfxNormal(), ptE, 0.0); if (uPTPass < 1.5) gl_FragColor.a = diffuseColor.a; }\n#endif\n');
@@ -373,7 +373,7 @@ gfx.findLights = (n) => {
   found.sort((a, b) => a.d - b.d);
   return found.slice(0, n);
 };
-// (F10) path tracing's lights: every light within 32 blocks, in sun or not, and the open tops of lava as lights too,
+// (v47) path tracing's lights: every light within 32 blocks, in sun or not, and the open tops of lava as lights too,
 // gathered into patches 4 blocks across (a patch's light is as wide as the patch and stronger the more lava it holds)
 gfx.findPTLights = (n) => {
   if (!world || !player) return [];

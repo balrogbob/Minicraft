@@ -307,7 +307,7 @@ export class Sky {
     cl.material.opacity = 0.85 + 0.15 * oc;
   }
 
-  // (F10) for cloud shadows (graphics.js): the cover pattern, how far it has drifted, how many blocks one
+  // (v47) for cloud shadows (graphics.js): the cover pattern, how far it has drifted, how many blocks one
   // repeat of it spans, the layer's height, and whether it's showing
   cloudInfo() {
     const i = this.cloudI ??= { map: this.clouds.material.map, drift: 0, span: CLOUD_N * CLOUD_PX, y: CLOUD_Y, shown: false };
