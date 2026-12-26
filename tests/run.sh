@@ -13,7 +13,7 @@ if ! curl -s -o /dev/null "$BASE"; then
   for _ in $(seq 1 50); do curl -s -o /dev/null "$BASE" && break; sleep 0.2; done
 fi
 tests=("$@")
-[ ${#tests[@]} -eq 0 ] && tests=(core layers mp creatures farland caves blueprints building coast guardians style i18n)
+[ ${#tests[@]} -eq 0 ] && tests=(core layers mp creatures farland caves blueprints building coast water guardians style i18n)
 # (F9) the desktop app's own test, once its packages are installed (cd desktop && npm install)
 [ "$*" = "" ] && [ -x ../desktop/node_modules/electron/dist/electron ] && tests+=(desktop)
 # (F9) the app needs a screen: with none, a virtual one

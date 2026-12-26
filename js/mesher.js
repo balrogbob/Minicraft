@@ -4,7 +4,7 @@
 // Also the shapes of joined blocks (fences, walls, panes, wires, stairs) and water surfaces, which the world
 // uses for collision as well (see World in world.js, which shares these methods).
 import {
-  BLOCKS, AIR, isLeaves, WATER, MAX_LIGHT, WATER_FALL, WATER_WHEEL, isWaterId, waterLevel, PUMP, SPOUT, T, FACING_DIRS, isWetId, STONE,
+  BLOCKS, AIR, isLeaves, WATER, MAX_LIGHT, WATER_FALL, WATER_WHEEL, isWaterId, waterLevel, WATER_LEVELS, PUMP, SPOUT, T, FACING_DIRS, isWetId, STONE,
 } from './blocks.js';
 import { TILE, ATLAS_COLS } from './textures.js';
 import { CHUNK, H } from './terrain.js';
@@ -205,8 +205,9 @@ export class BlockShapes {
   // flowing water is lower the further it has run, and water with water above fills the cell.
   waterHeight(x, y, z, id) {
     if (isWaterId(this.waterAt(x, y + 1, z))) return 1;
-    if (id === WATER || id === WATER_FALL) return WATER_TOP;
-    return Math.max(0.12, (WATER_TOP * waterLevel(id)) / 8);
+    const level = waterLevel(id);
+    if (id === WATER || level >= WATER_LEVELS) return WATER_TOP;
+    return Math.max(1 / 16, (WATER_TOP * level) / WATER_LEVELS); // (F10: in sixteenths)
   }
 
 }
@@ -223,6 +224,9 @@ export class MeshSource extends BlockShapes {
     this.x0 = job.cx * CHUNK; this.z0 = job.cz * CHUNK;
     this.wheelAt = new Map();
     for (let i = 0; i < job.wheels.length; i += 2) this.wheelAt.set(job.wheels[i], job.wheels[i + 1]);
+    this.floodAt = new Map(); // (F10) the tide standing in flooded plants
+    const floods = job.floods ?? [];
+    for (let i = 0; i < floods.length; i += 2) this.floodAt.set(floods[i], floods[i + 1]);
   }
 
   // the index of a cell in the snapshot, or -1 outside it. (next Cb) Row 0 is the layer just below the chunk
@@ -240,7 +244,7 @@ export class MeshSource extends BlockShapes {
     const i = this.at(x, y, z);
     if (i < 0) return AIR;
     const id = this.data[i];
-    return isWheel(id) ? this.wheelAt.get(i) ?? AIR : isWetId(id) ? WATER : id;
+    return isWheel(id) ? this.wheelAt.get(i) ?? AIR : isWetId(id) ? WATER : this.floodAt.get(i) ?? id;
   }
   lightAt(x, y, z) { const i = this.at(x, y, z); return i < 0 ? 0 : this.light[i]; }
   tintAt(x, y, z) { const i = this.at(x, y, z); return i < 0 ? 0 : this.tint[i]; }
@@ -317,7 +321,8 @@ export class MeshSource extends BlockShapes {
     const x0 = c.cx * CHUNK, z0 = c.cz * CHUNK;
     const waterU = x0 % 64, waterV = z0 % 64; // keeps water UVs small but seamless across chunks
     for (let y = ya; y <= yb; y++) for (let lz = 0; lz < CHUNK; lz++) for (let lx = 0; lx < CHUNK; lx++) {
-      let id = this.data[lx + 1 + (lz + 1) * PW + (y + 1) * PL];
+      const ci = lx + 1 + (lz + 1) * PW + (y + 1) * PL;
+      let id = this.data[ci];
       if (id === AIR) continue;
       const x = x0 + lx, z = z0 + lz;
       const wheel = isWheel(id);
@@ -326,9 +331,10 @@ export class MeshSource extends BlockShapes {
         if (id === AIR) continue;
       }
       const def = BLOCKS[id];
-      const wet = isWetId(id); // (v44) a sea plant: draw the water it stands in, then the plant
+      const flood = this.floodAt.get(ci); // (F10) a plant the tide has flooded: likewise, in the tide's water
+      const wet = isWetId(id) || flood !== undefined; // (v44) a sea plant: draw the water it stands in, then the plant
       if (wet || isWaterId(id)) {
-        if (wet) id = WATER;
+        if (wet) id = flood ?? WATER;
         const height = wheel ? WHEEL_STREAM : this.waterHeight(x, y, z, id);
         // water falling onto a water wheel narrows to a stream, so the wheel's paddles show around it
         const ins = id === WATER_FALL && this.fallsOnWheel(x, y, z) ? 0.25 : 0;
@@ -336,7 +342,7 @@ export class MeshSource extends BlockShapes {
           if (f.n[1] < 0 && y === 0) continue;
           const nx = x + f.n[0], ny = y + f.n[1], nz = z + f.n[2];
           // (a wheel's shallow stream counts as open, so water around and above it shows its faces)
-          const raw = this.get(nx, ny, nz), nid = isWheel(raw) ? AIR : isWetId(raw) ? WATER : raw;
+          const raw = this.get(nx, ny, nz), nid = isWheel(raw) ? AIR : isWetId(raw) ? WATER : this.floodAt.get(this.at(nx, ny, nz)) ?? raw;
           if (nid !== AIR && !isWaterId(nid) && !BLOCKS[nid].transparent) continue;
           // between two water cells, only where this one stands higher than its neighbour
           if (!wheel && !ins && isWaterId(nid) && (f.d === 1 || this.waterHeight(nx, ny, nz, nid) >= height)) continue;
@@ -421,7 +427,9 @@ export class MeshSource extends BlockShapes {
         continue;
       }
       if (def.shape === 'model') {
-        vcount = this.addModel(lx, y, lz, def.stair ? { model: this.stairModel(x, y, z, def) } : def, this.torchAt(x, y, z), skyBrightness(this.skyAt(x, y, z)),
+        // (F10) a lily pad floats up on the tide
+        const lift = flood !== undefined && def.onWater ? this.waterHeight(x, y, z, flood) : 0;
+        vcount = this.addModel(lx, y + lift, lz, def.stair ? { model: this.stairModel(x, y, z, def) } : def, this.torchAt(x, y, z), skyBrightness(this.skyAt(x, y, z)),
           pos, uv, col, tl, sl, index, vcount);
         continue;
       }

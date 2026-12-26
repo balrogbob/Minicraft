@@ -17,6 +17,7 @@ them, the way E1 to E8 and R1 to R6 were built.
 - [F7: Clothes, battery saver and UI scale](#f7-clothes-battery-saver-and-ui-scale)
 - [F8: Translations](#f8-translations)
 - [F9: Desktop app](#f9-desktop-app)
+- [F10: Water and the tide, redone](#f10-water-and-the-tide-redone)
 - [Playing together](#playing-together)
 - [Risks](#risks)
 - [Decisions](#decisions)
@@ -683,6 +684,43 @@ stronger a year (24 days) later, and are shared fights when playing together.
   - `DESKTOP=1 tests/run.sh core style i18n mp blueprints building` runs those suites in the app instead of
     Chromium, and `MINICRAFT_APP=desktop/dist/linux-unpacked/minicraft` runs them in the built Linux app. Both pass
     here. Windows and macOS are only built by CI.
+
+## F10: Water and the tide, redone
+
+After F9, every new world's lakes showed holes, stray patches and a ring of water a block up round the edge. F5's
+tide was the cause: a two-cell band of tide water round each shore (and beside anything standing in the water),
+saved as changes to the world. Asked for instead: running water in sixteen levels, and a tide 64 blocks wide.
+
+### As built in F10
+
+- **Sixteen levels.** A source (and falling water, and the tide's still water) is level 16; running water is 1 to
+  15 (new ids 240..254, `flowId(level)`), a level lower each block, so it runs 15 blocks. The mesher draws it in
+  sixteenths. The old ids (190..196, levels 1..7) still read as water, at twice their level, and the water sim
+  turns them into the new ones as it runs, so old saves carry on.
+- **The tide** (`tickTides` and `layTide` in main.js). At high tide, over all the land loaded:
+  - each column a block over sea level is sea (water below, open above), land, or beach (solid ground at sea level,
+    open above). Lock gates count as land;
+  - a two-pass distance transform gives each sea column its distance from land. Within 64 blocks the sea rises
+    a block (`TIDE_WATER`), so all of a smaller lake does; past that it eases down a level a block or so;
+  - from the full tide, a breadth-first run over the beach lays the tide's running water (`TIDE_FLOW`, levels 1
+    to 15), a level lower each block.
+  - It's a generator stepped for about 1.5 ms a frame (a few frames in all), redone when the tide turns, as land
+    loads, and every 10 seconds. At low tide a few chunks a frame are cleared.
+- **Plants in the tide.** `floodable(id)` (blocks.js): plants and crops (anything drawn as a cross), bushes, leaves,
+  lily pads and sea glass. The tide counts their cells as open: the plant stays in the block data, and the tide's
+  water is kept in the chunk's `flooded` map (cell index to tide id), as a water wheel's water is in `wheelWater`.
+  `waterAt` gives it (so you swim there), the mesher gets it with the snapshot (`floods`) and draws the water round
+  the plant, with a lily pad lifted to the surface. Break a flooded plant and the tide's water is left; set a plant in
+  the tide and it's flooded. In multiplayer a broken plant is still sent as air.
+- **Not a change to the world.** The tide is written into the chunks directly, not through `setBlock`: it isn't
+  saved as an edit, sent in multiplayer, or run by the water sim. Each game works out the same tide from the same
+  land and clock. Tide water left in a save is cleared, or laid again, next time; a server drops what older
+  versions kept, and refuses any more. (A chunk's `top` is raised for it, or a lake chunk's mesh stops short of it:
+  that was a hole whole chunks wide.)
+- **Tests.** `tests/water.js` (22 checks): the levels, a source running 15 blocks all round and draining, the
+  drawing, old saves' running water; the tide over the lake by the start, the beach, nothing hidden or saved, low
+  tide, old tide water, the time a frame; plants in the tide (flooded, planted, drawn, broken, left at low tide); a
+  server dropping old tide water.
 
 ## Playing together
 

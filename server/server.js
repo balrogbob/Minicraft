@@ -29,13 +29,17 @@ const MAX_EDITS = 2_000_000;
 const WORLD_H = 256; // (above the game's world height; the game ignores anything out of range)
 
 // ---------- the world: seed + block edits ----------
+const isTide = (b) => b === 1947 || (b >= 1964 && b <= 1978); // (F10: tide water, see blocks.js)
+let tideGone = false;
 let world = { seed: Number.isFinite(+process.env.SEED) && process.env.SEED !== undefined ? +process.env.SEED | 0 : (Math.random() * 2 ** 31) | 0, id: crypto.randomBytes(6).toString('hex'), tall: true, villages: 2, biomes: 2, isles: 1, sea: 1, deep: 1, edits: {} }; // (tall: a v43 world; older saved ones stay classic. villages: 2, a v50 world; biomes: 2, with the new lands; isles: 1, with isles at sea; sea: 1, with the great sea; deep: 1, with the deep layer under it)
 try {
   const saved = JSON.parse(fs.readFileSync(DATA, 'utf8'));
   if (Number.isFinite(saved.seed) && saved.edits && typeof saved.edits === 'object') world = { ...saved, seed: saved.seed, id: saved.id || world.id, tall: !!saved.tall, edits: saved.edits };
+  // (F10) the tide is worked out by each game now, and never kept: drop what older versions kept of it
+  for (const [k, b] of Object.entries(world.edits)) if (isTide(b)) { delete world.edits[k]; tideGone = true; }
   console.log(`Loaded ${DATA}: seed ${world.seed}, ${Object.keys(world.edits).length} changed blocks`);
 } catch { console.log(`New world, seed ${world.seed} (it will be saved to ${DATA})`); }
-let editCount = Object.keys(world.edits).length, dirty = false;
+let editCount = Object.keys(world.edits).length, dirty = tideGone;
 // v39: the contents of things in the world, by channel and "x,y,z": chests and machines (st), sign writing
 // (sign) and item frames (frame). Whoever changes one sends it; the server keeps the latest.
 // (F3) and blueprint ghosts (ghost), by the corner they start from.
@@ -454,7 +458,7 @@ function handle(id, me, m) {
     case 'block': {
       if (!me.hello) return;
       const x = m.x | 0, y = m.y | 0, z = m.z | 0, b = m.id | 0;
-      if (y < (world.deep === 1 ? -128 : 0) || y >= WORLD_H || Math.abs(x) > 1e6 || Math.abs(z) > 1e6 || b < 0 || b > 65535) return;
+      if (y < (world.deep === 1 ? -128 : 0) || y >= WORLD_H || Math.abs(x) > 1e6 || Math.abs(z) > 1e6 || b < 0 || b > 65535 || isTide(b)) return;
       const k = `${x},${y},${z}`;
       // (E1) in a protected area, what a player does themselves (rather than what their game does: crops,
       // leaves, machines) is only building or digging if they may, though anyone can use a door or a lever

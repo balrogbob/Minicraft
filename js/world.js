@@ -3,9 +3,9 @@
 import * as THREE from 'three';
 import {
   BLOCKS, AIR, LEAVES, LOG, isLeaves, FRUIT_SAPLING, FRUITS, fruitLeaves, saplingLeaves, GLASS, DIRT, GRASS, WATER, MAX_LIGHT, SUGAR_CANE, MAX_CANE_HEIGHT,
-  PUMPKIN, isWheat, WATER_FLOW, WATER_FALL, WATER_WHEEL, isWaterId, isFlowing, waterLevel, LAVA, OBSIDIAN, COBBLE, FLOWERS, isFlower, isWetId,
+  PUMPKIN, isWheat, flowId, WATER_FALL, WATER_WHEEL, isWaterId, isFlowing, waterLevel, LAVA, OBSIDIAN, COBBLE, FLOWERS, isFlower, isWetId,
 } from './blocks.js';
-import { PALM_SAPLING, PALM_FRONDS, PALM_CROWN, SAND, STONE, EXTRA_BLOCKS, plainBlock, QUIETWATER, TIDE_WATER, HOT_SPRING } from './blocks.js';
+import { PALM_SAPLING, PALM_FRONDS, PALM_CROWN, SAND, STONE, EXTRA_BLOCKS, plainBlock, QUIETWATER, isTide, floodable, HOT_SPRING } from './blocks.js';
 
 // Water wheels let water run through their cell (and over them); see waterAt().
 const isWheel = (id) => id === WATER_WHEEL || id === WATER_WHEEL + 1;
@@ -80,6 +80,7 @@ class Chunk {
     this.tint = new Uint8Array(CHUNK_VOLUME); // the colour of that light (see TINTS in blocks.js)
     this.sky = new Uint8Array(CHUNK_VOLUME); // sunlight
     this.top = H - 1; // the highest layer with a block in it (worked out when it's lit)
+    this.flooded = null; // (F10) cell index -> the tide water standing in a plant's cell there (see floodable)
     // (F2) its meshes: each section's solid and water piece in the world's batches (see batch.js), or null
     this.inst = { solid: new Array(SECTIONS).fill(null), water: new Array(SECTIONS).fill(null) };
     this.pieces = 0;
@@ -242,13 +243,17 @@ export class World {
     return BLOCKS[c.data[cellIndex(x, y, z)]]?.solid ?? false;
   }
 
-  isWater(x, y, z) { const id = this.waterAt(x, y, z); return isWaterId(id) || id === QUIETWATER || id === TIDE_WATER || id === HOT_SPRING; } // ((R3) quietwater swims like water)
+  isWater(x, y, z) { const id = this.waterAt(x, y, z); return isWaterId(id) || id === QUIETWATER || id === HOT_SPRING; } // ((R3) quietwater swims like water)
 
   // The water in a cell: the block itself, except that a water wheel's cell can hold flowing water too
   // (kept in wheelWater rather than in the block data).
+  // (F10) And a plant the tide has flooded stands in the tide's water (kept in its chunk's flooded).
   waterAt(x, y, z) {
     const id = this.get(x, y, z);
-    return isWheel(id) ? this.wheelWater.get(pack(x, y, z)) ?? AIR : isWetId(id) && id !== TIDE_WATER ? WATER : id; // (v44: sea plants stand in still water; F5: nothing runs from the tide)
+    if (isWheel(id)) return this.wheelWater.get(pack(x, y, z)) ?? AIR;
+    if (isWetId(id)) return WATER; // (v44: sea plants stand in still water)
+    if (floodable(id)) return this.chunkAt(x, z, y)?.flooded?.get(cellIndex(x, y, z)) ?? id;
+    return id;
   }
 
   lightAt(x, y, z) {
@@ -296,7 +301,11 @@ export class World {
       }
     }
     const li = cellIndex(x, y, z), old = c.data[li];
-    if (id === AIR && isWetId(old) && old !== TIDE_WATER) id = WATER; // (v44) a sea plant broken leaves its water behind
+    if (id === AIR && isWetId(old)) id = WATER; // (v44) a sea plant broken leaves its water behind
+    // (F10) a flooded plant gone leaves the tide's water behind; a plant set in the tide is flooded
+    const tide = c.flooded?.get(li);
+    if (tide !== undefined && !floodable(id)) { c.flooded.delete(li); if (id === AIR) id = tide; }
+    else if (isTide(old) && floodable(id)) (c.flooded ??= new Map()).set(li, old);
     c.data[li] = id;
     if (id !== AIR && y > c.top) c.top = y; // (see lightChunk)
     if (isWheel(old) && !isWheel(id)) this.wheelWater.delete(pack(x, y, z));
@@ -696,7 +705,7 @@ export class World {
   // below sea level that touches it, as still "source" water, so holes dug by the sea flood but it
   // never runs away. Water poured from a bucket above sea level is a source too, and runs: it falls
   // straight down over edges, and on a floor spreads sideways, one level weaker per block, for up to
-  // 7 blocks. Flowing water drains away again when its source is taken.
+  // 15 blocks (F10: it was 7). Flowing water drains away again when its source is taken.
   tickWater(dt) {
     if (!this.flow.length) return;
     this.flowTimer += dt;
@@ -718,6 +727,7 @@ export class World {
   }
 
   updateWater(x, y, z) {
+    const isRunner = (id) => isWaterId(id) && !isTide(id); // (nothing runs from the tide)
     const wheel = isWheel(this.get(x, y, z));
     let id = this.waterAt(x, y, z);
     const open = id === AIR || isFlowing(id);
@@ -731,14 +741,14 @@ export class World {
     // what a flowing cell should be, from the water around it
     if (open) {
       let want = AIR;
-      if (isWaterId(this.waterAt(x, y + 1, z))) want = WATER_FALL;
+      if (isRunner(this.waterAt(x, y + 1, z))) want = WATER_FALL;
       else {
         let m = 0;
         for (const [dx, dz] of SIDES) {
           const nid = this.waterAt(x + dx, y, z + dz);
-          if (isWaterId(nid) && this.isFloor(x + dx, y - 1, z + dz)) m = Math.max(m, waterLevel(nid));
+          if (isRunner(nid) && this.isFloor(x + dx, y - 1, z + dz)) m = Math.max(m, waterLevel(nid));
         }
-        if (m >= 2) want = WATER_FLOW + m - 2;
+        if (m >= 2) want = flowId(m - 1);
       }
       if (want !== id) { this.setWater(x, y, z, want, wheel); id = want; }
       if (id === AIR) return;
@@ -754,7 +764,7 @@ export class World {
       for (const [dx, dz] of SIDES) {
         const nid = this.get(x + dx, y, z + dz);
         if (!this.chunkAt(x + dx, z + dz, y)) continue;
-        if (nid === AIR || (isFlowing(nid) && nid !== WATER_FALL && waterLevel(nid) < next)) this.setBlock(x + dx, y, z + dz, WATER_FLOW + next - 1);
+        if (nid === AIR || (isFlowing(nid) && nid !== WATER_FALL && waterLevel(nid) < next)) this.setBlock(x + dx, y, z + dz, flowId(next));
       }
     }
   }
@@ -1439,7 +1449,17 @@ export class World {
       const x = k % S1, z = Math.floor(k / S1) % S1, y = unpackY(k) - c.y0;
       if (x >= x0 && z >= z0 && x < x0 + PW && z < z0 + PW && y >= -1 && y <= ny) wheels.push(x - x0 + (z - z0) * PW + (y + 1) * PL, id);
     }
-    return { cx: c.cx, cz: c.cz, top: c.top, ny, lo: lo || floor ? 1 : 0, floor: floor ? 1 : 0, hi: hi ? 1 : 0, cap: deep && !hi ? 1 : 0, data, light, sky, tint, wheels };
+    // (F10) and the tide standing in flooded plants, here and along the border
+    const floods = [];
+    if (!deep) for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+      const nb = same.get(chunkKey(c.cx + dx, c.cz + dz));
+      if (!nb?.flooded) continue;
+      for (const [li, id] of nb.flooded) {
+        const x = (li & 15) + dx * CHUNK + 1, z = ((li >> 4) & 15) + dz * CHUNK + 1, y = li >> 8;
+        if (x >= 0 && z >= 0 && x < PW && z < PW && y < ny) floods.push(x + z * PW + (y + 1) * PL, id);
+      }
+    }
+    return { cx: c.cx, cz: c.cz, top: c.top, ny, lo: lo || floor ? 1 : 0, floor: floor ? 1 : 0, hi: hi ? 1 : 0, cap: deep && !hi ? 1 : 0, data, light, sky, tint, wheels, floods };
   }
 
   // Voxel DDA raycast. Returns { x, y, z, id, nx, ny, nz, t } for the first solid block hit (water is ignored);
