@@ -116,9 +116,12 @@ const { check, done, launch, openGame, settle } = require('./lib');
     m.clothes[3] = { id: C.CLOTHES + 22, count: 1, dye: 4 }; // tall boots, yellow
     m.useStand(x, y, z);
     const gear = m.standGear(x, y, z), worn = m.clothes.map((c) => c?.id ?? null);
-    await new Promise((r) => setTimeout(r, 1500)); // (the game draws it on a later frame)
-    const panel = m.frames.panels.get(`${x},${y},${z}`);
-    let n = 0; panel?.mesh.traverse((o) => { if (o.isMesh) n++; });
+    // (the game draws it on a later frame: a few seconds at most, on a slow machine with the world busy)
+    let n = 0;
+    for (let t = 0; t < 24 && n < 6; t++) {
+      await new Promise((r) => setTimeout(r, 250));
+      n = 0; m.frames.panels.get(`${x},${y},${z}`)?.mesh.traverse((o) => { if (o.isMesh) n++; });
+    }
     // and back
     m.useStand(x, y, z);
     const back = m.clothes.map((c) => c?.id ?? null), boots = m.clothes[3]?.dye;

@@ -4267,3 +4267,11 @@ export const EXTRA_BLOCKS = []; // (E8) ids defined after start-up (mods' blocks
 export function defineBlock(id, o) { block(id, o); EXTRA_BLOCKS.push(id); return BLOCKS[id]; }
 // A block's description without its functions (for the mesh workers, which have their own copy of BLOCKS).
 export const plainBlock = (id) => Object.fromEntries(Object.entries(BLOCKS[id]).filter(([, v]) => typeof v !== 'function'));
+
+// (F10) What the tide can flood through rather than stopping at: plants and crops, bushes, leaves, lily pads (which
+// float up on it) and sea glass. The plant stays; the water is kept beside it (see World.flooded).
+export const floodable = (id) => {
+  const d = BLOCKS[id];
+  if (!d || d.liquid || id === FIRE || isWetId(id)) return false;
+  return d.shape === 'cross' || isLeaves(id) || id === SEA_GLASS_PEBBLES || !!d.onWater || (d.sound === 'leaves' && d.solid === false);
+};

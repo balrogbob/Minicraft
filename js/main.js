@@ -97,7 +97,7 @@ import { Logic } from './logic.js';
 import { BOOK_QUILL, WRITTEN_BOOK, BLANK_ROLL, MUSIC_ROLL, INK, NOTE_BLOCK, NOTE_PITCHES, isNoteBlock, LECTERN, isLectern, PRINTING_PRESS, MUSIC_BOX, isMusicBox, INSTRUMENT_OF, TERRACOTTA as E2_TERRACOTTA } from './blocks.js';
 import { BLUEPRINT, BLUEPRINT_BOOK, BUILDERS_SATCHEL, MISSING_BLOCK } from './blocks.js';
 import { MAX_CHART, CHART_MARKS } from './writing.js';
-import { WEATHERVANE, FLEECE_COVER, TIDE_WATER, TIDE_FLOW, isTide, WATER_LEVELS, HOT_SPRING, TENDER_CROPS, CARTOGRAPHY_TABLE, CHART } from './blocks.js';
+import { WEATHERVANE, FLEECE_COVER, TIDE_WATER, TIDE_FLOW, isTide, floodable, WATER_LEVELS, HOT_SPRING, TENDER_CROPS, CARTOGRAPHY_TABLE, CHART } from './blocks.js';
 import { PAINT_ROLLER, ROLLER_COATS, ROLLER_MAX, STAINED_PANE, GLAZED_TILE, POLYMER_BLOCK, PAINTED_DOOR } from './blocks.js';
 import { BP_MAX, MAX_CODE, capture as captureBp, encode as encodeBp, decode as decodeBp, transform as transformBp, solidCount as solidCountBp, toCode, fromCode, fileBytes, forgetTurns } from './blueprints.js';
 import { CellCloud } from './ghosts.js';
@@ -6115,7 +6115,8 @@ let pendingTimer = 0, netApplying = false;
     if (!mine && !ownsSpot(x, z, y)) return;
     if (mine && mpBlocked(x, z) && !isUse(BLOCKS, this.get(x, y, z), id)) { mpRefused++; return; } // (E1: a protected area)
     set.call(this, x, y, z, id);
-    net.send({ t: 'block', x, y, z, id: this.get(x, y, z), ...(mine ? { me: 1 } : {}) });
+    const now = this.get(x, y, z);
+    net.send({ t: 'block', x, y, z, id: isTide(now) ? AIR : now, ...(mine ? { me: 1 } : {}) }); // (F10: the tide is each game's own)
   };
 }
 function mpDefaultUrl() {
@@ -7716,7 +7717,8 @@ function tickCropWeather(dt) {
 
 // Tides: the sea rises a block twice a day. (F10) At high tide all the sea within TIDE_REACH blocks of the shore
 // rises (so all of a smaller lake or bay does), easing back down to the sea's own level over the next 15 blocks out,
-// and at the shore it runs out over the beach as flowing water does, up to 15 blocks, a level lower each block.
+// and at the shore it runs out over the beach as flowing water does, up to 15 blocks, a level lower each block. It
+// floods through plants, bushes and leaves, which stay, standing in it (and lily pads float up on it).
 // Each game works out its own tide from the land it has loaded, the same everywhere: the tide is never a change to
 // the world, and isn't sent or kept (old tide water left in a save is cleared, or redone, when the tide is next
 // worked out). Lock gates count as land.
@@ -7754,6 +7756,14 @@ function tideFill(c, want, high) {
   let changed = false;
   for (let lz = 0; lz < CHUNK; lz++) for (let lx = 0; lx < CHUNK; lx++) {
     const i = localIndex(lx, Y, lz), was = c.data[i];
+    if (floodable(was)) {
+      // (F10) a plant, bush or leaves: the tide floods through it, and the plant stays
+      const id = want(lx, lz), had = c.flooded?.get(i) ?? AIR;
+      if (id === had) continue;
+      if (id === AIR) c.flooded.delete(i); else (c.flooded ??= new Map()).set(i, id);
+      changed = true;
+      continue;
+    }
     if (was !== AIR && !isTide(was)) continue;
     const id = want(lx, lz);
     if (id !== was) { c.data[i] = id; changed = true; if (id !== AIR && Y > c.top) c.top = Y; } // (see World.lightChunk)
@@ -7784,7 +7794,7 @@ function* layTide() {
     const ox = (c.cx - cx0) * CHUNK, oz = (c.cz - cz0) * CHUNK;
     for (let lz = 0; lz < CHUNK; lz++) for (let lx = 0; lx < CHUNK; lx++) {
       const sea = c.data[localIndex(lx, SEA_LEVEL, lz)], up = c.data[localIndex(lx, Y, lz)];
-      const open = up === AIR || isTide(up), wet = isWaterId(sea) || isWetId(sea);
+      const open = up === AIR || isTide(up) || floodable(up), wet = isWaterId(sea) || isWetId(sea);
       kind[(oz + lz) * W + ox + lx] = wet ? (open ? 1 : 2) : open && sea !== LOCK_GATE && BLOCKS[sea]?.solid ? 3 : 2;
     }
   }

@@ -5,7 +5,7 @@ import {
   BLOCKS, AIR, LEAVES, LOG, isLeaves, FRUIT_SAPLING, FRUITS, fruitLeaves, saplingLeaves, GLASS, DIRT, GRASS, WATER, MAX_LIGHT, SUGAR_CANE, MAX_CANE_HEIGHT,
   PUMPKIN, isWheat, flowId, WATER_FALL, WATER_WHEEL, isWaterId, isFlowing, waterLevel, LAVA, OBSIDIAN, COBBLE, FLOWERS, isFlower, isWetId,
 } from './blocks.js';
-import { PALM_SAPLING, PALM_FRONDS, PALM_CROWN, SAND, STONE, EXTRA_BLOCKS, plainBlock, QUIETWATER, isTide, HOT_SPRING } from './blocks.js';
+import { PALM_SAPLING, PALM_FRONDS, PALM_CROWN, SAND, STONE, EXTRA_BLOCKS, plainBlock, QUIETWATER, isTide, floodable, HOT_SPRING } from './blocks.js';
 
 // Water wheels let water run through their cell (and over them); see waterAt().
 const isWheel = (id) => id === WATER_WHEEL || id === WATER_WHEEL + 1;
@@ -80,6 +80,7 @@ class Chunk {
     this.tint = new Uint8Array(CHUNK_VOLUME); // the colour of that light (see TINTS in blocks.js)
     this.sky = new Uint8Array(CHUNK_VOLUME); // sunlight
     this.top = H - 1; // the highest layer with a block in it (worked out when it's lit)
+    this.flooded = null; // (F10) cell index -> the tide water standing in a plant's cell there (see floodable)
     // (F2) its meshes: each section's solid and water piece in the world's batches (see batch.js), or null
     this.inst = { solid: new Array(SECTIONS).fill(null), water: new Array(SECTIONS).fill(null) };
     this.pieces = 0;
@@ -246,9 +247,13 @@ export class World {
 
   // The water in a cell: the block itself, except that a water wheel's cell can hold flowing water too
   // (kept in wheelWater rather than in the block data).
+  // (F10) And a plant the tide has flooded stands in the tide's water (kept in its chunk's flooded).
   waterAt(x, y, z) {
     const id = this.get(x, y, z);
-    return isWheel(id) ? this.wheelWater.get(pack(x, y, z)) ?? AIR : isWetId(id) ? WATER : id; // (v44: sea plants stand in still water)
+    if (isWheel(id)) return this.wheelWater.get(pack(x, y, z)) ?? AIR;
+    if (isWetId(id)) return WATER; // (v44: sea plants stand in still water)
+    if (floodable(id)) return this.chunkAt(x, z, y)?.flooded?.get(cellIndex(x, y, z)) ?? id;
+    return id;
   }
 
   lightAt(x, y, z) {
@@ -297,6 +302,10 @@ export class World {
     }
     const li = cellIndex(x, y, z), old = c.data[li];
     if (id === AIR && isWetId(old)) id = WATER; // (v44) a sea plant broken leaves its water behind
+    // (F10) a flooded plant gone leaves the tide's water behind; a plant set in the tide is flooded
+    const tide = c.flooded?.get(li);
+    if (tide !== undefined && !floodable(id)) { c.flooded.delete(li); if (id === AIR) id = tide; }
+    else if (isTide(old) && floodable(id)) (c.flooded ??= new Map()).set(li, old);
     c.data[li] = id;
     if (id !== AIR && y > c.top) c.top = y; // (see lightChunk)
     if (isWheel(old) && !isWheel(id)) this.wheelWater.delete(pack(x, y, z));
@@ -1440,7 +1449,17 @@ export class World {
       const x = k % S1, z = Math.floor(k / S1) % S1, y = unpackY(k) - c.y0;
       if (x >= x0 && z >= z0 && x < x0 + PW && z < z0 + PW && y >= -1 && y <= ny) wheels.push(x - x0 + (z - z0) * PW + (y + 1) * PL, id);
     }
-    return { cx: c.cx, cz: c.cz, top: c.top, ny, lo: lo || floor ? 1 : 0, floor: floor ? 1 : 0, hi: hi ? 1 : 0, cap: deep && !hi ? 1 : 0, data, light, sky, tint, wheels };
+    // (F10) and the tide standing in flooded plants, here and along the border
+    const floods = [];
+    if (!deep) for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+      const nb = same.get(chunkKey(c.cx + dx, c.cz + dz));
+      if (!nb?.flooded) continue;
+      for (const [li, id] of nb.flooded) {
+        const x = (li & 15) + dx * CHUNK + 1, z = ((li >> 4) & 15) + dz * CHUNK + 1, y = li >> 8;
+        if (x >= 0 && z >= 0 && x < PW && z < PW && y < ny) floods.push(x + z * PW + (y + 1) * PL, id);
+      }
+    }
+    return { cx: c.cx, cz: c.cz, top: c.top, ny, lo: lo || floor ? 1 : 0, floor: floor ? 1 : 0, hi: hi ? 1 : 0, cap: deep && !hi ? 1 : 0, data, light, sky, tint, wheels, floods };
   }
 
   // Voxel DDA raycast. Returns { x, y, z, id, nx, ny, nz, t } for the first solid block hit (water is ignored);

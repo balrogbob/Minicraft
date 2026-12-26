@@ -706,14 +706,21 @@ saved as changes to the world. Asked for instead: running water in sixteen level
     to 15), a level lower each block.
   - It's a generator stepped for about 1.5 ms a frame (a few frames in all), redone when the tide turns, as land
     loads, and every 10 seconds. At low tide a few chunks a frame are cleared.
+- **Plants in the tide.** `floodable(id)` (blocks.js): plants and crops (anything drawn as a cross), bushes, leaves,
+  lily pads and sea glass. The tide counts their cells as open: the plant stays in the block data, and the tide's
+  water is kept in the chunk's `flooded` map (cell index to tide id), as a water wheel's water is in `wheelWater`.
+  `waterAt` gives it (so you swim there), the mesher gets it with the snapshot (`floods`) and draws the water round
+  the plant, with a lily pad lifted to the surface. Break a flooded plant and the tide's water is left; set a plant in
+  the tide and it's flooded. In multiplayer a broken plant is still sent as air.
 - **Not a change to the world.** The tide is written into the chunks directly, not through `setBlock`: it isn't
   saved as an edit, sent in multiplayer, or run by the water sim. Each game works out the same tide from the same
   land and clock. Tide water left in a save is cleared, or laid again, next time; a server drops what older
   versions kept, and refuses any more. (A chunk's `top` is raised for it, or a lake chunk's mesh stops short of it:
   that was a hole whole chunks wide.)
-- **Tests.** `tests/water.js` (17 checks): the levels, a source running 15 blocks all round and draining, the
+- **Tests.** `tests/water.js` (22 checks): the levels, a source running 15 blocks all round and draining, the
   drawing, old saves' running water; the tide over the lake by the start, the beach, nothing hidden or saved, low
-  tide, old tide water, the time a frame; a server dropping old tide water.
+  tide, old tide water, the time a frame; plants in the tide (flooded, planted, drawn, broken, left at low tide); a
+  server dropping old tide water.
 
 ## Playing together
 

@@ -4,6 +4,8 @@
 // - At high tide the sea within 64 blocks of the shore rises a block (all of a small lake), running out over the
 //   beach a level lower each block; nowhere else changes, nothing is left out of the drawing, and none of it is a
 //   change to the world (it isn't saved or sent). At low tide it all goes, old tide water from a save included.
+// - It floods through plants, bushes, leaves and lily pads, which stay, standing in it: drawn with the water round
+//   them, swum in, the tide left behind when one is broken, and a plant set in the tide flooded.
 // - A server drops tide water kept by older versions.
 const path = require('path');
 const fs = require('fs');
@@ -88,7 +90,7 @@ const { check, done, launch, openGame } = require('./lib');
     m.sky.time = 0.125; m.tickTides(0, true);
     const high = m.tideHigh();
     let full = 0, run = 0, wrongY = 0, onSea = 0, seaLeft = 0, bad = 0, hidden = 0;
-    const lv = (x, z) => B.waterLevel(w.get(x, Y, z));
+    const lv = (x, z) => B.waterLevel(w.waterAt(x, Y, z)); // (a flooded plant stands in the tide)
     for (const c of w.chunks.values()) {
       for (let i = 0; i < c.data.length; i++) {
         const v = c.data[i];
@@ -121,6 +123,51 @@ const { check, done, launch, openGame } = require('./lib');
   check('every bit of it is drawn (the chunks know it\'s there)', tide.hidden === 0, tide);
   check('the tide isn\'t a change to the world: nothing to save', tide.edits === 0, tide);
   check('at low tide it all goes, old tide water left in a save too', tide.low && tide.left === 0 && tide.oldCleared, tide);
+
+  // ---------- plants in the tide ----------
+  const veg = await page.evaluate(async () => {
+    const m = window.minicraft, w = m.world, B = await import('./js/blocks.js'), { SEA_LEVEL } = await import('./js/terrain.js');
+    const Y = SEA_LEVEL + 1;
+    m.sky.time = 0.125; m.tickTides(0, true);
+    // nothing that grows stops it: every plant, bush or leaf beside the tide is flooded
+    let flooded = 0, dry = 0, solidStops = 0;
+    const kinds = new Set();
+    for (const c of w.chunks.values()) for (let i = Y << 8; i < (Y + 1) << 8; i++) {
+      const id = c.data[i], x = c.cx * 16 + (i & 15), z = c.cz * 16 + ((i >> 4) & 15);
+      if (!B.floodable(id)) continue;
+      if (c.flooded?.has(i)) { flooded++; kinds.add(B.BLOCKS[id].name); continue; }
+      const wet = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, d]) => B.waterLevel(w.waterAt(x + a, Y, z + d)) > 1 && B.isTide(w.waterAt(x + a, Y, z + d)));
+      if (wet && B.BLOCKS[w.get(x, SEA_LEVEL, z)]?.solid) dry++;
+    }
+    for (const id of [B.STONE, B.SAND, B.GRASS]) if (B.floodable(id)) solidStops++;
+    // a cell of tide water on the beach: plant a fern in it
+    let at = null;
+    for (const c of w.chunks.values()) { for (let i = Y << 8; i < (Y + 1) << 8; i++) if (B.isTide(c.data[i]) && !B.isWaterId(c.data[i - 256])) { at = [c.cx * 16 + (i & 15), c.cz * 16 + ((i >> 4) & 15), c.data[i]]; break; } if (at) break; }
+    const [x, z, tide] = at;
+    w.setBlock(x, Y, z, B.FERN);
+    const planted = [w.get(x, Y, z) === B.FERN, w.waterAt(x, Y, z) === tide, w.isWater(x + 0.5, Y + 0.5, z + 0.5) || w.isWater(x, Y, z)];
+    // drawn: the snapshot for the mesher carries the water standing in it, and the section has both
+    const c = w.chunkAt(x, z), job = w.snapshot(c);
+    const snap = job.floods.length > 0;
+    const { MeshSource } = await import('./js/mesher.js');
+    const src = new MeshSource(job), at2 = src.at(x, Y, z);
+    const drawnWet = src.waterAt(x, Y, z) === tide && src.get(x, Y, z) === B.FERN && at2 >= 0;
+    // broken, it leaves the tide's water behind
+    w.setBlock(x, Y, z, B.AIR);
+    const broken = w.get(x, Y, z) === tide && !c.flooded?.has((x & 15) | ((z & 15) << 4) | (Y << 8));
+    // and at low tide the plants are left standing, dry
+    w.setBlock(x, Y, z, B.FERN);
+    m.sky.time = 0.375; m.tickTides(0, true);
+    let wetLeft = 0; for (const ch of w.chunks.values()) wetLeft += ch.flooded?.size ?? 0;
+    const stands = w.get(x, Y, z) === B.FERN && w.waterAt(x, Y, z) === B.FERN;
+    w.setBlock(x, Y, z, B.AIR);
+    return { flooded, dry, kinds: [...kinds], solidStops, planted, snap, drawnWet, broken, wetLeft, stands };
+  });
+  check('the tide floods through plants, bushes and leaves (and only solid ground stops it)', veg.flooded > 50 && veg.dry === 0 && veg.solidStops === 0, veg);
+  check('a plant set in the tide stands in its water, and you swim there', veg.planted.every(Boolean), veg.planted);
+  check('it\'s drawn with the water round it', veg.snap && veg.drawnWet, veg);
+  check('a flooded plant broken leaves the tide\'s water behind', veg.broken, veg);
+  check('at low tide the plants are left standing, dry', veg.wetLeft === 0 && veg.stands, veg);
 
   // ---------- the tide a frame at a time ----------
   const frames = await page.evaluate(async () => {
